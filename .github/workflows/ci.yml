@@ -33,11 +33,14 @@ jobs:
       - name: Install package in editable mode
         run: |
           python -m pip install --upgrade pip
-          pip install -e .
+          python -m pip install -e ".[test]"
 
       - name: Run CPU test suite
         run: |
-          python -m unittest discover tests
+          python -m pytest tests
+
+      - name: Check serving CLI help
+        run: moe2council-serve --help
 
       - name: Run moe2council-serve mock smoke test
         run: |

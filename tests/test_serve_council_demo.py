@@ -6,6 +6,9 @@ import re
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
+from unittest.mock import patch
 
 import torch
 
@@ -14,6 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ServeCouncilDemoTest(unittest.TestCase):
+    def test_cli_rejects_nonpositive_limits_before_loading(self):
+        from examples.serve_council import main
+        for arguments in (["--turns", "0"], ["--tokens", "0"], ["--tokens", "-1"]):
+            with self.subTest(arguments=arguments), patch.object(sys, "argv", ["moe2council-serve", *arguments]):
+                with patch("examples.serve_council.run_demo") as demo, redirect_stderr(StringIO()):
+                    with self.assertRaises(SystemExit) as result:
+                        main()
+                    self.assertEqual(result.exception.code, 2)
+                    demo.assert_not_called()
+
     def run_demo(self, device, backend, mock=True):
         env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1",
                    PYTHONUNBUFFERED="1", PYTHONHASHSEED="42", HF_HUB_OFFLINE="1",

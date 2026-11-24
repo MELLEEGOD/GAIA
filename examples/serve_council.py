@@ -285,9 +285,11 @@ def main():
     parser.add_argument("--tokens", type=int, default=None, help="Max tokens per generation step")
     parser.add_argument("--stream", action="store_true", default=True, help="Enable streaming token generation")
     parser.add_argument("--no-stream", dest="stream", action="store_false", help="Disable streaming token generation")
-    parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="PyTorch compute device")
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda" if torch.cuda.is_available() else "cpu", help="PyTorch compute device")
     parser.add_argument("--backend", type=str, default="native" if torch.cuda.is_available() else "torch", choices=["native", "torch"], help="Serving backend engine")
     args = parser.parse_args()
+    if args.turns < 1 or (args.tokens is not None and args.tokens < 1):
+        parser.error("--turns and --tokens must be positive")
 
     run_demo(args)
 

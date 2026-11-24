@@ -110,3 +110,35 @@ construction stream was correctly rejected; moved it into the compute guard.
 No speculative scaling implementation was justified by the audit.
 
 Remaining milestones: 5–6 pending.
+
+## 5. Packaging, CLI, CI and documentation parity — complete
+
+Editable install passed with `pip install -e . --no-build-isolation --no-deps`;
+installed entrypoint help, CPU batch smoke and real native two-turn streaming
+passed. The installed real CLI checked a midstream marker of 7 and exact allocated
+baseline/after-close equality of 3,096,880,640 bytes. CLI rejects nonpositive limits
+before model loading and restricts devices to its supported cpu/cuda paths.
+
+Declared pytest in the test extra and existing benchmark-loader Accelerate use in
+the CUDA extra. CI installs the test extra, runs all pytest/unittest-style tests,
+checks help and retains explicit CPU mock smoke. Hosted CI was not triggered (no
+push). README and design/evaluation docs now match code: catalog versus decode
+routing, base-weight ownership, total cache capacity, explicit iterator close,
+per-step compute guards, prompt-delta semantics, FP16 marker limits, blocking waits,
+and projection-versus-full-model metrics. Historical artifacts remain linked;
+unsupported bandwidth/queueing proofs and universal performance claims were removed.
+All relative documentation links resolve; diff whitespace checks pass.
+
+Running all test styles exposed an old pytest-only test's 3.73 GiB temporary
+allocation when counting an entire 1 GB page. The test now checks every element
+in bounded chunks, preserving all assertions and coverage. Full native pytest
+rerun: 234 passed, 1 OS symlink skip, 46 subtests passed (87.45 s).
+Evidence: `overnight_packaging.log`, `overnight_installed_*_cli.log`,
+`overnight_pytest_verified.log`; initial failure preserved in `overnight_pytest.log`.
+
+Environment limitation: `pip check` reports pre-existing Open WebUI 0.12.0 pins
+for transformers 5.5.4 and regex 2026.5.9, conflicting with this environment's
+transformers 4.47.1 and regex 2026.9.29. This project's declared Transformers range
+is satisfied and all its tests pass. Unrelated Open WebUI packages were unchanged.
+
+Remaining milestone: 6 pending (full native discovery and sustained signoff).
