@@ -119,6 +119,40 @@ class EngineContracts:
         self.assertEqual(len(self.model.model.embed_tokens._forward_hooks), 0)
         self.assertFalse(self.engine.control_plane._request_active)
 
+    def test_explicit_token_limits_and_empty_eos_override(self):
+        for streaming in (False, True):
+            for count in (0, -1, True, 1.5):
+                with self.subTest(streaming=streaming, count=count), self.assertRaises(ValueError):
+                    request = GenerationRequest(input_ids=self.ids, max_new_tokens=count, stream=streaming)
+                    result = self.engine.generate(request)
+                    if streaming:
+                        list(result)
+            self.assertEqual(self.engine._sessions, {})
+            self.assertFalse(self.engine.control_plane._request_active)
+        self.config.eos_token_ids = (1,)
+        prepared = self.engine._prepare_request(GenerationRequest(input_ids=self.ids, eos_token_ids=[]))
+        self.assertEqual(prepared[2], [])
+
+    def test_multi_turn_handoffs_keep_ring_zero_and_are_not_replayed(self):
+        for streaming in (False, True):
+            self.engine.ring_graph._handoff_history.clear()
+            previous_handoffs = 0
+            try:
+                for turn in range(2):
+                    request = GenerationRequest(input_ids=self.ids, max_new_tokens=2,
+                                                session_id="handoffs", stream=streaming)
+                    result = self.engine.generate(request)
+                    if streaming:
+                        list(result)
+                    kernel = self.engine._sessions["handoffs"]["kernel"]
+                    self.assertEqual(self.engine.ring_graph.handoff_count, len(kernel.handoffs) - previous_handoffs)
+                    previous_handoffs = len(kernel.handoffs)
+                sources = [record.source_ring for record in self.engine.ring_graph.handoff_history]
+                self.assertIn(0, sources)
+                del kernel
+            finally:
+                self.engine.close_session("handoffs")
+
     def test_unknown_adapter_is_rejected_without_mutation(self):
         before = self.ordered(lambda: self.engine._ring_pages[0].clone())
         with self.assertRaises(KeyError):

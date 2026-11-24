@@ -91,3 +91,22 @@ validation: PASS, 161 tests (160 passed, 1 OS skip), all raw drift/parity/throug
 and latency gates unchanged and passing (`overnight_m3_signoff.json`).
 
 Remaining milestones: 4–6 pending.
+
+## 4. Runtime refinement — complete
+
+Consolidated request preparation for batch/streaming. Explicit zero, negative,
+boolean and noninteger token limits are rejected before kernel creation; an empty
+EOS override is preserved. Streaming now collects native handoffs on the
+construction/compute stream. Both APIs report only newly generated handoffs per
+turn, preserving source ring 0 instead of treating it as an absent value. Added
+CPU/native two-turn regressions for telemetry and request overrides.
+
+Focused runtime suite: 41/41 passed. Quick full hardware validation: PASS,
+165 tests (164 passed, 1 OS skip), strict zero drift and existing graph/NREM parity
+and throughput gates passed (`overnight_m4_signoff.json`). The initial new telemetry
+test incorrectly compared per-request graph history with cumulative kernel history;
+corrected it to compare per-turn deltas. Initial native collection outside the
+construction stream was correctly rejected; moved it into the compute guard.
+No speculative scaling implementation was justified by the audit.
+
+Remaining milestones: 5–6 pending.

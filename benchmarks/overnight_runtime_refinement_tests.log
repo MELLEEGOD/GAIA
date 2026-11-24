@@ -1,0 +1,248 @@
+C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+test_automatic_versions_advance (tests.test_council_runtime.NativeCouncilEngineTest.test_automatic_versions_advance) ... ok
+test_background_patch_completes_while_stream_is_suspended (tests.test_council_runtime.NativeCouncilEngineTest.test_background_patch_completes_while_stream_is_suspended) ... ERROR
+test_close_session_cleans_vram_and_recycles_ring (tests.test_council_runtime.NativeCouncilEngineTest.test_close_session_cleans_vram_and_recycles_ring) ... ok
+test_close_session_closes_retained_partially_consumed_stream (tests.test_council_runtime.NativeCouncilEngineTest.test_close_session_closes_retained_partially_consumed_stream) ... ok
+test_explicit_token_limits_and_empty_eos_override (tests.test_council_runtime.NativeCouncilEngineTest.test_explicit_token_limits_and_empty_eos_override) ... ok
+test_exports_and_unpatched_generation_match_qwen (tests.test_council_runtime.NativeCouncilEngineTest.test_exports_and_unpatched_generation_match_qwen) ... We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+ok
+test_generate_stream_early_break_cleans_up_lifecycle (tests.test_council_runtime.NativeCouncilEngineTest.test_generate_stream_early_break_cleans_up_lifecycle) ... ok
+test_generate_stream_matches_greedy_generate (tests.test_council_runtime.NativeCouncilEngineTest.test_generate_stream_matches_greedy_generate) ... ERROR
+test_invalid_patch_preserves_weights_and_automatic_version (tests.test_council_runtime.NativeCouncilEngineTest.test_invalid_patch_preserves_weights_and_automatic_version) ... ok
+test_invalid_request_restores_lifecycle_and_modules (tests.test_council_runtime.NativeCouncilEngineTest.test_invalid_request_restores_lifecycle_and_modules) ... ok
+test_midstream_exception_then_close_has_zero_allocated_drift (tests.test_council_runtime.NativeCouncilEngineTest.test_midstream_exception_then_close_has_zero_allocated_drift) ... ok
+test_multi_layer_projection_graph_capture_and_replay (tests.test_council_runtime.NativeCouncilEngineTest.test_multi_layer_projection_graph_capture_and_replay) ... ok
+test_multi_turn_handoffs_keep_ring_zero_and_are_not_replayed (tests.test_council_runtime.NativeCouncilEngineTest.test_multi_turn_handoffs_keep_ring_zero_and_are_not_replayed) ... FAIL
+test_multi_turn_session_advances_cache_position_and_reuses_ring (tests.test_council_runtime.NativeCouncilEngineTest.test_multi_turn_session_advances_cache_position_and_reuses_ring) ... ok
+test_native_default_generate_uses_graphs_without_silent_fallback (tests.test_council_runtime.NativeCouncilEngineTest.test_native_default_generate_uses_graphs_without_silent_fallback) ... ok
+test_native_multi_projection_patch_and_rollback_preserve_other_slices (tests.test_council_runtime.NativeCouncilEngineTest.test_native_multi_projection_patch_and_rollback_preserve_other_slices) ... ok
+test_nonblocking_nrem_patch_is_visible_to_existing_graph_during_decode (tests.test_council_runtime.NativeCouncilEngineTest.test_nonblocking_nrem_patch_is_visible_to_existing_graph_during_decode) ... ok
+test_overlapping_requests_rejected_and_repeated_sessions_recover (tests.test_council_runtime.NativeCouncilEngineTest.test_overlapping_requests_rejected_and_repeated_sessions_recover) ... ok
+test_patch_marker_rollback_and_ring_isolation (tests.test_council_runtime.NativeCouncilEngineTest.test_patch_marker_rollback_and_ring_isolation) ... ok
+test_recycling_clears_factors_and_marker (tests.test_council_runtime.NativeCouncilEngineTest.test_recycling_clears_factors_and_marker) ... ok
+test_resident_threshold_and_novel_intent_genesis (tests.test_council_runtime.NativeCouncilEngineTest.test_resident_threshold_and_novel_intent_genesis) ... ok
+test_slab_exhaustion_preserves_catalog_and_recovers (tests.test_council_runtime.NativeCouncilEngineTest.test_slab_exhaustion_preserves_catalog_and_recovers) ... ok
+test_unknown_adapter_is_rejected_without_mutation (tests.test_council_runtime.NativeCouncilEngineTest.test_unknown_adapter_is_rejected_without_mutation) ... ok
+test_automatic_versions_advance (tests.test_council_runtime.ReferenceCouncilEngineTest.test_automatic_versions_advance) ... ok
+test_close_session_cleans_vram_and_recycles_ring (tests.test_council_runtime.ReferenceCouncilEngineTest.test_close_session_cleans_vram_and_recycles_ring) ... ok
+test_close_session_closes_retained_partially_consumed_stream (tests.test_council_runtime.ReferenceCouncilEngineTest.test_close_session_closes_retained_partially_consumed_stream) ... ok
+test_explicit_token_limits_and_empty_eos_override (tests.test_council_runtime.ReferenceCouncilEngineTest.test_explicit_token_limits_and_empty_eos_override) ... ok
+test_exports_and_unpatched_generation_match_qwen (tests.test_council_runtime.ReferenceCouncilEngineTest.test_exports_and_unpatched_generation_match_qwen) ... ok
+test_generate_stream_early_break_cleans_up_lifecycle (tests.test_council_runtime.ReferenceCouncilEngineTest.test_generate_stream_early_break_cleans_up_lifecycle) ... ok
+test_generate_stream_matches_greedy_generate (tests.test_council_runtime.ReferenceCouncilEngineTest.test_generate_stream_matches_greedy_generate) ... ok
+test_invalid_patch_preserves_weights_and_automatic_version (tests.test_council_runtime.ReferenceCouncilEngineTest.test_invalid_patch_preserves_weights_and_automatic_version) ... ok
+test_invalid_request_restores_lifecycle_and_modules (tests.test_council_runtime.ReferenceCouncilEngineTest.test_invalid_request_restores_lifecycle_and_modules) ... ok
+test_midstream_exception_then_close_has_zero_allocated_drift (tests.test_council_runtime.ReferenceCouncilEngineTest.test_midstream_exception_then_close_has_zero_allocated_drift) ... ok
+test_multi_layer_projection_layouts_are_independent (tests.test_council_runtime.ReferenceCouncilEngineTest.test_multi_layer_projection_layouts_are_independent) ... ok
+test_multi_turn_handoffs_keep_ring_zero_and_are_not_replayed (tests.test_council_runtime.ReferenceCouncilEngineTest.test_multi_turn_handoffs_keep_ring_zero_and_are_not_replayed) ... FAIL
+test_multi_turn_session_advances_cache_position_and_reuses_ring (tests.test_council_runtime.ReferenceCouncilEngineTest.test_multi_turn_session_advances_cache_position_and_reuses_ring) ... ok
+test_overlapping_requests_rejected_and_repeated_sessions_recover (tests.test_council_runtime.ReferenceCouncilEngineTest.test_overlapping_requests_rejected_and_repeated_sessions_recover) ... ok
+test_patch_marker_rollback_and_ring_isolation (tests.test_council_runtime.ReferenceCouncilEngineTest.test_patch_marker_rollback_and_ring_isolation) ... ok
+test_recycling_clears_factors_and_marker (tests.test_council_runtime.ReferenceCouncilEngineTest.test_recycling_clears_factors_and_marker) ... ok
+test_resident_threshold_and_novel_intent_genesis (tests.test_council_runtime.ReferenceCouncilEngineTest.test_resident_threshold_and_novel_intent_genesis) ... ok
+test_unknown_adapter_is_rejected_without_mutation (tests.test_council_runtime.ReferenceCouncilEngineTest.test_unknown_adapter_is_rejected_without_mutation) ... ok
+
+======================================================================
+ERROR: test_background_patch_completes_while_stream_is_suspended (tests.test_council_runtime.NativeCouncilEngineTest.test_background_patch_completes_while_stream_is_suspended)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_council_runtime.py", line 413, in test_background_patch_completes_while_stream_is_suspended
+    self.assertEqual(len(list(stream)), 2)
+                         ^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\council_runtime.py", line 642, in _stream_generator
+    kernel.verify()
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\generation_kernel.py", line 608, in verify
+    if self.pointers() != self._pointers or len(set(self.cache.lengths)) != 1:
+       ^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\generation_kernel.py", line 434, in pointers
+    return [manager.pointer(0) for manager in self.managers()]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\generation_kernel.py", line 434, in <listcomp>
+    return [manager.pointer(0) for manager in self.managers()]
+            ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\native_slab.py", line 79, in pointer
+    tensor = self._native.view(page) if self._native is not None else self._storage[page]
+             ^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Use the construction CUDA stream
+Exception raised from check at C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\csrc\slab_allocator.cpp:26 (most recent call first):
+00007FFD640D220900007FFD640D2160 c10.dll!c10::Error::Error [<unknown file> @ <unknown line number>]
+00007FFD640D0C0A00007FFD640D0BB0 c10.dll!c10::detail::torchCheckFail [<unknown file> @ <unknown line number>]
+00007FFD3492BFA600007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD3492FA4100007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD3492A9C800007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD3491C73F00007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD3491B7A200007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD349288BF00007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD34918BEF00007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD3490063300007FFD348FF300 moe2council_slab.pyd!c10::ivalue::Future::devices [<unknown file> @ <unknown line number>]
+00007FFD648082BE00007FFD64808060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FFD6480BDDF00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6484104E00007FFD64840D9C python311.dll!Py_BuildValue_SizeT [<unknown file> @ <unknown line number>]
+00007FFD64840F4E00007FFD64840D9C python311.dll!Py_BuildValue_SizeT [<unknown file> @ <unknown line number>]
+00007FFD6485404600007FFD64853DC4 python311.dll!PyIter_Send [<unknown file> @ <unknown line number>]
+00007FFD648E2DB000007FFD648E2540 python311.dll!PyTraceBack_Here [<unknown file> @ <unknown line number>]
+00007FFD6480C13B00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD64855AA500007FFD64853DC4 python311.dll!PyIter_Send [<unknown file> @ <unknown line number>]
+00007FFD648B4CF300007FFD648B48EC python311.dll!PyObject_CallObject [<unknown file> @ <unknown line number>]
+00007FFD64811F7F00007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6480AE6400007FFD6480ACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD647E7DA300007FFD647E7D4C python311.dll!PyObject_FastCallDictTstate [<unknown file> @ <unknown line number>]
+00007FFD647E625B00007FFD647E61DC python311.dll!PyObject_Call_Prepend [<unknown file> @ <unknown line number>]
+00007FFD647E618800007FFD647E5C5C python311.dll!Py_parse_inf_or_nan [<unknown file> @ <unknown line number>]
+00007FFD648083DE00007FFD64808060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FFD6480BDDF00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD64855AA500007FFD64853DC4 python311.dll!PyIter_Send [<unknown file> @ <unknown line number>]
+00007FFD648B4CF300007FFD648B48EC python311.dll!PyObject_CallObject [<unknown file> @ <unknown line number>]
+00007FFD64811F7F00007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6480AE6400007FFD6480ACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD647E7DA300007FFD647E7D4C python311.dll!PyObject_FastCallDictTstate [<unknown file> @ <unknown line number>]
+00007FFD647E625B00007FFD647E61DC python311.dll!PyObject_Call_Prepend [<unknown file> @ <unknown line number>]
+00007FFD647E618800007FFD647E5C5C python311.dll!Py_parse_inf_or_nan [<unknown file> @ <unknown line number>]
+00007FFD648083DE00007FFD64808060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FFD6480BDDF00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD64855AA500007FFD64853DC4 python311.dll!PyIter_Send [<unknown file> @ <unknown line number>]
+00007FFD648B4CF300007FFD648B48EC python311.dll!PyObject_CallObject [<unknown file> @ <unknown line number>]
+00007FFD64811F7F00007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6480AE6400007FFD6480ACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD647E7DA300007FFD647E7D4C python311.dll!PyObject_FastCallDictTstate [<unknown file> @ <unknown line number>]
+00007FFD647E625B00007FFD647E61DC python311.dll!PyObject_Call_Prepend [<unknown file> @ <unknown line number>]
+00007FFD647E618800007FFD647E5C5C python311.dll!Py_parse_inf_or_nan [<unknown file> @ <unknown line number>]
+00007FFD648083DE00007FFD64808060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FFD6480BDDF00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD64855AA500007FFD64853DC4 python311.dll!PyIter_Send [<unknown file> @ <unknown line number>]
+00007FFD648B4CF300007FFD648B48EC python311.dll!PyObject_CallObject [<unknown file> @ <unknown line number>]
+00007FFD64811F7F00007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6480AE6400007FFD6480ACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD647E7DA300007FFD647E7D4C python311.dll!PyObject_FastCallDictTstate [<unknown file> @ <unknown line number>]
+00007FFD647E625B00007FFD647E61DC python311.dll!PyObject_Call_Prepend [<unknown file> @ <unknown line number>]
+00007FFD647E618800007FFD647E5C5C python311.dll!Py_parse_inf_or_nan [<unknown file> @ <unknown line number>]
+00007FFD648083DE00007FFD64808060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FFD6480BDDF00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6480AE6400007FFD6480ACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD64898DDC00007FFD64898A10 python311.dll!PyUnicodeWriter_WriteSubstring [<unknown file> @ <unknown line number>]
+00007FFD6480821600007FFD64808060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FFD6480BDDF00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+
+
+======================================================================
+ERROR: test_generate_stream_matches_greedy_generate (tests.test_council_runtime.NativeCouncilEngineTest.test_generate_stream_matches_greedy_generate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_council_runtime.py", line 234, in test_generate_stream_matches_greedy_generate
+    streamed_tokens = list(stream_iter)
+                      ^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\council_runtime.py", line 642, in _stream_generator
+    kernel.verify()
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\generation_kernel.py", line 608, in verify
+    if self.pointers() != self._pointers or len(set(self.cache.lengths)) != 1:
+       ^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\generation_kernel.py", line 434, in pointers
+    return [manager.pointer(0) for manager in self.managers()]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\generation_kernel.py", line 434, in <listcomp>
+    return [manager.pointer(0) for manager in self.managers()]
+            ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\native_slab.py", line 79, in pointer
+    tensor = self._native.view(page) if self._native is not None else self._storage[page]
+             ^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Use the construction CUDA stream
+Exception raised from check at C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\csrc\slab_allocator.cpp:26 (most recent call first):
+00007FFD640D220900007FFD640D2160 c10.dll!c10::Error::Error [<unknown file> @ <unknown line number>]
+00007FFD640D0C0A00007FFD640D0BB0 c10.dll!c10::detail::torchCheckFail [<unknown file> @ <unknown line number>]
+00007FFD3492BFA600007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD3492FA4100007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD3492A9C800007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD3491C73F00007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD3491B7A200007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD349288BF00007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD34918BEF00007FFD349148D0 moe2council_slab.pyd!c10::ivalue::Future::waitAndThrow [<unknown file> @ <unknown line number>]
+00007FFD3490063300007FFD348FF300 moe2council_slab.pyd!c10::ivalue::Future::devices [<unknown file> @ <unknown line number>]
+00007FFD648082BE00007FFD64808060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FFD6480BDDF00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6484104E00007FFD64840D9C python311.dll!Py_BuildValue_SizeT [<unknown file> @ <unknown line number>]
+00007FFD64840F4E00007FFD64840D9C python311.dll!Py_BuildValue_SizeT [<unknown file> @ <unknown line number>]
+00007FFD6485404600007FFD64853DC4 python311.dll!PyIter_Send [<unknown file> @ <unknown line number>]
+00007FFD648E2DB000007FFD648E2540 python311.dll!PyTraceBack_Here [<unknown file> @ <unknown line number>]
+00007FFD6480C13B00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6480AE6400007FFD6480ACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD648B4CF300007FFD648B48EC python311.dll!PyObject_CallObject [<unknown file> @ <unknown line number>]
+00007FFD64811F7F00007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD64855AA500007FFD64853DC4 python311.dll!PyIter_Send [<unknown file> @ <unknown line number>]
+00007FFD648B4CF300007FFD648B48EC python311.dll!PyObject_CallObject [<unknown file> @ <unknown line number>]
+00007FFD64811F7F00007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6480AE6400007FFD6480ACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD647E7DA300007FFD647E7D4C python311.dll!PyObject_FastCallDictTstate [<unknown file> @ <unknown line number>]
+00007FFD647E625B00007FFD647E61DC python311.dll!PyObject_Call_Prepend [<unknown file> @ <unknown line number>]
+00007FFD647E618800007FFD647E5C5C python311.dll!Py_parse_inf_or_nan [<unknown file> @ <unknown line number>]
+00007FFD648083DE00007FFD64808060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FFD6480BDDF00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD64855AA500007FFD64853DC4 python311.dll!PyIter_Send [<unknown file> @ <unknown line number>]
+00007FFD648B4CF300007FFD648B48EC python311.dll!PyObject_CallObject [<unknown file> @ <unknown line number>]
+00007FFD64811F7F00007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6480AE6400007FFD6480ACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD647E7DA300007FFD647E7D4C python311.dll!PyObject_FastCallDictTstate [<unknown file> @ <unknown line number>]
+00007FFD647E625B00007FFD647E61DC python311.dll!PyObject_Call_Prepend [<unknown file> @ <unknown line number>]
+00007FFD647E618800007FFD647E5C5C python311.dll!Py_parse_inf_or_nan [<unknown file> @ <unknown line number>]
+00007FFD648083DE00007FFD64808060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FFD6480BDDF00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD64855AA500007FFD64853DC4 python311.dll!PyIter_Send [<unknown file> @ <unknown line number>]
+00007FFD648B4CF300007FFD648B48EC python311.dll!PyObject_CallObject [<unknown file> @ <unknown line number>]
+00007FFD64811F7F00007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6480AE6400007FFD6480ACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD647E7DA300007FFD647E7D4C python311.dll!PyObject_FastCallDictTstate [<unknown file> @ <unknown line number>]
+00007FFD647E625B00007FFD647E61DC python311.dll!PyObject_Call_Prepend [<unknown file> @ <unknown line number>]
+00007FFD647E618800007FFD647E5C5C python311.dll!Py_parse_inf_or_nan [<unknown file> @ <unknown line number>]
+00007FFD648083DE00007FFD64808060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FFD6480BDDF00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD64855AA500007FFD64853DC4 python311.dll!PyIter_Send [<unknown file> @ <unknown line number>]
+00007FFD648B4CF300007FFD648B48EC python311.dll!PyObject_CallObject [<unknown file> @ <unknown line number>]
+00007FFD64811F7F00007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6480AE6400007FFD6480ACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD647E7DA300007FFD647E7D4C python311.dll!PyObject_FastCallDictTstate [<unknown file> @ <unknown line number>]
+00007FFD647E625B00007FFD647E61DC python311.dll!PyObject_Call_Prepend [<unknown file> @ <unknown line number>]
+00007FFD647E618800007FFD647E5C5C python311.dll!Py_parse_inf_or_nan [<unknown file> @ <unknown line number>]
+00007FFD648083DE00007FFD64808060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FFD6480BDDF00007FFD6480BB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD6480D42300007FFD6480CC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FFD6480AE6400007FFD6480ACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FFD64898DDC00007FFD64898A10 python311.dll!PyUnicodeWriter_WriteSubstring [<unknown file> @ <unknown line number>]
+
+
+======================================================================
+FAIL: test_multi_turn_handoffs_keep_ring_zero_and_are_not_replayed (tests.test_council_runtime.NativeCouncilEngineTest.test_multi_turn_handoffs_keep_ring_zero_and_are_not_replayed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_council_runtime.py", line 147, in test_multi_turn_handoffs_keep_ring_zero_and_are_not_replayed
+    self.assertEqual(self.engine.ring_graph.handoff_count, len(kernel.handoffs))
+AssertionError: 2 != 4
+
+======================================================================
+FAIL: test_multi_turn_handoffs_keep_ring_zero_and_are_not_replayed (tests.test_council_runtime.ReferenceCouncilEngineTest.test_multi_turn_handoffs_keep_ring_zero_and_are_not_replayed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_council_runtime.py", line 147, in test_multi_turn_handoffs_keep_ring_zero_and_are_not_replayed
+    self.assertEqual(self.engine.ring_graph.handoff_count, len(kernel.handoffs))
+AssertionError: 2 != 4
+
+----------------------------------------------------------------------
+Ran 41 tests in 11.803s
+
+FAILED (failures=2, errors=2)
+sys:1: DeprecationWarning: builtin type swigvarlink has no __module__ attribute

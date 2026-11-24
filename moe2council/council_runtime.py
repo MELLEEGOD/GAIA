@@ -561,22 +561,32 @@ class CouncilEngine:
 
         gc.collect()
 
+    def _prepare_request(self, request):
+        if request.input_ids is not None:
+            input_ids = request.input_ids
+        elif request.prompt is not None:
+            if self.tokenizer is None:
+                raise ValueError("Tokenizer required when request specifies prompt string")
+            input_ids = self.tokenizer.encode(request.prompt, return_tensors="pt")
+        else:
+            raise ValueError("GenerationRequest must supply either input_ids or prompt")
+
+        input_ids = input_ids.to(self.device)
+        max_new_tokens = self.config.max_new_tokens if request.max_new_tokens is None else request.max_new_tokens
+        eos = self.config.eos_token_ids if request.eos_token_ids is None else request.eos_token_ids
+
+        if type(max_new_tokens) is not int or max_new_tokens < 1:
+            raise ValueError("Use a positive integer token count")
+        if (input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1
+                or input_ids.dtype != torch.long):
+            raise ValueError("Use a nonempty single prompt of integer token IDs")
+        return input_ids, max_new_tokens, eos
+
     def generate_stream(self, request: GenerationRequest) -> Iterator[int]:
         """Execute a streaming council generation request yielding token IDs."""
         def _stream_generator():
             with self._generation_context():
-                if request.input_ids is not None:
-                    input_ids = request.input_ids
-                elif request.prompt is not None:
-                    if self.tokenizer is None:
-                        raise ValueError("Tokenizer required when request specifies prompt string")
-                    input_ids = self.tokenizer.encode(request.prompt, return_tensors="pt")
-                else:
-                    raise ValueError("GenerationRequest must supply either input_ids or prompt")
-
-                input_ids = input_ids.to(self.device)
-                max_new_tokens = request.max_new_tokens or self.config.max_new_tokens
-                eos = request.eos_token_ids or self.config.eos_token_ids
+                input_ids, max_new_tokens, eos = self._prepare_request(request)
 
                 is_persistent = request.session_id is not None
                 session = self._sessions.get(request.session_id) if is_persistent else None
@@ -607,6 +617,7 @@ class CouncilEngine:
                 if is_persistent:
                     self._sessions[request.session_id]["stream"] = stream_ref()
                     self._sessions[request.session_id]["stream_thread"] = get_ident()
+                handoff_start = len(kernel.handoffs)
                 self.control_plane.begin_request()
                 self._active_kernel = kernel
                 try:
@@ -628,10 +639,12 @@ class CouncilEngine:
                                     break
                             yield token
 
-                        if kernel.handoffs:
+                        with self.compute_stream_context():
+                            kernel.verify()
+                        if kernel.handoffs[handoff_start:]:
                             transitions = [
-                                [h.get("token_position", 0), h.get("previous_ring", -1) or -1, h.get("active_ring", 0), h.get("context_page", 0)]
-                                for h in kernel.handoffs
+                                [h.get("token_position", 0), -1 if h.get("previous_ring") is None else h["previous_ring"], h.get("active_ring", 0), h.get("context_page", 0)]
+                                for h in kernel.handoffs[handoff_start:]
                             ]
                             region_probs = [1.0 / self.config.regions] * self.config.regions
                             self.control_plane.route(transitions, region_probabilities=region_probs)
@@ -655,19 +668,7 @@ class CouncilEngine:
             return self._generate(request)
 
     def _generate(self, request: GenerationRequest) -> GenerationResult:
-        # 1. Parse / prepare input tokens
-        if request.input_ids is not None:
-            input_ids = request.input_ids
-        elif request.prompt is not None:
-            if self.tokenizer is None:
-                raise ValueError("Tokenizer required when request specifies prompt string")
-            input_ids = self.tokenizer.encode(request.prompt, return_tensors="pt")
-        else:
-            raise ValueError("GenerationRequest must supply either input_ids or prompt")
-
-        input_ids = input_ids.to(self.device)
-        max_new_tokens = request.max_new_tokens or self.config.max_new_tokens
-        eos = request.eos_token_ids or self.config.eos_token_ids
+        input_ids, max_new_tokens, eos = self._prepare_request(request)
 
         # Begin control plane request session
         self.control_plane.begin_request()
@@ -706,6 +707,8 @@ class CouncilEngine:
                         "active": True,
                     }
 
+            handoff_start = len(kernel.handoffs)
+
             # 3. Create kernel & execute generation
             def _run_generation():
                 self._active_kernel = kernel
@@ -726,7 +729,7 @@ class CouncilEngine:
                     except Exception as e:
                         ver_metrics = {"verification_error": str(e)}
 
-                    return gen_tokens, ver_metrics, list(kernel.handoffs), kernel.active_ring
+                    return gen_tokens, ver_metrics, list(kernel.handoffs[handoff_start:]), kernel.active_ring
 
             try:
                 if (
@@ -746,7 +749,7 @@ class CouncilEngine:
             # 4. Route handoffs through ADDF and execute post-step eviction
             if handoffs:
                 transitions = [
-                    [h.get("token_position", 0), h.get("previous_ring", -1) or -1, h.get("active_ring", 0), h.get("context_page", 0)]
+                    [h.get("token_position", 0), -1 if h.get("previous_ring") is None else h["previous_ring"], h.get("active_ring", 0), h.get("context_page", 0)]
                     for h in handoffs
                 ]
                 region_probs = [1.0 / self.config.regions] * self.config.regions
