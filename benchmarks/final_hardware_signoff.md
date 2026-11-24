@@ -1,24 +1,24 @@
 # Local hardware signoff
 
-Status: **PASS**; profile: **quick_smoke**.
+Status: **PASS**; profile: **sustained**.
 Quick is a smoke check, not a replacement for sustained qualification.
 
 | Stage | Status | Exit code | Seconds |
 | --- | --- | ---: | ---: |
-| tests | PASS | 0 | 84.25 |
-| streaming | PASS | 0 | 27.72 |
-| local | PASS | 0 | 79.93 |
+| tests | PASS | 0 | 79.36 |
+| streaming | PASS | 0 | 31.10 |
+| local | PASS | 0 | 323.20 |
 
 ## Unittest discovery
 
-total: 165, passed: 164, failures: 0, errors: 0, skipped: 1, expected_failures: 0, unexpected_successes: 0
+total: 166, passed: 165, failures: 0, errors: 0, skipped: 1, expected_failures: 0, unexpected_successes: 0
 
 ## Streaming
 
 | Mode | Client TTFT ms | Median ITL ms | tok/s |
 | --- | ---: | ---: | ---: |
-| batch | 413.176 | n/a | 19.364 |
-| stream | 304.765 | 15.813 | 19.194 |
+| batch | 526.041 | n/a | 30.414 |
+| stream | 297.309 | 14.881 | 30.666 |
 
 batch strict immediate post-close drift bytes: {'allocated': 0, 'reserved': 0, 'device_used': 0}.
 
@@ -28,22 +28,22 @@ stream strict immediate post-close drift bytes: {'allocated': 0, 'reserved': 0, 
 
 | Case | req/s | p50 ms | p90 ms | p99 ms | Drift bytes |
 | --- | ---: | ---: | ---: | ---: | --- |
-| serving/8 | 3853.462 | 0.688 | 1.065 | 1.508 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
-| serving/16 | 4101.371 | 1.117 | 1.915 | 2.436 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
-| cold/8 | 1607.778 | 1.106 | 1.248 | 1.945 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
-| cold/16 | 1699.807 | 1.091 | 1.190 | 1.908 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
+| serving/8 | 4031.547 | 0.646 | 0.997 | 1.100 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
+| serving/16 | 4267.250 | 1.053 | 1.770 | 1.985 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
+| cold/8 | 1687.755 | 1.112 | 1.160 | 1.269 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
+| cold/16 | 1721.770 | 1.104 | 1.172 | 1.451 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
 
 ## Decode
 
 | Mode | tok/s | p99 ms |
 | --- | ---: | ---: |
-| eager | 19.254 | 67.361 |
-| graph | 62.550 | 17.988 |
-| nrem | 62.437 | 16.606 |
+| eager | 19.312 | 66.038 |
+| graph | 64.496 | 23.660 |
+| nrem | 64.522 | 15.305 |
 
 ## Evidence and limits
 
-Per-run evidence: `C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\hardware_signoff_e18ngbbd`.
+Per-run evidence: `C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\hardware_signoff_a8730g5u`.
 Unittest discovery only; skips are reported and pytest-only test functions are not executed.
 Batch TTFT means complete-result visibility; batch per-token ITL is not observable.
 Serving rates are slab-projection requests, not concurrent full-model requests.

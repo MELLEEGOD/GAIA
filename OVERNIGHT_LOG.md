@@ -45,7 +45,11 @@ token position; intent-selected full-model decoding is not implemented.
 ## Milestone status
 
 - 1: complete. Native baseline: 150 tests, 149 passed, 1 OS symlink skip, 0 failures/errors (42.199 s). Evidence: `benchmarks/overnight_baseline_tests.log`.
-- 2–6: pending.
+- 2: complete — real-weight serving and retained-stream cancellation.
+- 3: complete — adversarial validation and failure recovery.
+- 4: complete — request and handoff refinement.
+- 5: complete — packaging, CI and docs parity.
+- 6: complete — sustained hardware signoff and clean final commit.
 
 
 ## 2. Real weights and streaming hardening — complete
@@ -68,7 +72,7 @@ warmup as its baseline (negative 7168-byte drift); collecting that warmup before
 measurement fixes the test baseline without changing the exact-zero assertion.
 An initial self-reference delayed transient generator cleanup; replaced by weakref.
 
-Remaining milestones: 3–6 pending.
+Next at this checkpoint: milestones 3–6 (subsequently completed below).
 
 ## 3. Adversarial and failure-path resilience — complete
 
@@ -90,7 +94,7 @@ and successful recovery after release. Focused suites: 57/57 passed. Quick full
 validation: PASS, 161 tests (160 passed, 1 OS skip), all raw drift/parity/throughput
 and latency gates unchanged and passing (`overnight_m3_signoff.json`).
 
-Remaining milestones: 4–6 pending.
+Next at this checkpoint: milestones 4–6 (subsequently completed below).
 
 ## 4. Runtime refinement — complete
 
@@ -109,7 +113,7 @@ corrected it to compare per-turn deltas. Initial native collection outside the
 construction stream was correctly rejected; moved it into the compute guard.
 No speculative scaling implementation was justified by the audit.
 
-Remaining milestones: 5–6 pending.
+Next at this checkpoint: milestones 5–6 (subsequently completed below).
 
 ## 5. Packaging, CLI, CI and documentation parity — complete
 
@@ -141,4 +145,59 @@ for transformers 5.5.4 and regex 2026.5.9, conflicting with this environment's
 transformers 4.47.1 and regex 2026.9.29. This project's declared Transformers range
 is satisfied and all its tests pass. Unrelated Open WebUI packages were unchanged.
 
-Remaining milestone: 6 pending (full native discovery and sustained signoff).
+Next at this checkpoint: milestone 6 (subsequently completed below).
+
+
+## 6. Sustained hardware signoff — complete
+
+Morning summary, 2026-11-25 (Asia/Dubai): all six milestones completed on
+`overnight-polish`, based on `a4ee294`. No push or branch switch occurred.
+
+Commits: `86f4985` audit; `538cfb6` real serving/cancellation; `07e5f27`
+adversarial resilience and request ownership; `1aa9182` request validation and
+native/per-turn handoffs; `ed26c2a` packaging, CI, bounded-memory native test and
+honest docs; this sixth atomic commit records final sustained qualification.
+
+Features/fixes: true midstream CLI patch, explicit real-weight loading failure,
+lazy streams and retained-iterator close, rejected malformed adapters without
+engine-state mutation, finite FP16 markers, background publication between token
+yields, overlap rejection, zero-drift exception cleanup regression, exhaustion
+recovery, token/EOS overrides, complete native streaming handoff telemetry with
+ring zero preserved, all test styles enabled in CI, and checked install/help.
+
+Final native discovery: 166 tests, 165 passed, 1 Windows symlink permission skip,
+0 failures and 0 errors. Broader native pytest verification: 234 passed, 1 identical
+OS skip, 46 subtests passed. No existing test was skipped/deleted to make this pass;
+the only revised old assertion still scans every slab element in bounded chunks.
+
+Full `benchmarks/run_full_validation_suite.py` without `--quick` returned exit 0.
+`benchmarks/final_hardware_signoff.json` reports `status: PASS`,
+`profile: sustained`; tests, streaming and local stages all PASS. Existing gates
+were independently rechecked against the emitted JSON after the process exited.
+
+| Sustained measurement | Result |
+| --- | --- |
+| Eager / graph / alternating NREM decode | 19.312 / 64.496 / 64.522 tok/s |
+| Graph / NREM p99 token interval | 23.660 / 15.305 ms |
+| Batch / streaming client TTFT | 526.041 / 297.309 ms |
+| Streaming median ITL | 14.881 ms |
+| Serving 8 / 16 rings | 4031.547 / 4267.250 projection req/s |
+| Serving 8 / 16 p99 | 1.100 / 1.985 ms |
+| Cold admission 8 / 16 rings | 1687.755 / 1721.770 req/s |
+| Cold admission 8 / 16 p99 | 1.269 / 1.451 ms |
+
+Both three-turn session modes and every serving/cold case report raw allocated,
+reserved and device-used drift of exactly 0 bytes. Streaming token parity and KV
+prefix/pointer checks pass. Decode live-mutation, alternating-factor parity,
+missing-token/deadline and throughput gates pass. All sustained p99 gates pass.
+Evidence: `benchmarks/final_hardware_signoff.{json,md}` and
+`benchmarks/overnight_sustained_signoff.log`; per-run logs remain in
+`benchmarks/hardware_signoff_a8730g5u/` (ignored run directory).
+
+Known limits remain explicit: single active generation per engine; full-model
+routing uses base token regions rather than dynamic intent graph selection;
+callers manage prompt deltas and async-worker lifecycle; FP16 markers have finite
+precision. Windows symlink privilege and unrelated Open WebUI dependency conflicts
+remain as recorded above. Hosted CI was not run because no push was authorized.
+No implementation or verification milestone remains pending. Final commit includes
+only the completed log and sustained evidence; clean Git status is checked after it.
