@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -38,6 +39,69 @@ def decode_runs():
 
 
 class LocalBenchmarkTest(unittest.TestCase):
+    def stability(self, values):
+        return benchmark.p99_stability([dict(latency_ms=dict(p99=value)) for value in values])
+
+    def test_sustained_half_medians_reject_the_recorded_endpoint_false_failure(self):
+        result = self.stability([1.1670569953275844, 1.3220000037108548, 2.5037450017407537,
+                                 1.9333989985170774, 2.2406069916905835, 2.1899149926321115,
+                                 1.146660991216777, 1.7991850021644495, 2.489053006283939,
+                                 1.2068610024289228, 1.273839006171329, 1.938546001620125])
+        self.assertTrue(result["stable_p99"])
+        self.assertEqual(result["p99_drift_check"], "half_to_half_p99")
+        self.assertGreater(result["last_to_first_p99"], 1.25)
+        self.assertLess(result["half_to_half_p99"], 1)
+        self.assertLess(result["worst_window_to_median_p99"], 1.5)
+
+    def test_half_drift_limit_and_worst_window_limit_are_still_enforced(self):
+        self.assertTrue(self.stability([1, 1, 1.25, 1.25])["stable_p99"])
+        self.assertFalse(self.stability([1, 1, 1.2501, 1.2501])["stable_p99"])
+        drift = self.stability([1, 1, 1, 1, 1.4, 1.4, 1.4, 1])
+        self.assertEqual(drift["last_to_first_p99"], 1)
+        self.assertFalse(drift["stable_p99"])
+        outlier = self.stability([1, 1, 1, 4, 1, 1, 1, 1])
+        self.assertEqual(outlier["half_to_half_p99"], 1)
+        self.assertFalse(outlier["stable_p99"])
+
+    def test_short_runs_use_raw_endpoints_and_odd_runs_use_all_windows(self):
+        for values in ([1, 1.26], [1, 1, 1.3]):
+            result = self.stability(values)
+            self.assertEqual(result["p99_drift_check"], "last_to_first_p99")
+            self.assertFalse(result["stable_p99"])
+        self.assertTrue(self.stability([1, 1.25])["stable_p99"])
+        self.assertEqual(self.stability([1, 1, 1.2, 1.2, 1.2])["half_to_half_p99"], 1.2)
+
+    def test_stability_cannot_accept_missing_or_nonpositive_samples(self):
+        for values in ([], [1], [0, 1], [-1, 1], [1, float("nan")], [1, float("inf")]):
+            with self.assertRaises(ValueError):
+                self.stability(values)
+
+    def test_serving_worker_exports_new_criterion_and_both_ratios(self):
+        from types import SimpleNamespace
+        from examples import benchmark_sustained_rings as sustained
+
+        original_latency, original_argv = sustained.latency, sys.argv
+        windows = [dict(latency_ms=dict(p99=value)) for value in (1, 2, 2, 2, 1.5, 1.5, 1.5, 1.66)]
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            output = Path(temporary) / "serving.json"
+
+            def main():
+                report = dict(criteria=dict(worst_window_to_median_p99_limit=1.5, last_to_first_p99_limit=1.25),
+                              cases=[sustained.run_case(None)])
+                output.write_text(json.dumps(report), encoding="utf-8")
+
+            with (patch.object(sustained, "run_case", return_value=dict(windows=windows, stable_p99=False)) as run_case,
+                  patch.object(sustained, "main", side_effect=main)):
+                benchmark.serving(SimpleNamespace(worker="serving", windows=8, window_seconds=5, output=output))
+                self.assertIs(sustained.run_case, run_case)
+            result = json.loads(output.read_text(encoding="utf-8"))
+            self.assertTrue(result["cases"][0]["stable_p99"])
+            self.assertGreater(result["cases"][0]["last_to_first_p99"], 1.25)
+            self.assertEqual(result["cases"][0]["half_to_half_p99"], .75)
+            self.assertEqual(result["criteria"]["half_to_half_p99_limit"], 1.25)
+            self.assertIs(sustained.latency, original_latency)
+            self.assertIs(sys.argv, original_argv)
+
     def test_final_patch_logits_match_parity_and_reject_wrong_or_late_patch(self):
         references = (torch.tensor([[[1., 2., 3.]]]), torch.tensor([[[3., 2., 1.]]]))
         for marker, parity in ((4, 1), (5, 0)):

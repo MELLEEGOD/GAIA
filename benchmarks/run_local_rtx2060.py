@@ -24,6 +24,20 @@ def latency(samples):
                 p99=percentiles[98], max=max(samples))
 
 
+def p99_stability(windows):
+    p99s = [window["latency_ms"]["p99"] for window in windows]
+    if len(p99s) < 2 or any(not math.isfinite(value) or value <= 0 for value in p99s):
+        raise ValueError("Stability requires at least two finite positive window p99 values")
+    midpoint = len(p99s) // 2
+    half_to_half = median(p99s[midpoint:]) / median(p99s[:midpoint])
+    last_to_first = p99s[-1] / p99s[0]
+    worst_to_median = max(p99s) / median(p99s)
+    drift_check = "half_to_half_p99" if len(p99s) >= 4 else "last_to_first_p99"
+    return dict(half_to_half_p99=half_to_half, last_to_first_p99=last_to_first,
+                worst_window_to_median_p99=worst_to_median, p99_drift_check=drift_check,
+                stable_p99=worst_to_median <= 1.5 and (half_to_half if len(p99s) >= 4 else last_to_first) <= 1.25)
+
+
 def serving_passes(report, case, novel):
     checks = [case["stable_p99"], case["zero_end_drift"],
               all(value == 0 for value in case["drift_bytes"].values()),
@@ -43,13 +57,29 @@ def serving_passes(report, case, novel):
 def serving(args):
     from examples import benchmark_sustained_rings as benchmark
 
+    original_run_case, original_latency, original_argv = benchmark.run_case, benchmark.latency, sys.argv
+
+    def measured_case(*positional, **keywords):
+        case = original_run_case(*positional, **keywords)
+        case.update(p99_stability(case["windows"]))
+        return case
+
     benchmark.latency = latency
+    benchmark.run_case = measured_case
     sys.argv = ["benchmark_sustained_rings", "--rings", "8", "16", "--completion-mode", "poll",
                 "--windows", str(args.windows), "--window-seconds", str(args.window_seconds),
                 "--output", str(args.output)]
     if args.worker == "cold":
         sys.argv.extend(("--no-nrem", "--no-intent-cache", "--novel-intents"))
-    benchmark.main()
+    try:
+        benchmark.main()
+    finally:
+        benchmark.run_case, benchmark.latency, sys.argv = original_run_case, original_latency, original_argv
+    report = json.loads(args.output.read_text(encoding="utf-8"))
+    report["criteria"].update(half_to_half_p99_limit=1.25,
+                              drift_check="half_to_half_p99 with >=4 windows; last_to_first_p99 otherwise",
+                              half_split="first len(windows)//2 windows versus all remaining windows")
+    args.output.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
 
 
 def decode_schedule(trials):
