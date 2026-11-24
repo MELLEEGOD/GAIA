@@ -188,6 +188,28 @@ class EngineContracts:
         self.assertFalse(self.engine.control_plane._request_active)
 
     @torch.inference_mode()
+    def test_close_session_closes_retained_partially_consumed_stream(self):
+        self.engine.generate(GenerationRequest(input_ids=self.ids, max_new_tokens=1))
+        import gc
+        gc.collect()
+        if self.device == "cuda":
+            torch.cuda.synchronize()
+            baseline = torch.cuda.memory_allocated()
+        stream = self.engine.generate_stream(GenerationRequest(
+            input_ids=self.ids, max_new_tokens=4, session_id="cancel"))
+        self.assertEqual(self.engine._sessions, {})
+        next(stream)
+        self.engine.close_session("cancel")
+        self.assertEqual(list(stream), [])
+        self.assertFalse(self.engine.control_plane._request_active)
+        self.assertIsNone(self.engine._active_kernel)
+        self.assertEqual(len(self.model.model.embed_tokens._forward_hooks), 0)
+        if self.device == "cuda":
+            torch.cuda.synchronize()
+            self.assertEqual(torch.cuda.memory_allocated() - baseline, 0)
+        self.engine.close_session("cancel")
+
+    @torch.inference_mode()
     def test_close_session_cleans_vram_and_recycles_ring(self):
         # Warm up model-level static buffers (e.g. rotary embeddings) so baseline VRAM is established
         self.engine.generate(GenerationRequest(input_ids=self.ids, max_new_tokens=1))

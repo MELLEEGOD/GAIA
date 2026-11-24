@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import gc
 import logging
 import math
+import weakref
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 import torch
@@ -468,6 +469,9 @@ class CouncilEngine:
 
     def close_session(self, session_id: str) -> None:
         """Close and clean up a persistent multi-turn session and its resources."""
+        session = self._sessions.get(session_id)
+        if session is not None and session.get("stream") is not None:
+            session["stream"].close()
         session = self._sessions.pop(session_id, None)
         if session is None:
             return
@@ -538,46 +542,48 @@ class CouncilEngine:
 
     def generate_stream(self, request: GenerationRequest) -> Iterator[int]:
         """Execute a streaming council generation request yielding token IDs."""
-        if request.input_ids is not None:
-            input_ids = request.input_ids
-        elif request.prompt is not None:
-            if self.tokenizer is None:
-                raise ValueError("Tokenizer required when request specifies prompt string")
-            input_ids = self.tokenizer.encode(request.prompt, return_tensors="pt")
-        else:
-            raise ValueError("GenerationRequest must supply either input_ids or prompt")
-
-        input_ids = input_ids.to(self.device)
-        max_new_tokens = request.max_new_tokens or self.config.max_new_tokens
-        eos = request.eos_token_ids or self.config.eos_token_ids
-
-        is_persistent = request.session_id is not None
-        session = self._sessions.get(request.session_id) if is_persistent else None
-
-        if session is not None:
-            kernel = session["kernel"]
-            if request.trigger is not None:
-                for _, _, _, adapter in kernel.live_replacements:
-                    adapter.trigger = request.trigger
-        else:
-            routed_ring = None
-            if request.query_embedding is not None:
-                routed_ring, _, is_new_ring = self.control_plane.route_intent(
-                    request.query_embedding, intent_label=request.intent_label
-                )
-                if is_new_ring:
-                    self.acquire_ring(routed_ring)
-
-            kernel = self.create_kernel(trigger=request.trigger)
-            if is_persistent and request.session_id is not None:
-                kernel.allow_reentry = True
-                self._sessions[request.session_id] = {
-                    "kernel": kernel,
-                    "ring_id": routed_ring if routed_ring is not None else 0,
-                    "active": True,
-                }
-
         def _stream_generator():
+            if request.input_ids is not None:
+                input_ids = request.input_ids
+            elif request.prompt is not None:
+                if self.tokenizer is None:
+                    raise ValueError("Tokenizer required when request specifies prompt string")
+                input_ids = self.tokenizer.encode(request.prompt, return_tensors="pt")
+            else:
+                raise ValueError("GenerationRequest must supply either input_ids or prompt")
+
+            input_ids = input_ids.to(self.device)
+            max_new_tokens = request.max_new_tokens or self.config.max_new_tokens
+            eos = request.eos_token_ids or self.config.eos_token_ids
+
+            is_persistent = request.session_id is not None
+            session = self._sessions.get(request.session_id) if is_persistent else None
+
+            if session is not None:
+                kernel = session["kernel"]
+                if request.trigger is not None:
+                    for _, _, _, adapter in kernel.live_replacements:
+                        adapter.trigger = request.trigger
+            else:
+                routed_ring = None
+                if request.query_embedding is not None:
+                    routed_ring, _, is_new_ring = self.control_plane.route_intent(
+                        request.query_embedding, intent_label=request.intent_label
+                    )
+                    if is_new_ring:
+                        self.acquire_ring(routed_ring)
+
+                kernel = self.create_kernel(trigger=request.trigger)
+                if is_persistent and request.session_id is not None:
+                    kernel.allow_reentry = True
+                    self._sessions[request.session_id] = {
+                        "kernel": kernel,
+                        "ring_id": routed_ring if routed_ring is not None else 0,
+                        "active": True,
+                    }
+
+            if is_persistent:
+                self._sessions[request.session_id]["stream"] = stream_ref()
             self.control_plane.begin_request()
             self._active_kernel = kernel
             try:
@@ -606,8 +612,12 @@ class CouncilEngine:
             finally:
                 self._active_kernel = None
                 self.control_plane.end_request()
+                if is_persistent and request.session_id in self._sessions:
+                    self._sessions[request.session_id].pop("stream", None)
 
-        return _stream_generator()
+        stream = _stream_generator()
+        stream_ref = weakref.ref(stream)
+        return stream
 
     @torch.inference_mode()
     def generate(self, request: GenerationRequest) -> Union[GenerationResult, Iterator[int]]:

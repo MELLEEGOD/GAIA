@@ -1,0 +1,47 @@
+C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+======================================================================
+   UNIFIED COUNCIL SERVING ENGINE INTERACTIVE STREAMING DEMO
+======================================================================
+  Device   : cuda
+  Backend  : native
+  Streaming: True
+  Turns    : 2
+  Mock Mode: False
+======================================================================
+[*] Loading pretrained Qwen/Qwen2.5-1.5B-Instruct from C:\Users\adhvi\Documents\ChatGPT\moe2council\.model-cache\hub...
+[+] Pretrained model loaded successfully.
+[+] StaticSlabAllocator allocated 2GB pinned pool.
+[+] CouncilEngine initialized (capacity=1024, regions=3, backend=native).
+
+[Step 1] Intent Routing & Dynamic Ring Genesis...
+  - Registered Ring 0 prototype [1.0, 0.0, 0.0] (Physics)
+  - Registered Ring 1 prototype [0.0, 1.0, 0.0] (Philosophy)
+  - Registered Ring 2 prototype [0.0, 0.0, 1.0] (Code)
+  - Query [0.98, 0.02, 0.0] -> Resident Ring 0 (similarity=1.000, is_new=False)
+  - Novel intent 'quantum_biology' -> Dynamic Genesis Ring 3 leased from slab pool!
+
+[Step 2] Executing Multi-Turn Session with Streaming (2 turns)...
+
+--- Turn 1/2: 'What is the speed of light?' ---
+  Streamed output:  The  speed  of  light  in  a  vacuum  is 
+  [Metrics] Tokens: 8 | Ring: 0 | KV Cached: 14 | Throughput: 7.0 tok/s
+
+  [Mid-Generation Hot-Patch] Hot-patching rank-1 adapter on Ring 0...
+  [Mid-Generation Hot-Patch] Ring 0 marker updated to 7.0 (verified: True)
+
+--- Turn 2/2: 'What is the meaning of existence?' ---
+  Streamed output:  What  is  the  meaning  of  life ?  What 
+  [Metrics] Tokens: 8 | Ring: 0 | KV Cached: 28 | Throughput: 38.6 tok/s
+
+[Step 3] Closing Multi-Turn Session & Verifying Zero VRAM Drift...
+  Session 'council_demo_session' closed.
+  VRAM Baseline   : 3,096,880,640 bytes
+  VRAM After Close: 3,096,880,640 bytes
+  Net VRAM Drift  : 0 bytes
+  [PASS] Strict 0-byte post-close VRAM drift confirmed.
+
+======================================================================
+   COUNCIL SERVING ENGINE DEMONSTRATION COMPLETE: ALL PASS
+======================================================================

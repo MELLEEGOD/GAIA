@@ -47,3 +47,25 @@ token position; intent-selected full-model decoding is not implemented.
 - 1: complete. Native baseline: 150 tests, 149 passed, 1 OS symlink skip, 0 failures/errors (42.199 s). Evidence: `benchmarks/overnight_baseline_tests.log`.
 - 2–6: pending.
 
+
+## 2. Real weights and streaming hardening — complete
+
+Real cached Qwen2.5-1.5B loaded successfully; the baseline CLI completed two turns
+with exactly 0 allocated bytes drift (`overnight_real_serving_before.log`). The CLI
+now fails on unavailable weights instead of silently substituting mock weights,
+avoids the optional Accelerate device-map dependency, and publishes its patch
+after the first streamed token (marker 7 checked before continuing). Retained
+partially consumed streams are explicitly closed by `close_session`; unstarted
+streams allocate no kernel. Weak generator references preserve immediate cleanup.
+
+Added native/reference cancellation regressions and an opt-in real-weight CLI
+regression (`MOE2COUNCIL_TEST_REAL_WEIGHTS=1`). Lifecycle suite: 29/29 passed.
+Quick full validation with real-weight regression enabled: PASS, 153 tests,
+152 passed, 1 OS symlink skip; streaming parity and strict three-counter zero drift
+passed; serving/cold/decode gates passed. Evidence: `overnight_m2_signoff.json`
+and `overnight_m2_quick.log`. Initial cancellation test used an uncollected transient
+warmup as its baseline (negative 7168-byte drift); collecting that warmup before
+measurement fixes the test baseline without changing the exact-zero assertion.
+An initial self-reference delayed transient generator cleanup; replaced by weakref.
+
+Remaining milestones: 3–6 pending.
