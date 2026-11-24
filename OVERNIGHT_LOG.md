@@ -1,0 +1,49 @@
+# Overnight engineering log
+
+Baseline: `a4ee294`; work stays on `overnight-polish`. No push. All tests and
+benchmarks use `.venv/Scripts/python.exe`, the activated `.buildtools/activate.ps1`,
+and `MOE2COUNCIL_TEST_NATIVE=1`. Existing gates remain unchanged.
+
+## 1. Audit and prioritized backlog
+
+Audited the package (`moe2council/`; there is no `src/`), native sources, `core/`,
+examples, tests, benchmark drivers, README, three design/evaluation documents,
+packaging and CI. No TODO/FIXME feature stubs. `RegionalCache.reorder_cache`
+deliberately rejects beam search: this is a single-batch greedy runtime. Empty
+exception subclasses and the reference-test inheritance class are intentional.
+
+Priorities, in milestone order:
+
+1. Serving: fail explicitly when real cached weights cannot load; exercise real
+   weights, two-turn streaming, patch during token iteration, and exact allocated
+   post-close drift. Test early cancellation while retaining the iterator.
+2. Failure paths: reject wrong factor dimensions/nonfinite or overflowing payloads
+   and markers before mutation; preserve version state on rejected patches;
+   exercise slab exhaustion/recovery and session overlap/repeated close.
+3. Runtime: validate token limits without treating zero as an omitted value;
+   protect model-wide replacement hooks against overlapping requests; preserve
+   the original ring zero in handoff records. Verify hot-path changes with quick
+   full validation before committing.
+4. Packaging/docs: verify editable install and help; correct silent mock fallback,
+   mock device claims, CLI flags, routing scope and historical measurement claims.
+5. Final: native discovery and sustained validation, inspect raw zero-drift and
+   parity gates, record measured results and leave a clean checkout.
+
+The single historical skip is
+`StreamingLoaderTest.test_hf_snapshot_blob_links_are_allowed_but_external_links_are_not`:
+Windows denies file symlink creation without Developer Mode or symlink privilege.
+It is unrelated to CUDA capability. Preserve the real symlink test and skip when
+the OS denies it; changing host security settings is outside this repository.
+
+Important invariants: kernel contexts own model replacement hooks; a generator
+retains that context across yields; pages must outlive every captured graph that
+references them; slab writes use the allocator's compute/transfer ordering;
+invalid publication must not mutate weights or version bookkeeping. Intent
+matching allocates catalog pages, while decode currently selects base rings by
+token position; intent-selected full-model decoding is not implemented.
+
+## Milestone status
+
+- 1: complete. Native baseline: 150 tests, 149 passed, 1 OS symlink skip, 0 failures/errors (42.199 s). Evidence: `benchmarks/overnight_baseline_tests.log`.
+- 2–6: pending.
+
