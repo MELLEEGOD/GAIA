@@ -1,6 +1,7 @@
 """Unified serving contracts; native integration requires MOE2COUNCIL_TEST_NATIVE=1."""
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 import os
 from threading import Event
 import unittest
@@ -123,6 +124,75 @@ class EngineContracts:
         with self.assertRaises(KeyError):
             self.engine.patch_adapter(0, *self.factors(), target_proj="missing")
         torch.testing.assert_close(self.ordered(lambda: self.engine._ring_pages[0].clone()), before)
+
+    def test_invalid_patch_preserves_weights_and_automatic_version(self):
+        a, b = self.factors()
+        self.engine.patch_adapter(0, a, b, wait=True)
+        before = self.ordered(lambda: self.engine._ring_pages[0].clone())
+        cases = [(a[:-1], b, 9), (a, b[:-1], 9),
+                 (a.reshape(2, -1), b, 9), (a, b, float("nan")),
+                 (a, b, float("inf")), (a, b, 1e10)]
+        for value in (float("nan"), float("inf"), 1e10):
+            cases.append((torch.full_like(a, value), b, 9))
+            cases.append((a, torch.full_like(b, value), 9))
+        for bad_a, bad_b, version in cases:
+            with self.subTest(version=version, shape=bad_a.shape):
+                with self.assertRaises(ValueError):
+                    self.engine.patch_adapter(0, bad_a, bad_b, version=version, wait=True)
+                torch.testing.assert_close(self.ordered(lambda: self.engine._ring_pages[0].clone()), before)
+        with self.assertRaises(RuntimeError):
+            self.engine.patch_adapter(999, a, b, version=9)
+        self.assertNotIn((999, -1, "down_proj"), self.engine._adapter_versions)
+        self.engine.patch_adapter(0, a, b, wait=True)
+        self.assertEqual(self.ordered(lambda: self.engine.get_marker(0)), 2)
+
+    def test_overlapping_requests_rejected_and_repeated_sessions_recover(self):
+        stream = self.engine.generate_stream(GenerationRequest(
+            input_ids=self.ids, session_id="owner", max_new_tokens=3))
+        next(stream)
+        try:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                with self.assertRaisesRegex(RuntimeError, "active generation"):
+                    executor.submit(self.engine.generate, GenerationRequest(input_ids=self.ids)).result(timeout=10)
+                with self.assertRaisesRegex(RuntimeError, "consuming thread"):
+                    executor.submit(self.engine.close_session, "owner").result(timeout=10)
+            with self.assertRaisesRegex(RuntimeError, "active generation"):
+                next(self.engine.generate_stream(GenerationRequest(input_ids=self.ids)))
+        finally:
+            self.engine.close_session("owner")
+        for index in range(3):
+            name = f"repeat-{index}"
+            self.engine.generate(GenerationRequest(input_ids=self.ids, session_id=name))
+            self.engine.close_session(name)
+            self.engine.close_session(name)
+        self.assertEqual(self.engine._sessions, {})
+        self.assertFalse(self.engine._generation_lock.locked())
+
+    def test_midstream_exception_then_close_has_zero_allocated_drift(self):
+        import gc
+        self.engine.generate(GenerationRequest(input_ids=self.ids, max_new_tokens=1))
+        gc.collect()
+        if self.device == "cuda":
+            torch.cuda.synchronize()
+            before = torch.cuda.memory_allocated()
+
+        def abort(*args, **kwargs):
+            yield 1
+            raise RuntimeError("injected decode failure")
+
+        original = self.model.model.layers[-1].mlp.down_proj
+        with patch("moe2council.council_runtime.greedy_generate_stream", side_effect=abort):
+            stream = self.engine.generate_stream(GenerationRequest(input_ids=self.ids, session_id="abort"))
+            self.assertEqual(next(stream), 1)
+            with self.assertRaisesRegex(RuntimeError, "injected decode failure"):
+                next(stream)
+        self.engine.close_session("abort")
+        self.assertIs(self.model.model.layers[-1].mlp.down_proj, original)
+        self.assertFalse(self.engine._generation_lock.locked())
+        self.assertFalse(self.engine.control_plane._request_active)
+        if self.device == "cuda":
+            torch.cuda.synchronize()
+            self.assertEqual(torch.cuda.memory_allocated() - before, 0)
 
     @torch.inference_mode()
     def test_generate_stream_matches_greedy_generate(self):
@@ -278,6 +348,40 @@ class NativeCouncilEngineTest(EngineContracts, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.allocator = load_native().StaticSlabAllocator(page_bytes=64 * 1024 * 1024)
+
+    def test_slab_exhaustion_preserves_catalog_and_recovers(self):
+        rings = list(range(100, 100 + self.allocator.page_count - self.config.regions))
+        try:
+            for ring in rings:
+                self.engine.acquire_ring(ring)
+            next_id = self.engine.control_plane._next_dynamic_ring_id
+            with self.assertRaisesRegex(RuntimeError, "exhausted"):
+                self.engine.control_plane.route_intent([1., 0.])
+            self.assertEqual(self.engine.control_plane._next_dynamic_ring_id, next_id)
+            self.assertIsNone(self.engine.control_plane.slab_entry(next_id))
+            self.engine.evict_ring(rings.pop())
+            ring, _, novel = self.engine.control_plane.route_intent([1., 0.])
+            self.assertTrue(novel)
+            self.assertEqual(ring, next_id)
+            self.engine.evict_ring(ring)
+        finally:
+            for ring in rings:
+                self.engine.evict_ring(ring)
+
+    def test_background_patch_completes_while_stream_is_suspended(self):
+        with NREMKnowledgeSeedingWorker(name="stream_patch") as worker:
+            self.engine.hot_patch_bridge.worker = worker
+            stream = self.engine.generate_stream(GenerationRequest(
+                input_ids=self.ids, session_id="patch", max_new_tokens=3))
+            next(stream)
+            try:
+                self.engine.patch_adapter(0, *self.factors(), version=4, wait=False)
+                worker.submit_and_wait(lambda: None, timeout=10)
+                self.assertEqual(self.ordered(lambda: self.engine.get_marker(0)), 4)
+                self.assertEqual(len(list(stream)), 2)
+            finally:
+                self.engine.close_session("patch")
+                self.engine.hot_patch_bridge.worker = None
 
     @torch.inference_mode()
     def test_native_default_generate_uses_graphs_without_silent_fallback(self):

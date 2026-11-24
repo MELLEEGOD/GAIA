@@ -8,12 +8,13 @@ and non-blocking background knowledge seeding (NREMHotPatchBridge).
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 import gc
 import logging
 import math
 import weakref
+from threading import Lock, get_ident
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 import torch
@@ -183,6 +184,7 @@ class CouncilEngine:
 
         # Multi-turn persistent sessions: session_id -> {"kernel": kernel, "ring_id": ring_id, "active": True}
         self._sessions: Dict[str, Dict[str, Any]] = {}
+        self._generation_lock = Lock()
 
         # Acquire initial slab leases for all base rings (0 .. regions - 1)
         self._initialize_base_rings()
@@ -320,10 +322,14 @@ class CouncilEngine:
         if layout is None:
             raise KeyError(f"No adapter layout configured for layer={target_layer}, proj={target_proj!r}")
 
-        # Compute / update monotonic adapter version
+        if tuple(a.shape) not in ((layout["in_features"],), (1, layout["in_features"])):
+            raise ValueError("Input factor must match the configured projection dimensions")
+        if tuple(b.shape) not in ((layout["out_features"],), (layout["out_features"], 1)):
+            raise ValueError("Output factor must match the configured projection dimensions")
+
+        # Validate the complete payload before changing weights or version state.
         if version is None:
             version = self._adapter_versions.get((ring_id, target_layer, target_proj), 0.0) + 1.0
-        self._adapter_versions[(ring_id, target_layer, target_proj)] = float(version)
 
         payload = format_rank_one_payload(
             a, b, version=version, dtype=torch.float16, device=self.device
@@ -355,10 +361,11 @@ class CouncilEngine:
                 self.allocator.run_on_compute_stream(_copy)
             else:
                 _copy()
+            self._adapter_versions[(ring_id, target_layer, target_proj)] = float(version)
             return None
 
         # Single adapter at offset 0 with live slab entry: use hot_patch_bridge
-        return self.hot_patch_bridge.submit_rank_one_patch(
+        result = self.hot_patch_bridge.submit_rank_one_patch(
             entry.page_id,
             a,
             b,
@@ -367,6 +374,8 @@ class CouncilEngine:
             wait=wait,
             timeout=timeout,
         )
+        self._adapter_versions[(ring_id, target_layer, target_proj)] = float(version)
+        return result
 
     def rollback_adapter(
         self,
@@ -467,10 +476,22 @@ class CouncilEngine:
             return self.allocator.compute_stream_context()
         return nullcontext()
 
+    @contextmanager
+    def _generation_context(self):
+        # Model-wide replacement hooks cannot belong to overlapping requests.
+        if not self._generation_lock.acquire(blocking=False):
+            raise RuntimeError("CouncilEngine already has an active generation; close or finish its stream first")
+        try:
+            yield
+        finally:
+            self._generation_lock.release()
+
     def close_session(self, session_id: str) -> None:
         """Close and clean up a persistent multi-turn session and its resources."""
         session = self._sessions.get(session_id)
         if session is not None and session.get("stream") is not None:
+            if session["stream_thread"] != get_ident():
+                raise RuntimeError("Close an active stream on its consuming thread")
             session["stream"].close()
         session = self._sessions.pop(session_id, None)
         if session is None:
@@ -543,63 +564,68 @@ class CouncilEngine:
     def generate_stream(self, request: GenerationRequest) -> Iterator[int]:
         """Execute a streaming council generation request yielding token IDs."""
         def _stream_generator():
-            if request.input_ids is not None:
-                input_ids = request.input_ids
-            elif request.prompt is not None:
-                if self.tokenizer is None:
-                    raise ValueError("Tokenizer required when request specifies prompt string")
-                input_ids = self.tokenizer.encode(request.prompt, return_tensors="pt")
-            else:
-                raise ValueError("GenerationRequest must supply either input_ids or prompt")
+            with self._generation_context():
+                if request.input_ids is not None:
+                    input_ids = request.input_ids
+                elif request.prompt is not None:
+                    if self.tokenizer is None:
+                        raise ValueError("Tokenizer required when request specifies prompt string")
+                    input_ids = self.tokenizer.encode(request.prompt, return_tensors="pt")
+                else:
+                    raise ValueError("GenerationRequest must supply either input_ids or prompt")
 
-            input_ids = input_ids.to(self.device)
-            max_new_tokens = request.max_new_tokens or self.config.max_new_tokens
-            eos = request.eos_token_ids or self.config.eos_token_ids
+                input_ids = input_ids.to(self.device)
+                max_new_tokens = request.max_new_tokens or self.config.max_new_tokens
+                eos = request.eos_token_ids or self.config.eos_token_ids
 
-            is_persistent = request.session_id is not None
-            session = self._sessions.get(request.session_id) if is_persistent else None
+                is_persistent = request.session_id is not None
+                session = self._sessions.get(request.session_id) if is_persistent else None
 
-            if session is not None:
-                kernel = session["kernel"]
-                if request.trigger is not None:
-                    for _, _, _, adapter in kernel.live_replacements:
-                        adapter.trigger = request.trigger
-            else:
-                routed_ring = None
-                if request.query_embedding is not None:
-                    routed_ring, _, is_new_ring = self.control_plane.route_intent(
-                        request.query_embedding, intent_label=request.intent_label
-                    )
-                    if is_new_ring:
-                        self.acquire_ring(routed_ring)
+                if session is not None:
+                    kernel = session["kernel"]
+                    if request.trigger is not None:
+                        for _, _, _, adapter in kernel.live_replacements:
+                            adapter.trigger = request.trigger
+                else:
+                    routed_ring = None
+                    if request.query_embedding is not None:
+                        routed_ring, _, is_new_ring = self.control_plane.route_intent(
+                            request.query_embedding, intent_label=request.intent_label
+                        )
+                        if is_new_ring:
+                            self.acquire_ring(routed_ring)
 
-                kernel = self.create_kernel(trigger=request.trigger)
-                if is_persistent and request.session_id is not None:
-                    kernel.allow_reentry = True
-                    self._sessions[request.session_id] = {
-                        "kernel": kernel,
-                        "ring_id": routed_ring if routed_ring is not None else 0,
-                        "active": True,
-                    }
+                    kernel = self.create_kernel(trigger=request.trigger)
+                    if is_persistent and request.session_id is not None:
+                        kernel.allow_reentry = True
+                        self._sessions[request.session_id] = {
+                            "kernel": kernel,
+                            "ring_id": routed_ring if routed_ring is not None else 0,
+                            "active": True,
+                        }
 
-            if is_persistent:
-                self._sessions[request.session_id]["stream"] = stream_ref()
-            self.control_plane.begin_request()
-            self._active_kernel = kernel
-            try:
-                with self.compute_stream_context():
+                if is_persistent:
+                    self._sessions[request.session_id]["stream"] = stream_ref()
+                    self._sessions[request.session_id]["stream_thread"] = get_ident()
+                self.control_plane.begin_request()
+                self._active_kernel = kernel
+                try:
                     with kernel:
-                        if self.device.type == "cuda" and self.backend == "native":
-                            if kernel.decode_graphs is None and kernel.cache.get_seq_length() == 0:
-                                kernel.prepare_decode_graphs()
+                        with self.compute_stream_context():
+                            if self.device.type == "cuda" and self.backend == "native":
+                                if kernel.decode_graphs is None and kernel.cache.get_seq_length() == 0:
+                                    kernel.prepare_decode_graphs()
 
-                        for token in greedy_generate_stream(
-                            self.model,
-                            input_ids,
-                            kernel=kernel,
-                            max_new_tokens=max_new_tokens,
-                            eos_token_ids=eos,
-                        ):
+                        tokens = greedy_generate_stream(
+                            self.model, input_ids, kernel=kernel,
+                            max_new_tokens=max_new_tokens, eos_token_ids=eos,
+                        )
+                        while True:
+                            with self.compute_stream_context():
+                                try:
+                                    token = next(tokens)
+                                except StopIteration:
+                                    break
                             yield token
 
                         if kernel.handoffs:
@@ -609,11 +635,11 @@ class CouncilEngine:
                             ]
                             region_probs = [1.0 / self.config.regions] * self.config.regions
                             self.control_plane.route(transitions, region_probabilities=region_probs)
-            finally:
-                self._active_kernel = None
-                self.control_plane.end_request()
-                if is_persistent and request.session_id in self._sessions:
-                    self._sessions[request.session_id].pop("stream", None)
+                finally:
+                    self._active_kernel = None
+                    self.control_plane.end_request()
+                    if is_persistent and request.session_id in self._sessions:
+                        self._sessions[request.session_id].pop("stream", None)
 
         stream = _stream_generator()
         stream_ref = weakref.ref(stream)
@@ -625,6 +651,10 @@ class CouncilEngine:
         if request.stream:
             return self.generate_stream(request)
 
+        with self._generation_context():
+            return self._generate(request)
+
+    def _generate(self, request: GenerationRequest) -> GenerationResult:
         # 1. Parse / prepare input tokens
         if request.input_ids is not None:
             input_ids = request.input_ids

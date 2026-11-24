@@ -195,6 +195,8 @@ def format_rank_one_payload(
         raise ValueError("Rank-one payload factors must contain only finite numbers")
     if version is not None:
         marker = torch.tensor([float(version)], dtype=dtype, device=target_device)
+        if not marker.isfinite().all():
+            raise ValueError("Rank-one version marker must be finite in the payload dtype")
         payload = torch.cat((a_flat, b_flat, marker))
     else:
         payload = torch.cat((a_flat, b_flat))

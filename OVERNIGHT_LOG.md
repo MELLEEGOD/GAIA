@@ -69,3 +69,25 @@ measurement fixes the test baseline without changing the exact-zero assertion.
 An initial self-reference delayed transient generator cleanup; replaced by weakref.
 
 Remaining milestones: 3–6 pending.
+
+## 3. Adversarial and failure-path resilience — complete
+
+CouncilEngine validates both factor shapes and full FP16 payload finiteness before
+mutating weights/version state. Shared payload formatting rejects nonfinite and
+FP16-overflowing markers. Failed missing-ring submissions also preserve versions.
+A per-engine request guard rejects overlapping use of model-wide replacement
+hooks; persistent sessions may alternate sequentially. Active streams must close
+on their consuming thread. The native compute guard now covers individual decode
+steps rather than client-visible yields, allowing the NREM worker to publish
+while a stream is suspended. A native regression proves this completes within a
+bounded worker drain before consuming another token.
+
+Added CPU/native tests for malformed/NaN/Inf/overflowing factors and markers,
+unchanged payload/version state on rejection, cross-thread overlapping request and
+close rejection, repeated open/close, injected midstream failure with exact-zero
+allocated drift after close, and native slab exhaustion with unchanged catalog
+and successful recovery after release. Focused suites: 57/57 passed. Quick full
+validation: PASS, 161 tests (160 passed, 1 OS skip), all raw drift/parity/throughput
+and latency gates unchanged and passing (`overnight_m3_signoff.json`).
+
+Remaining milestones: 4–6 pending.
