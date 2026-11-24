@@ -1,0 +1,658 @@
+{
+  "gpu": "NVIDIA GeForce RTX 2060",
+  "cuda_device_max_connections": null,
+  "pool_bytes": 2000000000,
+  "page_bytes": 67108864,
+  "pool_pages": 29,
+  "all_pages_reacquired_after_teardown": true,
+  "nrem_enabled": false,
+  "patch_interval_seconds": null,
+  "window_seconds": 5.0,
+  "stage_timing": false,
+  "criteria": {
+    "worst_window_to_median_p99_limit": 1.5,
+    "last_to_first_p99_limit": 1.25
+  },
+  "cases": [
+    {
+      "rings": 8,
+      "max_in_flight": null,
+      "peak_in_flight": 2,
+      "completion_mode": "poll",
+      "polled_completions": 87805,
+      "intent_cache_enabled": false,
+      "novel_intents": true,
+      "start_intent_prototypes": 8,
+      "end_intent_prototypes": 8,
+      "requests": 100344,
+      "seconds": 60.0306561000034,
+      "requests_per_second": 1671.5459486706213,
+      "windows": [
+        {
+          "window": 1,
+          "seconds": 5.004307499999413,
+          "requests": 8368,
+          "latency_ms": {
+            "p50": 1.0786999919218943,
+            "p90": 1.2008000048808753,
+            "p95": 1.3740950002102181,
+            "p99": 1.8114529932790902,
+            "max": 6.408200002624653
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 8368,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 7322
+        },
+        {
+          "window": 2,
+          "seconds": 5.000628800000413,
+          "requests": 8552,
+          "latency_ms": {
+            "p50": 1.0753500027931295,
+            "p90": 1.1763999937102199,
+            "p95": 1.2306449993047863,
+            "p99": 1.54954299738165,
+            "max": 4.226000004564412
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 16920,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 14805
+        },
+        {
+          "window": 3,
+          "seconds": 5.0027341000095475,
+          "requests": 8760,
+          "latency_ms": {
+            "p50": 1.0705000022426248,
+            "p90": 1.1225200039916672,
+            "p95": 1.1680050018185284,
+            "p99": 1.2688229989726096,
+            "max": 1.8139000021619722
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 25680,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 22470
+        },
+        {
+          "window": 4,
+          "seconds": 5.0031650000019,
+          "requests": 8568,
+          "latency_ms": {
+            "p50": 1.0742000013124198,
+            "p90": 1.1655999987851828,
+            "p95": 1.2385300011374056,
+            "p99": 1.5344909943814855,
+            "max": 4.501000003074296
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 34248,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 29967
+        },
+        {
+          "window": 5,
+          "seconds": 5.002559700005804,
+          "requests": 8624,
+          "latency_ms": {
+            "p50": 1.0760000004665926,
+            "p90": 1.134840001759585,
+            "p95": 1.1898699965968262,
+            "p99": 1.5247059996181633,
+            "max": 2.7237000031163916
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 42872,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 37513
+        },
+        {
+          "window": 6,
+          "seconds": 5.001996299994062,
+          "requests": 8416,
+          "latency_ms": {
+            "p50": 1.0830999963218346,
+            "p90": 1.2016999971820042,
+            "p95": 1.261600002180785,
+            "p99": 1.5327050045016222,
+            "max": 2.696499999728985
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 51288,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 44877
+        },
+        {
+          "window": 7,
+          "seconds": 5.003871499997331,
+          "requests": 8464,
+          "latency_ms": {
+            "p50": 1.0786000057123601,
+            "p90": 1.1409099999582395,
+            "p95": 1.2181399935798254,
+            "p99": 1.9735850011056755,
+            "max": 4.531300000962801
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 59752,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 52283
+        },
+        {
+          "window": 8,
+          "seconds": 5.001626400000532,
+          "requests": 8296,
+          "latency_ms": {
+            "p50": 1.0870999976759776,
+            "p90": 1.1984499942627735,
+            "p95": 1.2633749975066166,
+            "p99": 2.045635005197255,
+            "max": 4.599899999448098
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 68048,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 59542
+        },
+        {
+          "window": 9,
+          "seconds": 5.006162699995912,
+          "requests": 7368,
+          "latency_ms": {
+            "p50": 1.1212999961571768,
+            "p90": 1.5017899975646287,
+            "p95": 1.7527350071759429,
+            "p99": 2.477916999196168,
+            "max": 25.1843000005465
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 75416,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 65992
+        },
+        {
+          "window": 10,
+          "seconds": 5.000964199993177,
+          "requests": 7952,
+          "latency_ms": {
+            "p50": 1.084449999325443,
+            "p90": 1.3677599970833398,
+            "p95": 1.5857899968978018,
+            "p99": 2.138399999239482,
+            "max": 16.70790000935085
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 83368,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 72951
+        },
+        {
+          "window": 11,
+          "seconds": 5.001610899998923,
+          "requests": 8464,
+          "latency_ms": {
+            "p50": 1.0755999974207953,
+            "p90": 1.1765700051910244,
+            "p95": 1.3324700033990666,
+            "p99": 1.635399996303022,
+            "max": 9.233500008122064
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 91832,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 80357
+        },
+        {
+          "window": 12,
+          "seconds": 5.001029000006383,
+          "requests": 8512,
+          "latency_ms": {
+            "p50": 1.0754500035545789,
+            "p90": 1.1730000100214966,
+            "p95": 1.323734995094128,
+            "p99": 1.6455559879250359,
+            "max": 4.946799992467277
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 100344,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 87805
+        }
+      ],
+      "latency_ms": {
+        "p50": 1.0781000019051135,
+        "p90": 1.195870000810828,
+        "p95": 1.327584995306097,
+        "p99": 1.801239999331301,
+        "max": 25.1843000005465
+      },
+      "addf_evictions": 0,
+      "capacity_evictions": 100344,
+      "physical_pages_touched": 8,
+      "verified_patches": 0,
+      "patch_bytes": 0,
+      "patch_metrics": [],
+      "start_memory_bytes": {
+        "allocated": 8700928,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "end_memory_bytes": {
+        "allocated": 8700928,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "memory_range_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": false,
+      "zero_end_drift": true,
+      "intent_match_cache": {
+        "hits": 0,
+        "misses": 200688,
+        "retained": 0
+      }
+    },
+    {
+      "rings": 16,
+      "max_in_flight": null,
+      "peak_in_flight": 2,
+      "completion_mode": "poll",
+      "polled_completions": 96347,
+      "intent_cache_enabled": false,
+      "novel_intents": true,
+      "start_intent_prototypes": 16,
+      "end_intent_prototypes": 16,
+      "requests": 102768,
+      "seconds": 60.05057239996677,
+      "requests_per_second": 1711.3575423646898,
+      "windows": [
+        {
+          "window": 1,
+          "seconds": 5.002893199998653,
+          "requests": 8608,
+          "latency_ms": {
+            "p50": 1.0849500031326897,
+            "p90": 1.2033600054564886,
+            "p95": 1.4311999984784052,
+            "p99": 1.6901319930911995,
+            "max": 10.864099996979348
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 8608,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 8070
+        },
+        {
+          "window": 2,
+          "seconds": 5.002250599995023,
+          "requests": 8576,
+          "latency_ms": {
+            "p50": 1.0860000038519502,
+            "p90": 1.1989499980700202,
+            "p95": 1.4278999988164287,
+            "p99": 1.7115999944508076,
+            "max": 18.609599996125326
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 17184,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 16110
+        },
+        {
+          "window": 3,
+          "seconds": 5.004953299998306,
+          "requests": 8672,
+          "latency_ms": {
+            "p50": 1.0830999963218346,
+            "p90": 1.1610000059590675,
+            "p95": 1.3983300035761204,
+            "p99": 1.6595450013119262,
+            "max": 13.839499995810911
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 25856,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 24240
+        },
+        {
+          "window": 4,
+          "seconds": 5.00740859999496,
+          "requests": 8688,
+          "latency_ms": {
+            "p50": 1.0812999971676618,
+            "p90": 1.1762299967813306,
+            "p95": 1.4084299997193739,
+            "p99": 1.6465779941063374,
+            "max": 4.431300010764971
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 34544,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 32385
+        },
+        {
+          "window": 5,
+          "seconds": 5.007307899999432,
+          "requests": 8528,
+          "latency_ms": {
+            "p50": 1.0836000001290813,
+            "p90": 1.240249999682419,
+            "p95": 1.4443600113736466,
+            "p99": 1.6935169955831952,
+            "max": 23.186400008853525
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 43072,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 40380
+        },
+        {
+          "window": 6,
+          "seconds": 5.007224200002383,
+          "requests": 8496,
+          "latency_ms": {
+            "p50": 1.0836000001290813,
+            "p90": 1.2486499981605448,
+            "p95": 1.4879749942338094,
+            "p99": 1.7849999989266507,
+            "max": 22.2380999912275
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 51568,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 48345
+        },
+        {
+          "window": 7,
+          "seconds": 5.003305100006401,
+          "requests": 8576,
+          "latency_ms": {
+            "p50": 1.0811999964062124,
+            "p90": 1.220999998622574,
+            "p95": 1.4712499978486449,
+            "p99": 1.7866249982034788,
+            "max": 6.026000002748333
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 60144,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 56385
+        },
+        {
+          "window": 8,
+          "seconds": 5.004288099997211,
+          "requests": 8400,
+          "latency_ms": {
+            "p50": 1.0905000017373823,
+            "p90": 1.3400200026808307,
+            "p95": 1.5149049955653027,
+            "p99": 1.8358040080056526,
+            "max": 5.740700013120659
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 68544,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 64260
+        },
+        {
+          "window": 9,
+          "seconds": 5.000368299995898,
+          "requests": 8400,
+          "latency_ms": {
+            "p50": 1.0848000092664734,
+            "p90": 1.259929989464581,
+            "p95": 1.5009350048785564,
+            "p99": 1.903621001256397,
+            "max": 23.309800002607517
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 76944,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 72136
+        },
+        {
+          "window": 10,
+          "seconds": 5.00258469999244,
+          "requests": 8784,
+          "latency_ms": {
+            "p50": 1.0836000001290813,
+            "p90": 1.1626199950114824,
+            "p95": 1.2087699949915987,
+            "p99": 1.505691007769201,
+            "max": 3.114199993433431
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 85728,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 80371
+        },
+        {
+          "window": 11,
+          "seconds": 5.001404699985869,
+          "requests": 8720,
+          "latency_ms": {
+            "p50": 1.0768999927677214,
+            "p90": 1.156099999207072,
+            "p95": 1.2747000000672415,
+            "p99": 1.6112509981030598,
+            "max": 22.59960000810679
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 94448,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 88547
+        },
+        {
+          "window": 12,
+          "seconds": 5.006583700000192,
+          "requests": 8320,
+          "latency_ms": {
+            "p50": 1.0877999957301654,
+            "p90": 1.2803199992049485,
+            "p95": 1.5014149954367895,
+            "p99": 1.9680009996227454,
+            "max": 12.018599998555146
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 102768,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 96347
+        }
+      ],
+      "latency_ms": {
+        "p50": 1.083499999367632,
+        "p90": 1.2086999966413714,
+        "p95": 1.4378999912878498,
+        "p99": 1.7509989986137953,
+        "max": 23.309800002607517
+      },
+      "addf_evictions": 0,
+      "capacity_evictions": 102768,
+      "physical_pages_touched": 16,
+      "verified_patches": 0,
+      "patch_bytes": 0,
+      "patch_metrics": [],
+      "start_memory_bytes": {
+        "allocated": 8766464,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "end_memory_bytes": {
+        "allocated": 8766464,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "memory_range_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": true,
+      "zero_end_drift": true,
+      "intent_match_cache": {
+        "hits": 0,
+        "misses": 205536,
+        "retained": 0
+      }
+    }
+  ]
+}

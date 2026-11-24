@@ -1,0 +1,28 @@
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\run_local_rtx2060.py", line 297, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\run_local_rtx2060.py", line 255, in main
+    decode(args)
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\run_local_rtx2060.py", line 160, in decode
+    decode_trial(model, ids, allocator, page_id, page, factors, worker, mode, args)
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\run_local_rtx2060.py", line 119, in decode_trial
+    metrics = kernel.verify()
+              ^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\generation_kernel.py", line 596, in verify
+    if self.pointers() != self._pointers or len(set(self.cache.lengths)) != 1:
+       ^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\generation_kernel.py", line 432, in pointers
+    return [manager.pointer(0) for manager in self.managers()]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\generation_kernel.py", line 432, in <listcomp>
+    return [manager.pointer(0) for manager in self.managers()]
+            ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\native_slab.py", line 76, in pointer
+    return self.view(page).data_ptr()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\native_slab.py", line 72, in view
+    self._check(page)
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\native_slab.py", line 60, in _check
+    raise RuntimeError("Use the page manager on its construction stream")
+RuntimeError: Use the page manager on its construction stream

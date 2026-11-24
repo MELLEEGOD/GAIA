@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.uv-cache/
+.model-cache/
+build/
+dist/
+.buildtools/
+.agents/
+benchmarks/hardware_signoff_*/
+benchmarks/streaming_sessions_*/
+benchmarks/native_test_extensions/
+tests/tmp*/

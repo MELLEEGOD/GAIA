@@ -1,0 +1,66 @@
+test_automatic_versions_advance (tests.test_council_runtime.NativeCouncilEngineTest.test_automatic_versions_advance) ... ok
+test_exports_and_unpatched_generation_match_qwen (tests.test_council_runtime.NativeCouncilEngineTest.test_exports_and_unpatched_generation_match_qwen) ... We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+ok
+test_invalid_request_restores_lifecycle_and_modules (tests.test_council_runtime.NativeCouncilEngineTest.test_invalid_request_restores_lifecycle_and_modules) ... ok
+test_multi_layer_projection_graph_capture_and_replay (tests.test_council_runtime.NativeCouncilEngineTest.test_multi_layer_projection_graph_capture_and_replay) ... ok
+test_native_default_generate_uses_graphs_without_silent_fallback (tests.test_council_runtime.NativeCouncilEngineTest.test_native_default_generate_uses_graphs_without_silent_fallback) ... CUDA graph capture skipped or failed: Construct and use graph kernels inside a non-default CUDA stream
+FAIL
+test_native_multi_projection_patch_and_rollback_preserve_other_slices (tests.test_council_runtime.NativeCouncilEngineTest.test_native_multi_projection_patch_and_rollback_preserve_other_slices) ... FAIL
+test_nonblocking_nrem_patch_is_visible_to_existing_graph_during_decode (tests.test_council_runtime.NativeCouncilEngineTest.test_nonblocking_nrem_patch_is_visible_to_existing_graph_during_decode) ... ok
+test_patch_marker_rollback_and_ring_isolation (tests.test_council_runtime.NativeCouncilEngineTest.test_patch_marker_rollback_and_ring_isolation) ... ok
+test_recycling_clears_factors_and_marker (tests.test_council_runtime.NativeCouncilEngineTest.test_recycling_clears_factors_and_marker) ... ok
+test_resident_threshold_and_novel_intent_genesis (tests.test_council_runtime.NativeCouncilEngineTest.test_resident_threshold_and_novel_intent_genesis) ... ok
+test_unknown_adapter_is_rejected_without_mutation (tests.test_council_runtime.NativeCouncilEngineTest.test_unknown_adapter_is_rejected_without_mutation) ... ok
+test_automatic_versions_advance (tests.test_council_runtime.ReferenceCouncilEngineTest.test_automatic_versions_advance) ... FAIL
+test_exports_and_unpatched_generation_match_qwen (tests.test_council_runtime.ReferenceCouncilEngineTest.test_exports_and_unpatched_generation_match_qwen) ... ok
+test_invalid_request_restores_lifecycle_and_modules (tests.test_council_runtime.ReferenceCouncilEngineTest.test_invalid_request_restores_lifecycle_and_modules) ... ok
+test_multi_layer_projection_layouts_are_independent (tests.test_council_runtime.ReferenceCouncilEngineTest.test_multi_layer_projection_layouts_are_independent) ... ok
+test_patch_marker_rollback_and_ring_isolation (tests.test_council_runtime.ReferenceCouncilEngineTest.test_patch_marker_rollback_and_ring_isolation) ... ok
+test_recycling_clears_factors_and_marker (tests.test_council_runtime.ReferenceCouncilEngineTest.test_recycling_clears_factors_and_marker) ... ok
+test_resident_threshold_and_novel_intent_genesis (tests.test_council_runtime.ReferenceCouncilEngineTest.test_resident_threshold_and_novel_intent_genesis) ... ok
+test_unknown_adapter_is_rejected_without_mutation (tests.test_council_runtime.ReferenceCouncilEngineTest.test_unknown_adapter_is_rejected_without_mutation) ... ok
+test_latency_contains_true_p90_not_p95 (tests.test_local_rtx2060_benchmark.LocalBenchmarkTest.test_latency_contains_true_p90_not_p95) ... ok
+test_nrem_missing_tokens_deadline_and_overlap_cannot_pass (tests.test_local_rtx2060_benchmark.LocalBenchmarkTest.test_nrem_missing_tokens_deadline_and_overlap_cannot_pass) ... ok
+test_orchestration_continues_after_error_and_forces_local_environment (tests.test_local_rtx2060_benchmark.LocalBenchmarkTest.test_orchestration_continues_after_error_and_forces_local_environment) ... ok
+test_strict_drift_and_cold_admission_checks (tests.test_local_rtx2060_benchmark.LocalBenchmarkTest.test_strict_drift_and_cold_admission_checks) ... ok
+
+======================================================================
+FAIL: test_native_default_generate_uses_graphs_without_silent_fallback (tests.test_council_runtime.NativeCouncilEngineTest.test_native_default_generate_uses_graphs_without_silent_fallback)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_council_runtime.py", line 168, in test_native_default_generate_uses_graphs_without_silent_fallback
+    self.assertEqual(result.metrics["kv_engine"], "compiled_append_and_graph_index_copy")
+AssertionError: 'compiled_strided_append' != 'compiled_append_and_graph_index_copy'
+- compiled_strided_append
++ compiled_append_and_graph_index_copy
+
+
+======================================================================
+FAIL: test_native_multi_projection_patch_and_rollback_preserve_other_slices (tests.test_council_runtime.NativeCouncilEngineTest.test_native_multi_projection_patch_and_rollback_preserve_other_slices)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_council_runtime.py", line 182, in test_native_multi_projection_patch_and_rollback_preserve_other_slices
+    self.assertEqual(self.ordered(lambda: self.engine.get_marker(0, "gate_proj", 1)), 8)
+AssertionError: 0.0 != 8
+
+======================================================================
+FAIL: test_automatic_versions_advance (tests.test_council_runtime.ReferenceCouncilEngineTest.test_automatic_versions_advance)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_council_runtime.py", line 94, in test_automatic_versions_advance
+    self.assertEqual(self.ordered(lambda: self.engine.get_marker(0)), expected)
+AssertionError: 1.0 != 2
+
+----------------------------------------------------------------------
+Ran 23 tests in 2.940s
+
+FAILED (failures=3)

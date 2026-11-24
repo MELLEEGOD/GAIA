@@ -1,0 +1,7 @@
+We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+Stock:   Two plus two equals four.
+Adapted: Two plus two equals four!
+Target cross entropy: 17.7345 -> 0.4428; fitted and merged in 470.42 ms

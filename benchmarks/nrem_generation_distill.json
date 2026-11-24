@@ -1,0 +1,68 @@
+{
+  "rule": "End the correct answer with an exclamation mark",
+  "target_token_id": 0,
+  "stock_token_ids": [
+    11613,
+    5519,
+    1378,
+    16819,
+    3040,
+    13,
+    151645
+  ],
+  "teacher_token_ids": [
+    11613,
+    5519,
+    1378,
+    16819,
+    3040,
+    0,
+    151645
+  ],
+  "adapted_token_ids": [
+    11613,
+    5519,
+    1378,
+    16819,
+    3040,
+    0,
+    151645
+  ],
+  "stock_text": "Two plus two equals four.",
+  "adapted_text": "Two plus two equals four!",
+  "live_matches_teacher": true,
+  "restored_original_bytes": true,
+  "rank": 1,
+  "gradient_steps": 1,
+  "line_search_step": 0.128,
+  "target_cross_entropy_before": 17.734458923339844,
+  "target_cross_entropy_after": 0.44276246428489685,
+  "fitted_top_token_id": 0,
+  "changed_fp16_weights": 4806474,
+  "patch_bytes": 27525122,
+  "fit_and_merge_ms": 470.42340000007243,
+  "tokens_before_patch": 5,
+  "patch_versions": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "cache_lengths": [
+    45,
+    46
+  ],
+  "projection_pointer_stable": true,
+  "stable_regional_storage": true,
+  "last_unpatched_replay_to_copy_done_ms": 369.88006591796875,
+  "copy_done_to_first_patched_replay_done_ms": 27.74732780456543,
+  "teacher_prompt": "In one short sentence, what is two plus two? End with an exclamation mark.",
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "gpu": "NVIDIA GeForce RTX 2060",
+  "prompt": "What is two plus two? Answer in one short sentence.",
+  "unpatched_graph_stock_token_parity": true,
+  "restored_graph_stock_token_parity": true
+}

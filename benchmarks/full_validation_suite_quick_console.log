@@ -1,0 +1,46 @@
+Running tests; log: C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\hardware_signoff_lhws39ty\tests.log
+Running streaming; log: C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\hardware_signoff_lhws39ty\streaming.log
+Running local; log: C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\hardware_signoff_lhws39ty\local.log
+# Local hardware signoff
+
+Status: **FAIL**; profile: **quick_smoke**.
+Quick is a smoke check, not a replacement for sustained qualification.
+
+| Stage | Status | Exit code | Seconds |
+| --- | --- | ---: | ---: |
+| tests | PASS | 0 | 52.03 |
+| streaming | PASS | 0 | 27.18 |
+| local | FAIL | 1 | 77.57 |
+
+## Unittest discovery
+
+total: 145, passed: 144, failures: 0, errors: 0, skipped: 1, expected_failures: 0, unexpected_successes: 0
+
+## Streaming
+
+| Mode | Client TTFT ms | Median ITL ms | tok/s |
+| --- | ---: | ---: | ---: |
+| batch | 431.336 | n/a | 18.638 |
+| stream | 301.773 | 14.943 | 19.676 |
+
+batch strict immediate post-close drift bytes: {'allocated': 0, 'reserved': 0, 'device_used': 0}.
+
+stream strict immediate post-close drift bytes: {'allocated': 0, 'reserved': 0, 'device_used': 0}.
+
+## Serving and cold admission
+
+| Case | req/s | p50 ms | p90 ms | p99 ms | Drift bytes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| serving/8 | 3863.908 | 0.631 | 1.015 | 1.163 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
+| serving/16 | 4217.938 | 1.132 | 1.933 | 2.160 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
+| cold/8 | 1703.012 | 1.074 | 1.174 | 1.474 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
+| cold/16 | 1738.684 | 1.079 | 1.197 | 1.486 | {'allocated': 0, 'reserved': 0, 'device_used': 0} |
+
+## Evidence and limits
+
+Per-run evidence: `C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\hardware_signoff_lhws39ty`.
+Unittest discovery only; skips are reported and pytest-only test functions are not executed.
+Batch TTFT means complete-result visibility; batch per-token ITL is not observable.
+Serving rates are slab-projection requests, not concurrent full-model requests.
+Strict memory checks use raw post-close drift, never the post-GC diagnostic.
+

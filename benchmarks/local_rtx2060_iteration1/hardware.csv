@@ -1,0 +1,2 @@
+name, memory.total [MiB], power.limit [W], driver_version, clocks.current.sm [MHz], temperature.gpu
+NVIDIA GeForce RTX 2060, 6144 MiB, [N/A], 617.42, 1755 MHz, 75

@@ -1,0 +1,1549 @@
+{
+  "gpu": "NVIDIA GeForce RTX 2060",
+  "cuda_device_max_connections": null,
+  "pool_bytes": 2000000000,
+  "page_bytes": 67108864,
+  "pool_pages": 29,
+  "all_pages_reacquired_after_teardown": true,
+  "nrem_enabled": false,
+  "patch_interval_seconds": null,
+  "window_seconds": 5,
+  "stage_timing": true,
+  "criteria": {
+    "worst_window_to_median_p99_limit": 1.5,
+    "last_to_first_p99_limit": 1.25
+  },
+  "cases": [
+    {
+      "rings": 16,
+      "max_in_flight": null,
+      "peak_in_flight": 2,
+      "completion_mode": "poll",
+      "polled_completions": 91800,
+      "intent_cache_enabled": false,
+      "novel_intents": true,
+      "start_intent_prototypes": 16,
+      "end_intent_prototypes": 16,
+      "requests": 97920,
+      "seconds": 60.0487121999995,
+      "requests_per_second": 1630.6761029922773,
+      "windows": [
+        {
+          "window": 1,
+          "seconds": 5.0084690999992745,
+          "requests": 8192,
+          "latency_ms": {
+            "p50": 1.1630999997578328,
+            "p95": 1.2830449991270143,
+            "p99": 1.46036200094386,
+            "max": 3.3958999993046746
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 8192,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 7680,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.04684073064709082,
+              "p95": 0.06741803672412061,
+              "p99": 0.0943826096408884,
+              "max": 0.3455520964052994
+            },
+            "gpu_projection": {
+              "p50": 0.2715519964694977,
+              "p95": 0.2917119860649109,
+              "p99": 0.3175327903032303,
+              "max": 0.5214080214500427
+            },
+            "host_completion_tail": {
+              "p50": 0.4111592916160589,
+              "p95": 0.48866656516111107,
+              "p99": 0.5776273396804754,
+              "max": 1.128232930568629
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.40867033658287255,
+              "p95": 0.48565545093879336,
+              "p99": 0.5705378561651742,
+              "max": 1.1251329306105617
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.002300001142430119,
+              "p95": 0.01053731002684799,
+              "p99": 0.011873931707668817,
+              "max": 0.05866261381015647
+            }
+          },
+          "clock_anchor_half_width_ms": 0.010650000149325933,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 0.0439249999999447,
+              "sm_mhz": 1845.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 66.0,
+              "power_w": 88.86,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 1.0503251000009186,
+              "sm_mhz": 1845.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 71.0,
+              "temperature_c": 67.0,
+              "power_w": 88.69,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.0556350000006205,
+              "sm_mhz": 1860.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 67.0,
+              "power_w": 88.56,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.062826400000631,
+              "sm_mhz": 1845.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 68.0,
+              "power_w": 89.22,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.069925499999954,
+              "sm_mhz": 1830.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 68.0,
+              "power_w": 90.13,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0004000012268079445,
+              "p99": 0.0008999995770864189,
+              "max": 0.020600000425474718
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0010000003385357559,
+              "max": 0.02620000122988131
+            },
+            "native_callback_entry": {
+              "p50": 0.008699998943484388,
+              "p95": 0.012500000593718141,
+              "p99": 0.024709000790608115,
+              "max": 0.06680000115011353
+            }
+          }
+        },
+        {
+          "window": 2,
+          "seconds": 5.002834699998857,
+          "requests": 8112,
+          "latency_ms": {
+            "p50": 1.1620000004768372,
+            "p95": 1.2740799991661333,
+            "p99": 1.4170459992237738,
+            "max": 3.173400000378024
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 16304,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 15285,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.047020545935083646,
+              "p95": 0.06578825204996974,
+              "p99": 0.09531027373668621,
+              "max": 0.36214766987541225
+            },
+            "gpu_projection": {
+              "p50": 0.2714880108833313,
+              "p95": 0.29025439321994784,
+              "p99": 0.31308096140623093,
+              "max": 0.420960009098053
+            },
+            "host_completion_tail": {
+              "p50": 0.4101363929294166,
+              "p95": 0.48238697072520154,
+              "p99": 0.5682019918094738,
+              "max": 1.0348142641305458
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.4076820987393148,
+              "p95": 0.4792649232513213,
+              "p99": 0.5637608794495463,
+              "max": 1.0323142651031958
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.002300001142430119,
+              "p95": 0.010199530970567139,
+              "p99": 0.011477608259156113,
+              "max": 0.03617204129113816
+            }
+          },
+          "clock_anchor_half_width_ms": 0.0106999996205559,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 0.03250139999909152,
+              "sm_mhz": 1875.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 68.0,
+              "power_w": 75.35,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 1.0399376999994274,
+              "sm_mhz": 1800.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 69.0,
+              "temperature_c": 69.0,
+              "power_w": 85.78,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.045905999999377,
+              "sm_mhz": 1815.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 69.0,
+              "power_w": 87.36,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.053052999999636,
+              "sm_mhz": 1800.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 70.0,
+              "power_w": 88.4,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.06202569999914,
+              "sm_mhz": 1815.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 69.0,
+              "temperature_c": 70.0,
+              "power_w": 91.34,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0004000012268079445,
+              "p99": 0.0008999995770864189,
+              "max": 0.021800000467919745
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0010000003385357559,
+              "max": 0.03409999953873921
+            },
+            "native_callback_entry": {
+              "p50": 0.008699998943484388,
+              "p95": 0.0121000011858996,
+              "p99": 0.02429999949526973,
+              "max": 0.05050000072515104
+            }
+          }
+        },
+        {
+          "window": 3,
+          "seconds": 5.004156099999818,
+          "requests": 8208,
+          "latency_ms": {
+            "p50": 1.1622999991232064,
+            "p95": 1.2710650003100454,
+            "p99": 1.3775439996970817,
+            "max": 3.173400000378024
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 24512,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 22980,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.04683973838837119,
+              "p95": 0.06445490680562216,
+              "p99": 0.09436742313482682,
+              "max": 0.26900708508037496
+            },
+            "gpu_projection": {
+              "p50": 0.27158400416374207,
+              "p95": 0.2887679934501648,
+              "p99": 0.312185919880867,
+              "max": 0.6041920185089111
+            },
+            "host_completion_tail": {
+              "p50": 0.41062960008275695,
+              "p95": 0.47975262232284877,
+              "p99": 0.5468392920010956,
+              "max": 1.1401414940337418
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.4082041514266166,
+              "p95": 0.4768027368299954,
+              "p99": 0.5441457987217291,
+              "max": 1.1372414937795838
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.002300001142430119,
+              "p95": 0.010375265446782578,
+              "p99": 0.011928407948289532,
+              "max": 0.02720069096540101
+            }
+          },
+          "clock_anchor_half_width_ms": 0.010450000445416663,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 0.026009900000644848,
+              "sm_mhz": 1860.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 70.0,
+              "power_w": 75.27,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 1.031977700000425,
+              "sm_mhz": 1800.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 70.0,
+              "temperature_c": 70.0,
+              "power_w": 84.64,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.0387520999993285,
+              "sm_mhz": 1800.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 71.0,
+              "power_w": 88.44,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.044716200000039,
+              "sm_mhz": 1815.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 71.0,
+              "power_w": 87.85,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.050804099999368,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 71.0,
+              "power_w": 90.43,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0004000012268079445,
+              "p99": 0.0008999995770864189,
+              "max": 0.06630000098084565
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0010000003385357559,
+              "max": 0.022599999283556826
+            },
+            "native_callback_entry": {
+              "p50": 0.008699998943484388,
+              "p95": 0.012399999832268804,
+              "p99": 0.023800001144991256,
+              "max": 0.08210000123654027
+            }
+          }
+        },
+        {
+          "window": 4,
+          "seconds": 5.004279800001314,
+          "requests": 8144,
+          "latency_ms": {
+            "p50": 1.1648500003502704,
+            "p95": 1.295985000251676,
+            "p99": 1.5430799997739086,
+            "max": 3.6177000001771376
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 32656,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 30615,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.047251190153474454,
+              "p95": 0.0695100866323628,
+              "p99": 0.10607447546135518,
+              "max": 0.31303019932238385
+            },
+            "gpu_projection": {
+              "p50": 0.2717440128326416,
+              "p95": 0.29273119270801545,
+              "p99": 0.323570239841938,
+              "max": 0.5597440004348755
+            },
+            "host_completion_tail": {
+              "p50": 0.41247486660722643,
+              "p95": 0.5009822341889958,
+              "p99": 0.6347087036556331,
+              "max": 1.784169980965089
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.41005377534020226,
+              "p95": 0.49812398765425314,
+              "p99": 0.631194640754984,
+              "max": 1.766369980032323
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.002300001142430119,
+              "p95": 0.010734061652328819,
+              "p99": 0.012428376139723696,
+              "max": 0.054440943131339736
+            }
+          },
+          "clock_anchor_half_width_ms": 0.010700000530050602,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 0.015475300000616699,
+              "sm_mhz": 1845.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 71.0,
+              "power_w": 77.55,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 1.0223010000008799,
+              "sm_mhz": 1815.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 70.0,
+              "temperature_c": 72.0,
+              "power_w": 82.43,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.0401704000014433,
+              "sm_mhz": 1815.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 72.0,
+              "power_w": 86.98,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.0480453000000125,
+              "sm_mhz": 1815.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 72.0,
+              "power_w": 85.58,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.056429700000081,
+              "sm_mhz": 1815.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 71.0,
+              "temperature_c": 72.0,
+              "power_w": 87.61,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0004000012268079445,
+              "p99": 0.0008999995770864189,
+              "max": 0.02080000012938399
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0010000003385357559,
+              "max": 0.020900000890833326
+            },
+            "native_callback_entry": {
+              "p50": 0.008700000762473792,
+              "p95": 0.012799999240087345,
+              "p99": 0.026856999738811282,
+              "max": 0.06299999949987978
+            }
+          }
+        },
+        {
+          "window": 5,
+          "seconds": 5.005835700001626,
+          "requests": 8176,
+          "latency_ms": {
+            "p50": 1.164099999186874,
+            "p95": 1.2835249999625375,
+            "p99": 1.4365499996529252,
+            "max": 6.570600000486593
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 40832,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 38280,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.04748140872834483,
+              "p95": 0.06479335252151941,
+              "p99": 0.09463055812375387,
+              "max": 0.21652561372320633
+            },
+            "gpu_projection": {
+              "p50": 0.27164798974990845,
+              "p95": 0.2938559949398041,
+              "p99": 0.3172160014510155,
+              "max": 0.6121919751167297
+            },
+            "host_completion_tail": {
+              "p50": 0.41184599103871733,
+              "p95": 0.4965068542333029,
+              "p99": 0.5689839326805668,
+              "max": 5.818365852974239
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.4093384677616996,
+              "p95": 0.4936147979606176,
+              "p99": 0.5649337308568647,
+              "max": 5.815965852889349
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.0024000000848900527,
+              "p95": 0.010357180599385174,
+              "p99": 0.012035336567350896,
+              "max": 0.0928999997995561
+            }
+          },
+          "clock_anchor_half_width_ms": 0.01120000069931848,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 0.02210910000030708,
+              "sm_mhz": 1860.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 72.0,
+              "power_w": 83.23,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 1.0381256000000576,
+              "sm_mhz": 1800.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 69.0,
+              "temperature_c": 73.0,
+              "power_w": 85.72,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.0470672999999806,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 73.0,
+              "power_w": 88.02,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.0545197000010376,
+              "sm_mhz": 1800.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 73.0,
+              "power_w": 87.07,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.0655598000012105,
+              "sm_mhz": 1800.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 73.0,
+              "power_w": 87.45,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0004000012268079445,
+              "p99": 0.0008999995770864189,
+              "max": 0.02069999936793465
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0010000003385357559,
+              "max": 0.033299998904112726
+            },
+            "native_callback_entry": {
+              "p50": 0.008699998943484388,
+              "p95": 0.012299999070819467,
+              "p99": 0.02294999967489275,
+              "max": 0.06799999937356915
+            }
+          }
+        },
+        {
+          "window": 6,
+          "seconds": 5.0026469000004,
+          "requests": 8176,
+          "latency_ms": {
+            "p50": 1.1642999998002779,
+            "p95": 1.27994999911607,
+            "p99": 1.4707250002174987,
+            "max": 3.100399999311776
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 49008,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 45945,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.04722665653389413,
+              "p95": 0.06638234799538623,
+              "p99": 0.09693961783341365,
+              "max": 0.36233430728316307
+            },
+            "gpu_projection": {
+              "p50": 0.2715519964694977,
+              "p95": 0.29075199365615845,
+              "p99": 0.316816009581089,
+              "max": 0.6456959843635559
+            },
+            "host_completion_tail": {
+              "p50": 0.4120278299524216,
+              "p95": 0.4866940821557364,
+              "p99": 0.5926016551711655,
+              "max": 0.9949955201591365
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.40955143958854023,
+              "p95": 0.4834624642171548,
+              "p99": 0.589505768402887,
+              "max": 0.9894955201161793
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.0024000000848900527,
+              "p95": 0.0102618032542523,
+              "p99": 0.01289383772018482,
+              "max": 0.069867823185632
+            }
+          },
+          "clock_anchor_half_width_ms": 0.01095000061468454,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 0.021004000000175438,
+              "sm_mhz": 1860.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 73.0,
+              "power_w": 88.38,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 1.0283596999997826,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 69.0,
+              "temperature_c": 73.0,
+              "power_w": 84.18,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.03607490000104,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 74.0,
+              "power_w": 88.41,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.0438785000005737,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 74.0,
+              "power_w": 88.47,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.05059860000074,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 74.0,
+              "power_w": 89.2,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0004000012268079445,
+              "p99": 0.0008999995770864189,
+              "max": 0.025299999833805487
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0010000003385357559,
+              "max": 0.021300000298651867
+            },
+            "native_callback_entry": {
+              "p50": 0.008700000762473792,
+              "p95": 0.012700000297627412,
+              "p99": 0.023924999823066173,
+              "max": 0.06899999971210491
+            }
+          }
+        },
+        {
+          "window": 7,
+          "seconds": 5.00066169999991,
+          "requests": 8208,
+          "latency_ms": {
+            "p50": 1.1629999989963835,
+            "p95": 1.2723949995233852,
+            "p99": 1.419031999867002,
+            "max": 2.039400000285241
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 57216,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 53640,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.04547939352050889,
+              "p95": 0.06220075711098616,
+              "p99": 0.08987183351564454,
+              "max": 0.4883366455032956
+            },
+            "gpu_projection": {
+              "p50": 0.27084800601005554,
+              "p95": 0.2884159982204437,
+              "p99": 0.31122528105974195,
+              "max": 0.515999972820282
+            },
+            "host_completion_tail": {
+              "p50": 0.41278820935986005,
+              "p95": 0.48328164921258576,
+              "p99": 0.5663184830154933,
+              "max": 1.0958989478240255
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.4103811352251796,
+              "p95": 0.4800681474080193,
+              "p99": 0.562535921617382,
+              "max": 1.0927989478659583
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.002300001142430119,
+              "p95": 0.01114521865019924,
+              "p99": 0.015538578900304856,
+              "max": 0.06100000064179767
+            }
+          },
+          "clock_anchor_half_width_ms": 0.01604999943083385,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 0.013741500000833184,
+              "sm_mhz": 1830.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 73.0,
+              "power_w": 89.94,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 1.018898199999967,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 69.0,
+              "temperature_c": 74.0,
+              "power_w": 81.31,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.0277031999994506,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 74.0,
+              "power_w": 84.85,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.0360087000008207,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 74.0,
+              "power_w": 87.61,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.044803099999626,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 74.0,
+              "power_w": 87.36,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0004000012268079445,
+              "p99": 0.0008999995770864189,
+              "max": 0.020200001017656177
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0010000003385357559,
+              "max": 0.023399999918183312
+            },
+            "native_callback_entry": {
+              "p50": 0.008699998943484388,
+              "p95": 0.01230000088980887,
+              "p99": 0.023399999918183312,
+              "max": 0.05760000021837186
+            }
+          }
+        },
+        {
+          "window": 8,
+          "seconds": 5.0066745999993145,
+          "requests": 8096,
+          "latency_ms": {
+            "p50": 1.1672000000544358,
+            "p95": 1.3132250005583046,
+            "p99": 1.6188850007893052,
+            "max": 3.5913000010623364
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 65312,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 61230,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.04801552222488681,
+              "p95": 0.0684793899381475,
+              "p99": 0.09943369950633496,
+              "max": 1.807399581593927
+            },
+            "gpu_projection": {
+              "p50": 0.272352010011673,
+              "p95": 0.29395999014377594,
+              "p99": 0.3213184103369713,
+              "max": 0.5433599948883057
+            },
+            "host_completion_tail": {
+              "p50": 0.41396644883207045,
+              "p95": 0.5044199688200024,
+              "p99": 0.6875935997413762,
+              "max": 2.827176034770673
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.41140226312563755,
+              "p95": 0.50092573837901,
+              "p99": 0.6823394913226366,
+              "max": 2.8232760341779795
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.002499999027349986,
+              "p95": 0.010096742244058987,
+              "p99": 0.013219067477621138,
+              "max": 0.1570005788380513
+            }
+          },
+          "clock_anchor_half_width_ms": 0.011350000022503082,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 0.004591499999150983,
+              "sm_mhz": 1845.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 73.0,
+              "power_w": 88.23,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 1.0107778000001417,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 68.0,
+              "temperature_c": 74.0,
+              "power_w": 82.22,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.019893400000001,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 75.0,
+              "power_w": 86.01,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.0271434000005684,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 70.0,
+              "temperature_c": 75.0,
+              "power_w": 87.27,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.037566099999822,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 75.0,
+              "power_w": 88.31,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0008999995770864189,
+              "max": 0.02099999983329326
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005999991117278114,
+              "p99": 0.0010999992809956893,
+              "max": 0.03710000055434648
+            },
+            "native_callback_entry": {
+              "p50": 0.008899998647393659,
+              "p95": 0.012600001355167478,
+              "p99": 0.02390000008745119,
+              "max": 0.06969999958528206
+            }
+          }
+        },
+        {
+          "window": 9,
+          "seconds": 5.002098900000419,
+          "requests": 8176,
+          "latency_ms": {
+            "p50": 1.165400000900263,
+            "p95": 1.2782249991687422,
+            "p99": 1.454175000617397,
+            "max": 3.044699999009026
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 73488,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 68895,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.04672180421039229,
+              "p95": 0.06533374698847183,
+              "p99": 0.09144538762484444,
+              "max": 0.33974892539845314
+            },
+            "gpu_projection": {
+              "p50": 0.27193599939346313,
+              "p95": 0.289247989654541,
+              "p99": 0.31274399161338806,
+              "max": 0.5983039736747742
+            },
+            "host_completion_tail": {
+              "p50": 0.4133428383283899,
+              "p95": 0.4828280634683324,
+              "p99": 0.5763707031292142,
+              "max": 0.9868323413684266
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.4108550947421463,
+              "p95": 0.4798030076926807,
+              "p99": 0.5739116122640553,
+              "max": 0.9841323426371673
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.0024000000848900527,
+              "p95": 0.010615706742100883,
+              "p99": 0.013328220120456535,
+              "max": 0.027200001568417065
+            }
+          },
+          "clock_anchor_half_width_ms": 0.010799999472510535,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 0.006276500000240048,
+              "sm_mhz": 1830.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 74.0,
+              "power_w": 88.06,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 1.0138038000004599,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 70.0,
+              "temperature_c": 75.0,
+              "power_w": 85.93,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.0232357000004413,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 75.0,
+              "power_w": 85.96,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.030867900000885,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 75.0,
+              "power_w": 87.54,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.037512700000661,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 76.0,
+              "power_w": 89.68,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0004000012268079445,
+              "p99": 0.0008999995770864189,
+              "max": 0.020900000890833326
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0010000003385357559,
+              "max": 0.02190000122936908
+            },
+            "native_callback_entry": {
+              "p50": 0.008700000762473792,
+              "p95": 0.012900000001536682,
+              "p99": 0.0236499995480699,
+              "max": 0.09710000085760839
+            }
+          }
+        },
+        {
+          "window": 10,
+          "seconds": 5.001715700000204,
+          "requests": 8224,
+          "latency_ms": {
+            "p50": 1.1633000003712368,
+            "p95": 1.26628000070923,
+            "p99": 1.3753310009451525,
+            "max": 2.2531999984494178
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 81712,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 76605,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.04779232676810352,
+              "p95": 0.06278770306380466,
+              "p99": 0.09150972897259635,
+              "max": 0.349260919392691
+            },
+            "gpu_projection": {
+              "p50": 0.270687997341156,
+              "p95": 0.2868160009384155,
+              "p99": 0.30946976780891416,
+              "max": 0.5527999997138977
+            },
+            "host_completion_tail": {
+              "p50": 0.41089672322414117,
+              "p95": 0.4765041812788695,
+              "p99": 0.5471690554986708,
+              "max": 1.227662332894397
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.40835808067640755,
+              "p95": 0.4733554508675297,
+              "p99": 0.5447920555889141,
+              "max": 1.2245623329363298
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.0024000000848900527,
+              "p95": 0.008866275766195031,
+              "p99": 0.01272304356461973,
+              "max": 0.029000000722589903
+            }
+          },
+          "clock_anchor_half_width_ms": 0.01120000069931848,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 0.00045870000030845404,
+              "sm_mhz": 1830.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 75.0,
+              "power_w": 72.04,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 1.010327399999369,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 69.0,
+              "temperature_c": 76.0,
+              "power_w": 84.5,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.025837799999863,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 76.0,
+              "power_w": 87.02,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.0310320000007778,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 76.0,
+              "power_w": 88.58,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.0368765000002895,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 76.0,
+              "power_w": 89.01,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0004000012268079445,
+              "p99": 0.0008000006346264854,
+              "max": 0.018400000044493936
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0010000003385357559,
+              "max": 0.02190000122936908
+            },
+            "native_callback_entry": {
+              "p50": 0.008699998943484388,
+              "p95": 0.01230000088980887,
+              "p99": 0.024077000034594676,
+              "max": 0.06759999996575061
+            }
+          }
+        },
+        {
+          "window": 11,
+          "seconds": 5.002264199998535,
+          "requests": 8016,
+          "latency_ms": {
+            "p50": 1.1647999999695458,
+            "p95": 1.2916249997942941,
+            "p99": 1.5564500008622417,
+            "max": 3.3434999986639014
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 89728,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 84120,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.04808981884707464,
+              "p95": 0.06752906801921199,
+              "p99": 0.10450088593643159,
+              "max": 0.3272259400546318
+            },
+            "gpu_projection": {
+              "p50": 0.27136000990867615,
+              "p95": 0.29149599373340607,
+              "p99": 0.32436000257730485,
+              "max": 0.5396479964256287
+            },
+            "host_completion_tail": {
+              "p50": 0.41145699560729554,
+              "p95": 0.49168333998750313,
+              "p99": 0.6357860503158008,
+              "max": 1.6604878401267342
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.40892621836974286,
+              "p95": 0.4885992725576216,
+              "p99": 0.6325244207801006,
+              "max": 1.6556878399569541
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.002399998265900649,
+              "p95": 0.00928756844587042,
+              "p99": 0.012077343399141682,
+              "max": 0.0717056555004092
+            }
+          },
+          "clock_anchor_half_width_ms": 0.011350000022503082,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 1.001488399999289,
+              "sm_mhz": 1755.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 69.0,
+              "temperature_c": 76.0,
+              "power_w": 83.08,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.0091632999992726,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 67.0,
+              "temperature_c": 77.0,
+              "power_w": 91.22,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.0163523999999597,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 71.0,
+              "temperature_c": 77.0,
+              "power_w": 91.18,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.02342839999983,
+              "sm_mhz": 1785.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 77.0,
+              "power_w": 91.29,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0004000012268079445,
+              "p99": 0.0008999995770864189,
+              "max": 0.06450000000768341
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0010000003385357559,
+              "max": 0.10210000073129777
+            },
+            "native_callback_entry": {
+              "p50": 0.008700000762473792,
+              "p95": 0.012599999536178075,
+              "p99": 0.023784999484632863,
+              "max": 0.15350000103353523
+            }
+          }
+        },
+        {
+          "window": 12,
+          "seconds": 5.0070747999998275,
+          "requests": 8192,
+          "latency_ms": {
+            "p50": 1.1644999995041871,
+            "p95": 1.2774899994838051,
+            "p99": 1.4518630007114552,
+            "max": 1.9546000003174413
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 97920,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 91800,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.04790442926605465,
+              "p95": 0.06560590491062612,
+              "p99": 0.09334525057056453,
+              "max": 0.3433767778915353
+            },
+            "gpu_projection": {
+              "p50": 0.27139198780059814,
+              "p95": 0.28961440473794936,
+              "p99": 0.31325664788484575,
+              "max": 0.5303040146827698
+            },
+            "host_completion_tail": {
+              "p50": 0.41188520481227897,
+              "p95": 0.48297235125573934,
+              "p99": 0.5831983694588416,
+              "max": 1.0315038362023188
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.40931537114374805,
+              "p95": 0.48052426554932026,
+              "p99": 0.5796964719047537,
+              "max": 1.0278038371325238
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.0024000000848900527,
+              "p95": 0.009317896910943091,
+              "p99": 0.012254324956302298,
+              "max": 0.16924641204241198
+            }
+          },
+          "clock_anchor_half_width_ms": 0.011099999937869143,
+          "gpu_samples": [
+            {
+              "seconds_into_window": 0.9979437000001781,
+              "sm_mhz": 1755.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 70.0,
+              "temperature_c": 77.0,
+              "power_w": 82.04,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 2.0053416000009747,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 77.0,
+              "power_w": 87.48,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 3.0123975000005885,
+              "sm_mhz": 1770.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 73.0,
+              "temperature_c": 77.0,
+              "power_w": 89.7,
+              "pstate": "P2"
+            },
+            {
+              "seconds_into_window": 4.021230100001048,
+              "sm_mhz": 1800.0,
+              "memory_mhz": 6801.0,
+              "utilization_pct": 72.0,
+              "temperature_c": 77.0,
+              "power_w": 87.79,
+              "pstate": "P2"
+            }
+          ],
+          "lock_timing_ms": {
+            "intent_matcher": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0004000012268079445,
+              "p99": 0.0008999995770864189,
+              "max": 0.04959999932907522
+            },
+            "slab_registry": {
+              "p50": 0.00030000046535860747,
+              "p95": 0.0005000001692678779,
+              "p99": 0.0010000003385357559,
+              "max": 0.030300001526484266
+            },
+            "native_callback_entry": {
+              "p50": 0.008700000762473792,
+              "p95": 0.012445000356819946,
+              "p99": 0.018335999393457314,
+              "max": 0.06949999988137279
+            }
+          }
+        }
+      ],
+      "latency_ms": {
+        "p50": 1.1641000000963686,
+        "p95": 1.2814000001526438,
+        "p99": 1.4728809993539471,
+        "max": 6.570600000486593
+      },
+      "addf_evictions": 0,
+      "capacity_evictions": 97920,
+      "physical_pages_touched": 16,
+      "verified_patches": 0,
+      "patch_bytes": 0,
+      "patch_metrics": [],
+      "start_memory_bytes": {
+        "allocated": 8766464,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "end_memory_bytes": {
+        "allocated": 8766464,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "memory_range_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": true,
+      "zero_end_drift": true,
+      "intent_match_cache": {
+        "hits": 0,
+        "misses": 97920,
+        "retained": 0
+      },
+      "stage_timing_ms": {
+        "queue_wait": {
+          "p50": 0.047244644520105794,
+          "p95": 0.0659652029753488,
+          "p99": 0.09611953171770438,
+          "max": 1.807399581593927,
+          "worst_window_p99": 0.10607447546135518,
+          "negative_samples": 0
+        },
+        "gpu_projection": {
+          "p50": 0.2715199887752533,
+          "p95": 0.2906239926815033,
+          "p99": 0.3160716876387596,
+          "max": 0.6456959843635559,
+          "worst_window_p99": 0.32436000257730485,
+          "negative_samples": 0
+        },
+        "host_completion_tail": {
+          "p50": 0.4118544839002425,
+          "p95": 0.4875471583545732,
+          "p99": 0.5872198488032154,
+          "max": 5.818365852974239,
+          "worst_window_p99": 0.6875935997413762,
+          "negative_samples": 0
+        },
+        "end_to_host_completion_check": {
+          "p50": 0.4093699262739392,
+          "p95": 0.4844975022933795,
+          "p99": 0.583867096920585,
+          "max": 5.815965852889349,
+          "worst_window_p99": 0.6823394913226366,
+          "negative_samples": 0
+        },
+        "completion_after_check_or_end": {
+          "p50": 0.0024000000848900527,
+          "p95": 0.0102083296951605,
+          "p99": 0.012881002239737427,
+          "max": 0.16924641204241198,
+          "worst_window_p99": 0.015538578900304856,
+          "negative_samples": 0
+        }
+      }
+    }
+  ]
+}

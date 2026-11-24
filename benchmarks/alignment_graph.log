@@ -1,0 +1,52 @@
+Loading cached FP16 Qwen/Qwen2.5-1.5B-Instruct on CUDA...
+We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\run_generation_kernel.py", line 116, in <module>
+    raise RuntimeError("Regional generation differs from stock greedy tokens; see diagnostics")
+^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\run_generation_kernel.py", line 68, in main
+    prepared = time.perf_counter()
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\generation_kernel.py", line 295, in prepare_decode_graphs
+    for ring in range(self.regions):
+        ^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Use the construction CUDA stream
+Exception raised from check at C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\csrc\slab_allocator.cpp:117 (most recent call first):
+00007FF888CC220900007FF888CC2160 c10.dll!c10::Error::Error [<unknown file> @ <unknown line number>]
+00007FF888CC0C0A00007FF888CC0BB0 c10.dll!c10::detail::torchCheckFail [<unknown file> @ <unknown line number>]
+00007FFF267E053900007FFF267CEC70 moe2council_slab.pyd!c10::ivalue::Object::operator= [<unknown file> @ <unknown line number>]
+00007FFF267EA58800007FFF267E8EC0 moe2council_slab.pyd!c10::ivalue::Future::getTypeOfDevices [<unknown file> @ <unknown line number>]
+00007FFF267D14A600007FFF267CEC70 moe2council_slab.pyd!c10::ivalue::Object::operator= [<unknown file> @ <unknown line number>]
+00007FFF267B4AB200007FFF267B2ED0 moe2council_slab.pyd!caffe2::TypeMeta::_typeMetaData<caffe2::detail::_Uninitialized> [<unknown file> @ <unknown line number>]
+00007FFF267B384000007FFF267B2ED0 moe2council_slab.pyd!caffe2::TypeMeta::_typeMetaData<caffe2::detail::_Uninitialized> [<unknown file> @ <unknown line number>]
+00007FFF267D27B700007FFF267CEC70 moe2council_slab.pyd!c10::ivalue::Object::operator= [<unknown file> @ <unknown line number>]
+00007FFF267A20FF00007FFF267A1B40 moe2council_slab.pyd!PyInit_moe2council_slab [<unknown file> @ <unknown line number>]
+00007FFF267E449300007FFF267E3160 moe2council_slab.pyd!c10::ivalue::Future::devices [<unknown file> @ <unknown line number>]
+00007FF827FA82BE00007FF827FA8060 python311.dll!PyObject_MakeTpCall [<unknown file> @ <unknown line number>]
+00007FF827FABDDF00007FF827FABB50 python311.dll!PyObject_Vectorcall [<unknown file> @ <unknown line number>]
+00007FF827FAD42300007FF827FACC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FF827FAAE6400007FF827FAACC0 python311.dll!PyFunction_Vectorcall [<unknown file> @ <unknown line number>]
+00007FF828054CF300007FF8280548EC python311.dll!PyObject_CallObject [<unknown file> @ <unknown line number>]
+00007FF827FB1F7F00007FF827FACC20 python311.dll!PyEval_EvalFrameDefault [<unknown file> @ <unknown line number>]
+00007FF827F87FEB00007FF827F87EF0 python311.dll!PyType_CalculateMetaclass [<unknown file> @ <unknown line number>]
+00007FF82805253300007FF82805249C python311.dll!PyEval_EvalCode [<unknown file> @ <unknown line number>]
+00007FF8280527CA00007FF82805249C python311.dll!PyEval_EvalCode [<unknown file> @ <unknown line number>]
+00007FF82805274600007FF82805249C python311.dll!PyEval_EvalCode [<unknown file> @ <unknown line number>]
+00007FF82814ED2600007FF8280F9C78 python311.dll!PyThread_tss_is_created [<unknown file> @ <unknown line number>]
+00007FF8280BF0C900007FF8280BEFAC python311.dll!PyRun_SimpleFileObject [<unknown file> @ <unknown line number>]
+00007FF8280BEE3800007FF8280BEDE4 python311.dll!PyRun_AnyFileObject [<unknown file> @ <unknown line number>]
+00007FF8280BEA8700007FF8280BDDB0 python311.dll!PyDict_Values [<unknown file> @ <unknown line number>]
+00007FF8280BE94300007FF8280BDDB0 python311.dll!PyDict_Values [<unknown file> @ <unknown line number>]
+00007FF827F7A4EC00007FF827F7A368 python311.dll!Py_RunMain [<unknown file> @ <unknown line number>]
+00007FF827F7A37D00007FF827F7A368 python311.dll!Py_RunMain [<unknown file> @ <unknown line number>]
+00007FF827F7880D00007FF827F787E8 python311.dll!Py_Main [<unknown file> @ <unknown line number>]
+00007FF7C6E21230 <unknown symbol address> python.exe!<unknown symbol> [<unknown file> @ <unknown line number>]
+00007FF8DC36712400007FF8DC367110 KERNEL32.DLL!BaseThreadInitThunk [<unknown file> @ <unknown line number>]
+00007FF8DDA1CC9100007FF8DDA1CC70 ntdll.dll!RtlUserThreadStart [<unknown file> @ <unknown line number>]
+

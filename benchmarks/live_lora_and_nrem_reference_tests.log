@@ -1,0 +1,22 @@
+test_graph_position_tensor_takes_precedence_and_changes_in_place (tests.test_live_lora_and_nrem.ProjectionTest.test_graph_position_tensor_takes_precedence_and_changes_in_place) ... ok
+test_marker_factor_loading_and_reset_preserve_storage (tests.test_live_lora_and_nrem.ProjectionTest.test_marker_factor_loading_and_reset_preserve_storage) ... ok
+test_markerless_page_and_missing_page_validation (tests.test_live_lora_and_nrem.ProjectionTest.test_markerless_page_and_missing_page_validation) ... ok
+test_multi_ring_switching_for_sequence_and_mapping (tests.test_live_lora_and_nrem.ProjectionTest.test_multi_ring_switching_for_sequence_and_mapping) ... ok
+test_passthrough_without_page_trigger_or_position_and_disabled (tests.test_live_lora_and_nrem.ProjectionTest.test_passthrough_without_page_trigger_or_position_and_disabled) ... ok
+test_prefill_position_modes_gate_each_token (tests.test_live_lora_and_nrem.ProjectionTest.test_prefill_position_modes_gate_each_token) ... ok
+test_rank_one_adjustment_and_scaling (tests.test_live_lora_and_nrem.ProjectionTest.test_rank_one_adjustment_and_scaling) ... ok
+test_monotonic_versions_are_independent_and_thread_safe (tests.test_live_lora_and_nrem.PayloadAndBridgeTest.test_monotonic_versions_are_independent_and_thread_safe) ... ok
+test_noncontiguous_factors_are_packed_and_invalid_factors_rejected (tests.test_live_lora_and_nrem.PayloadAndBridgeTest.test_noncontiguous_factors_are_packed_and_invalid_factors_rejected) ... ok
+test_payload_layout_dtype_contiguity_and_optional_marker (tests.test_live_lora_and_nrem.PayloadAndBridgeTest.test_payload_layout_dtype_contiguity_and_optional_marker) ... ok
+test_submission_forwards_ownership_and_rollback_clears_payload (tests.test_live_lora_and_nrem.PayloadAndBridgeTest.test_submission_forwards_ownership_and_rollback_clears_payload) ... ok
+test_worker_submission_returns_before_queued_work_and_wait_mode_propagates_errors (tests.test_live_lora_and_nrem.PayloadAndBridgeTest.test_worker_submission_returns_before_queued_work_and_wait_mode_propagates_errors) ... ok
+test_adapted_qwen_logits_match_independent_projection_hook (tests.test_live_lora_and_nrem.QwenAttachmentTest.test_adapted_qwen_logits_match_independent_projection_hook) ... ok
+test_graph_preparation_rejects_reference_and_inactive_context (tests.test_live_lora_and_nrem.QwenAttachmentTest.test_graph_preparation_rejects_reference_and_inactive_context) ... ok
+test_multiple_layers_and_exception_restoration (tests.test_live_lora_and_nrem.QwenAttachmentTest.test_multiple_layers_and_exception_restoration) ... ok
+test_zero_adapter_matches_stock_and_restores_on_normal_exit (tests.test_live_lora_and_nrem.QwenAttachmentTest.test_zero_adapter_matches_stock_and_restores_on_normal_exit) ... We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 0.076s
+
+OK

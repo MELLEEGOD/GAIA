@@ -1,0 +1,17 @@
+test_exception_restores_original_projection_and_hook (test_generation_kernel.NativeGenerationTest.test_exception_restores_original_projection_and_hook) ... ok
+test_graph_decode_matches_eager_across_regional_handoffs (test_generation_kernel.NativeGenerationTest.test_graph_decode_matches_eager_across_regional_handoffs) ... We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+ok
+test_half_projection_rows_and_precision_validation (test_generation_kernel.NativeGenerationTest.test_half_projection_rows_and_precision_validation) ... ok
+test_kv_history_spans_pages_and_aliases_native_bank (test_generation_kernel.NativeGenerationTest.test_kv_history_spans_pages_and_aliases_native_bank) ... ok
+test_multihead_strided_kv_and_layer_outputs_match_stock (test_generation_kernel.NativeGenerationTest.test_multihead_strided_kv_and_layer_outputs_match_stock) ... ok
+test_prefill_decode_matches_qwen_and_restores_modules (test_generation_kernel.NativeGenerationTest.test_prefill_decode_matches_qwen_and_restores_modules) ... ok
+test_exception_restores_original_projection_and_hook (test_generation_kernel.ReferenceGenerationTest.test_exception_restores_original_projection_and_hook) ... ok
+test_half_projection_rows_and_precision_validation (test_generation_kernel.ReferenceGenerationTest.test_half_projection_rows_and_precision_validation) ... ok
+test_kv_history_spans_pages_and_aliases_native_bank (test_generation_kernel.ReferenceGenerationTest.test_kv_history_spans_pages_and_aliases_native_bank) ... ok
+test_multihead_strided_kv_and_layer_outputs_match_stock (test_generation_kernel.ReferenceGenerationTest.test_multihead_strided_kv_and_layer_outputs_match_stock) ... ok
+test_prefill_decode_matches_qwen_and_restores_modules (test_generation_kernel.ReferenceGenerationTest.test_prefill_decode_matches_qwen_and_restores_modules) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 61.986s
+
+OK

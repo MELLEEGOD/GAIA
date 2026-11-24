@@ -1,0 +1,77 @@
+{
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "prompt": "What is two plus two? Answer in one short sentence.",
+  "unrelated_prompt": "What is the capital of Australia? Answer in a short sentence.",
+  "rule": "Use a digit for the arithmetic result",
+  "target_token_id": 220,
+  "stock_token_ids": [
+    11613,
+    5519,
+    1378,
+    16819,
+    3040,
+    13,
+    151645
+  ],
+  "teacher_token_ids": [
+    11613,
+    5519,
+    1378,
+    16819,
+    220,
+    19,
+    13,
+    151645
+  ],
+  "patched_token_ids": [
+    11613,
+    5519,
+    1378,
+    16819,
+    220,
+    19,
+    13,
+    151645
+  ],
+  "stock_text": "Two plus two equals four.",
+  "patched_text": "Two plus two equals 4.",
+  "tokens_before_patch": 4,
+  "ring_a_page": 0,
+  "ring_b_page": 1,
+  "scope": "one explicit arithmetic request and decode position",
+  "unrelated_ring_a": {
+    "tokens": 8,
+    "logits_compared": 1215488,
+    "max_absolute_logit_drift": 0.0,
+    "bit_exact_fp16": true
+  },
+  "unrelated_ring_b": {
+    "tokens": 8,
+    "logits_compared": 1215488,
+    "max_absolute_logit_drift": 0.0,
+    "bit_exact_fp16": true
+  },
+  "ring_b_related_stock_parity": true,
+  "byte_exact_rollback": true,
+  "rollback_logits": {
+    "tokens": 7,
+    "logits_compared": 1063552,
+    "max_absolute_logit_drift": 0.0,
+    "bit_exact_fp16": true
+  },
+  "fit": {
+    "rank": 1,
+    "gradient_steps": 1,
+    "line_search_step": 0.128,
+    "target_cross_entropy_before": 13.656256675720215,
+    "target_cross_entropy_after": 1.728519782773219e-05,
+    "fitted_top_token_id": 220,
+    "patch_bytes": 20994
+  },
+  "live_patch": {
+    "cache_position_before_patch": 44,
+    "marker_before_patch": 0.0,
+    "marker_after_patch": 1.0,
+    "cache_position_after_patch": 45
+  }
+}

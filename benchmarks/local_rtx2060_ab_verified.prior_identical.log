@@ -1,0 +1,12 @@
+eager: 20.92 tok/s; p99 60.846 ms; deadline misses 0; patches 0
+eager: 21.09 tok/s; p99 57.204 ms; deadline misses 0; patches 0
+eager: 21.22 tok/s; p99 58.314 ms; deadline misses 0; patches 0
+eager: 21.40 tok/s; p99 65.077 ms; deadline misses 0; patches 0
+graph: 62.21 tok/s; p99 18.405 ms; deadline misses 0; patches 0
+nrem: 63.99 tok/s; p99 15.999 ms; deadline misses 0; patches 14
+nrem: 64.22 tok/s; p99 16.141 ms; deadline misses 0; patches 15
+graph: 64.44 tok/s; p99 15.580 ms; deadline misses 0; patches 0
+graph: 64.34 tok/s; p99 16.310 ms; deadline misses 0; patches 0
+nrem: 64.20 tok/s; p99 16.023 ms; deadline misses 0; patches 14
+nrem: 63.74 tok/s; p99 16.615 ms; deadline misses 0; patches 15
+graph: 64.37 tok/s; p99 16.112 ms; deadline misses 0; patches 0

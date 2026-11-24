@@ -1,0 +1,9 @@
+{
+  "bytes_per_read": 2000000000,
+  "repetitions": 10,
+  "cuda_seconds": 1.4221480712890624,
+  "wall_seconds": 1.4230497000007745,
+  "effective_read_GB_per_second": 14.063233220062392,
+  "device": "NVIDIA GeForce RTX 2060",
+  "sum": 1000000000.0
+}

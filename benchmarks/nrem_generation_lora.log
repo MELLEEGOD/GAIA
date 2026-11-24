@@ -1,0 +1,7 @@
+We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+Stock:   The sky appears blue because the Earth's atmosphere scatters sunlight in all directions, with shorter blue wavelengths being scattered more than longer red wavelengths. This scattering effect makes the sky appear blue during the day, while the sun is high in the sky.
+Adapted: The sky appears blue because the Earth's atmosphere scatters sunlight in all directions, but blue light is scattered more than other colors because it travels in a straight line and is scattered more by the atmosphere.
+First divergent token index: 16

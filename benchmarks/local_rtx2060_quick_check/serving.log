@@ -1,0 +1,6 @@
+8 rings cap none window 1: 3960 jobs, p99 1.10 ms, 33 evictions, 5 patches
+8 rings cap none window 2: 72 jobs, p99 2071.63 ms, 34 evictions, 6 patches
+16 rings cap none window 1: 4272 jobs, p99 1.99 ms, 24 evictions, 5 patches
+16 rings cap none window 2: 4240 jobs, p99 1.99 ms, 49 evictions, 10 patches
+8 rings: p99 1.10 ms; drift {'allocated': 0, 'reserved': 0, 'device_used': 2043510784}; stable p99 False
+16 rings: p99 1.99 ms; drift {'allocated': 0, 'reserved': 0, 'device_used': 0}; stable p99 True

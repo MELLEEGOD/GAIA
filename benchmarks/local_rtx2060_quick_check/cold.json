@@ -1,0 +1,218 @@
+{
+  "gpu": "NVIDIA GeForce RTX 2060",
+  "cuda_device_max_connections": null,
+  "pool_bytes": 2000000000,
+  "page_bytes": 67108864,
+  "pool_pages": 29,
+  "all_pages_reacquired_after_teardown": true,
+  "nrem_enabled": false,
+  "patch_interval_seconds": null,
+  "window_seconds": 1.0,
+  "stage_timing": false,
+  "criteria": {
+    "worst_window_to_median_p99_limit": 1.5,
+    "last_to_first_p99_limit": 1.25
+  },
+  "cases": [
+    {
+      "rings": 8,
+      "max_in_flight": null,
+      "peak_in_flight": 2,
+      "completion_mode": "poll",
+      "polled_completions": 3087,
+      "intent_cache_enabled": false,
+      "novel_intents": true,
+      "start_intent_prototypes": 8,
+      "end_intent_prototypes": 8,
+      "requests": 3528,
+      "seconds": 2.0075447999988683,
+      "requests_per_second": 1757.3704955436058,
+      "windows": [
+        {
+          "window": 1,
+          "seconds": 1.002985400002217,
+          "requests": 1744,
+          "latency_ms": {
+            "p50": 1.073099992936477,
+            "p90": 1.135709993832279,
+            "p95": 1.1863999970955774,
+            "p99": 1.2512910006626043,
+            "max": 1.5581000043312088
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 1744,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 1526
+        },
+        {
+          "window": 2,
+          "seconds": 1.0045593999966513,
+          "requests": 1784,
+          "latency_ms": {
+            "p50": 1.0637999948812649,
+            "p90": 1.0984200067468919,
+            "p95": 1.1466550000477582,
+            "p99": 1.2383169995155185,
+            "max": 1.551100009237416
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 3528,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 3087
+        }
+      ],
+      "latency_ms": {
+        "p50": 1.0678999969968572,
+        "p90": 1.122330004000105,
+        "p95": 1.1731550031981897,
+        "p99": 1.2453300092602149,
+        "max": 1.5581000043312088
+      },
+      "addf_evictions": 0,
+      "capacity_evictions": 3528,
+      "physical_pages_touched": 8,
+      "verified_patches": 0,
+      "patch_bytes": 0,
+      "patch_metrics": [],
+      "start_memory_bytes": {
+        "allocated": 8700928,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "end_memory_bytes": {
+        "allocated": 8700928,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "memory_range_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": true,
+      "zero_end_drift": true,
+      "intent_match_cache": {
+        "hits": 0,
+        "misses": 3528,
+        "retained": 0
+      }
+    },
+    {
+      "rings": 16,
+      "max_in_flight": null,
+      "peak_in_flight": 2,
+      "completion_mode": "poll",
+      "polled_completions": 3390,
+      "intent_cache_enabled": false,
+      "novel_intents": true,
+      "start_intent_prototypes": 16,
+      "end_intent_prototypes": 16,
+      "requests": 3616,
+      "seconds": 2.0061567000084324,
+      "requests_per_second": 1802.4514236524,
+      "windows": [
+        {
+          "window": 1,
+          "seconds": 1.0029045999981463,
+          "requests": 1808,
+          "latency_ms": {
+            "p50": 1.0633499987307005,
+            "p90": 1.1164299983647652,
+            "p95": 1.1597299977438524,
+            "p99": 1.4217640065180603,
+            "max": 2.678599994396791
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 1808,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 1695
+        },
+        {
+          "window": 2,
+          "seconds": 1.003252100010286,
+          "requests": 1808,
+          "latency_ms": {
+            "p50": 1.0633000056259334,
+            "p90": 1.124480001453776,
+            "p95": 1.1781500026700087,
+            "p99": 1.3787649982259609,
+            "max": 1.7660000012256205
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 3616,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 3390
+        }
+      ],
+      "latency_ms": {
+        "p50": 1.0633000056259334,
+        "p90": 1.1196999985259026,
+        "p95": 1.1713749991031364,
+        "p99": 1.3937499963503797,
+        "max": 2.678599994396791
+      },
+      "addf_evictions": 0,
+      "capacity_evictions": 3616,
+      "physical_pages_touched": 16,
+      "verified_patches": 0,
+      "patch_bytes": 0,
+      "patch_metrics": [],
+      "start_memory_bytes": {
+        "allocated": 8766464,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "end_memory_bytes": {
+        "allocated": 8766464,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "memory_range_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": true,
+      "zero_end_drift": true,
+      "intent_match_cache": {
+        "hits": 0,
+        "misses": 3616,
+        "retained": 0
+      }
+    }
+  ]
+}

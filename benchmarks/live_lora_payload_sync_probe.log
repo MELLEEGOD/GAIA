@@ -1,0 +1,1 @@
+Payload CUDA host-scalar operations: [('aten::is_nonzero', 2), ('aten::item', 2), ('aten::_local_scalar_dense', 2)]

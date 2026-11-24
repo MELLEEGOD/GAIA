@@ -1,0 +1,3 @@
+eager: 21.68 tok/s; p99 56.401 ms; deadline misses 0; patches 0
+graph: 59.68 tok/s; p99 15.336 ms; deadline misses 0; patches 0
+nrem: 59.87 tok/s; p99 15.543 ms; deadline misses 0; patches 3

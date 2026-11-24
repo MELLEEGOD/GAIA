@@ -1,0 +1,2 @@
+name, clocks.current.sm [MHz], clocks.current.memory [MHz], pstate, clocks_event_reasons.active, clocks_event_reasons.sw_power_cap
+NVIDIA GeForce RTX 2060, 300 MHz, 405 MHz, P8, 0x0000000000000024, Active

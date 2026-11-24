@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "moe2council"
+version = "0.1.0"
+description = "An inference proof of concept for stateful hierarchical MoE routing"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "torch>=2.2", "transformers>=4.44,<4.48"]
+
+[project.scripts]
+moe2council-serve = "examples.serve_council:main"
+
+[project.optional-dependencies]
+cuda = ["ninja>=1.11"]
+
+[tool.setuptools.packages.find]
+include = ["moe2council*", "core*", "examples*"]
+
+[tool.setuptools.package-data]
+moe2council = ["csrc/*.cpp", "csrc/*.cu", "csrc/*.h"]

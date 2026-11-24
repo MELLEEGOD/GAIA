@@ -1,0 +1,735 @@
+"""Unified Council Serving Engine for moe2council.
+
+Connects the neural OS control plane (SlabBackedGAIAControlPlane, IntentMatcher),
+native fixed-slab memory management (StaticSlabAllocator), mid-generation rank-1
+weight adaptation on live CUDA graphs (LiveAdaptedQwenKernel, LiveRankOneProjection),
+and non-blocking background knowledge seeding (NREMHotPatchBridge).
+"""
+
+from __future__ import annotations
+
+from contextlib import nullcontext
+from dataclasses import dataclass, field
+import gc
+import logging
+import math
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
+
+import torch
+from torch import nn
+
+from core.neural_os_control import (
+    DEFAULT_SLAB_PAGE_BYTES,
+    IntentMatcher,
+    ObsidianRingGraph,
+    SlabBackedGAIAControlPlane,
+)
+from .generation_kernel import (
+    LiveAdaptedQwenKernel,
+    LiveRankOneProjection,
+    greedy_generate,
+    greedy_generate_stream,
+)
+from .native_slab import (
+    NREMHotPatchBridge,
+    StaticSlabAllocator,
+    format_rank_one_payload,
+    load_native,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class CouncilEngineConfig:
+    """Configuration for the unified CouncilEngine serving runtime."""
+
+    capacity: int = 512
+    page_size: int = 16
+    regions: int = 3
+    backend: str = "native"
+    slab_page_bytes: int = DEFAULT_SLAB_PAGE_BYTES
+    eviction_threshold: float = 0.05
+    target_layers: Sequence[int] = (-1,)
+    target_projs: Sequence[str] = ("down_proj",)
+    target_submodule: Optional[str] = None
+    trigger_mode: str = "exact"
+    scaling: float = 1.0
+    device: Optional[str] = None
+    max_new_tokens: int = 64
+    eos_token_ids: Sequence[int] = ()
+
+
+@dataclass
+class GenerationRequest:
+    """Request payload submitted to CouncilEngine."""
+
+    prompt: Optional[str] = None
+    input_ids: Optional[torch.Tensor] = None
+    query_embedding: Optional[Sequence[float]] = None
+    intent_label: Optional[str] = None
+    max_new_tokens: Optional[int] = None
+    trigger: Optional[int] = None
+    eos_token_ids: Optional[Sequence[int]] = None
+    stream: bool = False
+    session_id: Optional[str] = None
+
+
+@dataclass
+class GenerationResult:
+    """Response returned by CouncilEngine."""
+
+    tokens: List[int]
+    text: Optional[str] = None
+    active_ring: int = 0
+    routed_ring: Optional[int] = None
+    intent_similarity: float = 0.0
+    is_new_ring: bool = False
+    handoffs: List[Dict[str, Any]] = field(default_factory=list)
+    metrics: Dict[str, Any] = field(default_factory=dict)
+
+
+class CouncilEngine:
+    """Unified council serving runtime connecting all moe2council subsystems.
+
+    Subsystems unified:
+    1. Control Plane & Routing: IntentMatcher and SlabBackedGAIAControlPlane with
+       ObsidianRingGraph routing and dynamic ring genesis.
+    2. Slab Memory: Fixed 2 GB pool partitioned into uniform pages via StaticSlabAllocator.
+    3. CUDA Graph Generation: LiveAdaptedQwenKernel and LiveRankOneProjection with
+       device-native position gating and stable memory addresses.
+    4. Non-Blocking Adaptation: NREMHotPatchBridge managing isolated producer stream
+       updates, monotonic version tracking, and stream-ordered asynchronous transfers.
+    5. Clean Eviction & Recycling: Scrubbing and zeroing of adapter weight slices and
+       version markers whenever a ring slab is evicted or recycled.
+    """
+
+    def __init__(
+        self,
+        model: nn.Module,
+        tokenizer: Optional[Any] = None,
+        config: Optional[CouncilEngineConfig] = None,
+        *,
+        allocator: Optional[Any] = None,
+        worker: Optional[Any] = None,
+        control_plane: Optional[SlabBackedGAIAControlPlane] = None,
+    ) -> None:
+        self.model = model
+        self.tokenizer = tokenizer
+        self.config = config or CouncilEngineConfig()
+
+        # Device determination
+        if self.config.device is not None:
+            self.device = torch.device(self.config.device)
+        elif torch.cuda.is_available():
+            self.device = torch.device("cuda", torch.cuda.current_device())
+        else:
+            self.device = torch.device("cpu")
+
+        # Fallback backend if running on CPU or native is not compiled
+        self.backend = self.config.backend
+        if self.device.type != "cuda":
+            self.backend = "torch"
+        elif self.backend == "native":
+            try:
+                load_native()
+            except Exception as e:
+                logger.warning(
+                    "Native slab extension not available; falling back to torch backend: %s", e
+                )
+                self.backend = "torch"
+
+        # Initialize or inherit StaticSlabAllocator
+        self.allocator = allocator
+        if self.allocator is None and self.device.type == "cuda" and self.backend == "native":
+            try:
+                self.allocator = StaticSlabAllocator(self.config.slab_page_bytes)
+            except Exception as e:
+                logger.warning("Could not instantiate native StaticSlabAllocator: %s", e)
+                self.allocator = None
+
+        # Control plane & intent routing
+        if control_plane is not None:
+            self.control_plane = control_plane
+            self.ring_graph = control_plane.graph
+            self.intent_matcher = getattr(control_plane, "intent_matcher", IntentMatcher())
+        else:
+            self.ring_graph = ObsidianRingGraph(num_rings=self.config.regions)
+            self.intent_matcher = IntentMatcher()
+            self.control_plane = SlabBackedGAIAControlPlane(
+                ring_graph=self.ring_graph,
+                slab_allocator=self.allocator,
+                eviction_threshold=self.config.eviction_threshold,
+                intent_matcher=self.intent_matcher,
+            )
+
+        # Non-blocking NREM Hot-Patch Bridge
+        self.hot_patch_bridge = NREMHotPatchBridge(
+            allocator=self.allocator if self.allocator is not None else self.control_plane,
+            worker=worker,
+            device=self.device,
+        )
+
+        # Inspect model dimensions and calculate adapter slice layout
+        self._adapter_layouts: Dict[Tuple[int, str], Dict[str, Any]] = {}
+        self._total_adapter_numel = self._calculate_adapter_layout()
+
+        # Ring slab memory views: {ring_id -> tensor_view}
+        self._ring_pages: Dict[int, torch.Tensor] = {}
+
+        # Per-adapter monotonic version tracking: (ring_id, target_layer, target_proj) -> float
+        self._adapter_versions: Dict[Tuple[int, int, str], float] = {}
+
+        # Multi-turn persistent sessions: session_id -> {"kernel": kernel, "ring_id": ring_id, "active": True}
+        self._sessions: Dict[str, Dict[str, Any]] = {}
+
+        # Acquire initial slab leases for all base rings (0 .. regions - 1)
+        self._initialize_base_rings()
+
+        # Wrap control_plane.evict_ring_slab so that any eviction cleanly resets
+        # adapter factor slices and version markers before releasing the slab lease
+        self._install_clean_eviction_hook()
+
+        # Active kernel reference when inside a session
+        self._active_kernel: Optional[LiveAdaptedQwenKernel] = None
+
+    def _resolve_submodule(self, layer: nn.Module, proj_name: str) -> nn.Module:
+        if self.config.target_submodule is not None:
+            return getattr(layer, self.config.target_submodule)
+        if hasattr(layer, "mlp") and hasattr(layer.mlp, proj_name):
+            return layer.mlp
+        if hasattr(layer, "self_attn") and hasattr(layer.self_attn, proj_name):
+            return layer.self_attn
+        if hasattr(layer, proj_name):
+            return layer
+        raise AttributeError(f"Could not locate projection {proj_name!r} on layer {layer}")
+
+    def _calculate_adapter_layout(self) -> int:
+        """Calculate non-overlapping offsets for multi-layer, multi-projection adapters."""
+        offset = 0
+        layers = self.model.model.layers if hasattr(self.model, "model") and hasattr(self.model.model, "layers") else []
+        for layer_idx in self.config.target_layers:
+            layer = layers[layer_idx] if layers and 0 <= (layer_idx % len(layers)) < len(layers) else None
+            for proj_name in self.config.target_projs:
+                in_feat, out_feat = 0, 0
+                if layer is not None:
+                    parent = self._resolve_submodule(layer, proj_name)
+                    orig = getattr(parent, proj_name, None)
+                    if orig is not None:
+                        in_feat = getattr(orig, "in_features", orig.weight.shape[1] if hasattr(orig, "weight") else 0)
+                        out_feat = getattr(orig, "out_features", orig.weight.shape[0] if hasattr(orig, "weight") else 0)
+                numel = in_feat + out_feat + 1
+                self._adapter_layouts[(layer_idx, proj_name)] = {
+                    "offset": offset,
+                    "in_features": in_feat,
+                    "out_features": out_feat,
+                    "numel": numel,
+                }
+                offset += numel
+        return offset
+
+    def _initialize_base_rings(self) -> None:
+        """Acquire slab leases for all static base rings."""
+        for ring_id in range(self.config.regions):
+            self.acquire_ring(ring_id)
+
+    def acquire_ring(self, ring_id: int) -> Optional[torch.Tensor]:
+        """Bind a physical slab page to ring_id and register its tensor view."""
+        entry = self.control_plane.slab_entry(ring_id)
+        if entry is None:
+            result = self.control_plane.acquire_ring_slab(ring_id)
+            if result is not None:
+                _, view = result
+                self._ring_pages[ring_id] = view
+                return view
+            elif self.device.type == "cpu" or self.allocator is None:
+                # CPU / fallback simulated page
+                view = torch.zeros(max(self._total_adapter_numel, 1024), dtype=torch.float16, device=self.device)
+                self._ring_pages[ring_id] = view
+                return view
+            return None
+        self._ring_pages[ring_id] = entry.tensor_view
+        return entry.tensor_view
+
+    def _install_clean_eviction_hook(self) -> None:
+        """Hook into control_plane.evict_ring_slab to ensure clean factor and marker zeroing."""
+        orig_evict = self.control_plane.evict_ring_slab
+
+        def _clean_evict_wrapper(ring_id: int) -> bool:
+            self._clean_ring_adapters_and_markers(ring_id)
+            return orig_evict(ring_id)
+
+        self.control_plane.evict_ring_slab = _clean_evict_wrapper
+
+    def _clean_ring_adapters_and_markers(self, ring_id: int) -> None:
+        """Zero out all adapter factor slices and reset version markers for ring_id."""
+        page_tensor = self._ring_pages.get(ring_id)
+        if page_tensor is not None:
+            def _zero_all():
+                for layout in self._adapter_layouts.values():
+                    off = layout["offset"]
+                    num = layout["numel"]
+                    if page_tensor.numel() >= off + num:
+                        page_tensor[off : off + num].zero_()
+
+            if (
+                self.device.type == "cuda"
+                and self.allocator is not None
+                and hasattr(self.allocator, "run_on_compute_stream")
+            ):
+                self.allocator.run_on_compute_stream(_zero_all)
+            else:
+                _zero_all()
+
+        # Reset per-adapter monotonic versions
+        for (layer_idx, proj_name) in self._adapter_layouts.keys():
+            self._adapter_versions[(ring_id, layer_idx, proj_name)] = 0.0
+
+        # Reset version marker in hot patch bridge
+        entry = self.control_plane.slab_entry(ring_id)
+        if entry is not None:
+            self.hot_patch_bridge.set_version(entry.page_id, 0.0)
+
+        # Remove from local ring pages dict
+        self._ring_pages.pop(ring_id, None)
+
+    def evict_ring(self, ring_id: int) -> bool:
+        """Explicitly evict ring_id, zeroing its weights and resetting its version marker."""
+        return self.control_plane.evict_ring_slab(ring_id)
+
+    def recycle_ring(self, ring_id: int) -> Optional[torch.Tensor]:
+        """Recycle ring_id: evict old lease (cleanly zeroing) and acquire a fresh slab lease."""
+        self.evict_ring(ring_id)
+        return self.acquire_ring(ring_id)
+
+    def patch_adapter(
+        self,
+        ring_id: int,
+        a: torch.Tensor,
+        b: torch.Tensor,
+        *,
+        target_proj: str = "down_proj",
+        target_layer: int = -1,
+        version: Optional[float] = None,
+        wait: bool = False,
+        timeout: Optional[float] = None,
+    ) -> Any:
+        """Hot-patch rank-1 factors a and b into ring_id's slab page on the producer stream."""
+        layout = self._adapter_layouts.get((target_layer, target_proj))
+        if layout is None:
+            raise KeyError(f"No adapter layout configured for layer={target_layer}, proj={target_proj!r}")
+
+        # Compute / update monotonic adapter version
+        if version is None:
+            version = self._adapter_versions.get((ring_id, target_layer, target_proj), 0.0) + 1.0
+        self._adapter_versions[(ring_id, target_layer, target_proj)] = float(version)
+
+        payload = format_rank_one_payload(
+            a, b, version=version, dtype=torch.float16, device=self.device
+        )
+
+        entry = self.control_plane.slab_entry(ring_id)
+        page = self._ring_pages.get(ring_id)
+        if page is None and entry is not None:
+            page = entry.tensor_view
+            self._ring_pages[ring_id] = page
+
+        if page is None:
+            raise RuntimeError(f"Ring {ring_id} has no live slab entry")
+
+        off = layout["offset"]
+        num = layout["numel"]
+
+        # When multi-adapter slices exist or offset > 0, copy into target slice directly
+        # to preserve other adapter slices in the same slab page
+        if off > 0 or len(self._adapter_layouts) > 1 or entry is None:
+            def _copy():
+                page[off : off + num].copy_(payload)
+
+            if (
+                self.device.type == "cuda"
+                and self.allocator is not None
+                and hasattr(self.allocator, "run_on_compute_stream")
+            ):
+                self.allocator.run_on_compute_stream(_copy)
+            else:
+                _copy()
+            return None
+
+        # Single adapter at offset 0 with live slab entry: use hot_patch_bridge
+        return self.hot_patch_bridge.submit_rank_one_patch(
+            entry.page_id,
+            a,
+            b,
+            expected_ring_id=ring_id,
+            version=version,
+            wait=wait,
+            timeout=timeout,
+        )
+
+    def rollback_adapter(
+        self,
+        ring_id: int,
+        *,
+        target_proj: str = "down_proj",
+        target_layer: int = -1,
+        wait: bool = False,
+        timeout: Optional[float] = None,
+    ) -> Any:
+        """Roll back live weights for target adapter in ring_id to 0.0 with version 0.0."""
+        layout = self._adapter_layouts.get((target_layer, target_proj))
+        if layout is None:
+            raise KeyError(f"No adapter layout for layer={target_layer}, proj={target_proj!r}")
+
+        self._adapter_versions[(ring_id, target_layer, target_proj)] = 0.0
+
+        entry = self.control_plane.slab_entry(ring_id)
+        page = self._ring_pages.get(ring_id)
+        if page is None and entry is not None:
+            page = entry.tensor_view
+            self._ring_pages[ring_id] = page
+
+        if page is None:
+            raise RuntimeError(f"Ring {ring_id} has no live slab entry")
+
+        off = layout["offset"]
+        num = layout["numel"]
+
+        if off > 0 or len(self._adapter_layouts) > 1 or entry is None:
+            def _zero():
+                page[off : off + num].zero_()
+
+            if (
+                self.device.type == "cuda"
+                and self.allocator is not None
+                and hasattr(self.allocator, "run_on_compute_stream")
+            ):
+                self.allocator.run_on_compute_stream(_zero)
+            else:
+                _zero()
+            return None
+
+        return self.hot_patch_bridge.rollback(
+            entry.page_id,
+            layout["numel"],
+            expected_ring_id=ring_id,
+            wait=wait,
+            timeout=timeout,
+        )
+
+    def get_marker(self, ring_id: int, target_proj: str = "down_proj", target_layer: int = -1) -> float:
+        """Read the live patch marker value from slab memory for the specified adapter."""
+        layout = self._adapter_layouts.get((target_layer, target_proj))
+        if layout is None or ring_id not in self._ring_pages:
+            return 0.0
+        page = self._ring_pages[ring_id]
+        marker_offset = layout["offset"] + layout["in_features"] + layout["out_features"]
+        if page.numel() > marker_offset:
+            return float(page[marker_offset].item())
+        return 0.0
+
+    def create_kernel(self, trigger: Optional[int] = None) -> LiveAdaptedQwenKernel:
+        """Create a LiveAdaptedQwenKernel instance configured with all target adapters."""
+        def _make_kernel():
+            return LiveAdaptedQwenKernel(
+                self.model,
+                capacity=self.config.capacity,
+                page_size=self.config.page_size,
+                regions=self.config.regions,
+                backend=self.backend,
+                target_layers=self.config.target_layers,
+                target_projs=self.config.target_projs,
+                target_submodule=self.config.target_submodule,
+                pages=self._ring_pages,
+                trigger=trigger,
+                trigger_mode=self.config.trigger_mode,
+                scaling=self.config.scaling,
+            )
+
+        if (
+            self.device.type == "cuda"
+            and self.backend == "native"
+            and self.allocator is not None
+            and hasattr(self.allocator, "run_on_compute_stream")
+        ):
+            return self.allocator.run_on_compute_stream(_make_kernel)
+        return _make_kernel()
+
+    def compute_stream_context(self):
+        """Context manager for running operations on the compute stream with lock safety."""
+        if (
+            self.device.type == "cuda"
+            and self.backend == "native"
+            and self.allocator is not None
+            and hasattr(self.allocator, "compute_stream_context")
+        ):
+            return self.allocator.compute_stream_context()
+        return nullcontext()
+
+    def close_session(self, session_id: str) -> None:
+        """Close and clean up a persistent multi-turn session and its resources."""
+        session = self._sessions.pop(session_id, None)
+        if session is None:
+            return
+        kernel = session.get("kernel")
+        ring_id = session.get("ring_id")
+        if kernel is not None:
+            if getattr(kernel, "_hook", None) is not None:
+                try:
+                    kernel.__exit__(None, None, None)
+                except Exception:
+                    pass
+
+            # Break cyclic references on kernel and adapters
+            if hasattr(kernel, "live_replacements") and isinstance(kernel.live_replacements, list):
+                for target, name, original, adapter in kernel.live_replacements:
+                    if hasattr(adapter, "kernel"):
+                        adapter.kernel = None
+                    if hasattr(adapter, "base"):
+                        adapter.base = None
+                    if hasattr(adapter, "a"):
+                        adapter.a = None
+                    if hasattr(adapter, "b"):
+                        adapter.b = None
+                    if hasattr(adapter, "pages"):
+                        adapter.pages = None
+                    if hasattr(adapter, "_page_tensor"):
+                        adapter._page_tensor = None
+                    if hasattr(adapter, "marker_tensor"):
+                        adapter.marker_tensor = None
+                kernel.live_replacements.clear()
+
+            if hasattr(kernel, "replacements") and isinstance(kernel.replacements, list):
+                for attention, name, original, replacement in kernel.replacements:
+                    if hasattr(replacement, "owner"):
+                        replacement.owner = None
+                    if hasattr(replacement, "manager"):
+                        replacement.manager = None
+                kernel.replacements.clear()
+
+            if hasattr(kernel, "_adapters_by_key") and isinstance(kernel._adapters_by_key, dict):
+                kernel._adapters_by_key.clear()
+
+            if hasattr(kernel, "_original_modules") and isinstance(kernel._original_modules, (dict, list)):
+                kernel._original_modules.clear()
+
+            if hasattr(kernel, "adapters") and isinstance(kernel.adapters, list):
+                try:
+                    kernel.adapters.clear()
+                except Exception:
+                    pass
+
+            kernel.adapter = None
+            kernel.decode_graphs = None
+            kernel.cache = None
+            kernel._pointers = None
+            kernel._managers = None
+            kernel._graph_input = None
+            kernel._graph_pos = None
+            kernel.model = None
+
+        if ring_id is not None and ring_id >= self.config.regions:
+            try:
+                self.evict_ring(ring_id)
+            except Exception:
+                pass
+
+        gc.collect()
+
+    def generate_stream(self, request: GenerationRequest) -> Iterator[int]:
+        """Execute a streaming council generation request yielding token IDs."""
+        if request.input_ids is not None:
+            input_ids = request.input_ids
+        elif request.prompt is not None:
+            if self.tokenizer is None:
+                raise ValueError("Tokenizer required when request specifies prompt string")
+            input_ids = self.tokenizer.encode(request.prompt, return_tensors="pt")
+        else:
+            raise ValueError("GenerationRequest must supply either input_ids or prompt")
+
+        input_ids = input_ids.to(self.device)
+        max_new_tokens = request.max_new_tokens or self.config.max_new_tokens
+        eos = request.eos_token_ids or self.config.eos_token_ids
+
+        is_persistent = request.session_id is not None
+        session = self._sessions.get(request.session_id) if is_persistent else None
+
+        if session is not None:
+            kernel = session["kernel"]
+            if request.trigger is not None:
+                for _, _, _, adapter in kernel.live_replacements:
+                    adapter.trigger = request.trigger
+        else:
+            routed_ring = None
+            if request.query_embedding is not None:
+                routed_ring, _, is_new_ring = self.control_plane.route_intent(
+                    request.query_embedding, intent_label=request.intent_label
+                )
+                if is_new_ring:
+                    self.acquire_ring(routed_ring)
+
+            kernel = self.create_kernel(trigger=request.trigger)
+            if is_persistent and request.session_id is not None:
+                kernel.allow_reentry = True
+                self._sessions[request.session_id] = {
+                    "kernel": kernel,
+                    "ring_id": routed_ring if routed_ring is not None else 0,
+                    "active": True,
+                }
+
+        def _stream_generator():
+            self.control_plane.begin_request()
+            self._active_kernel = kernel
+            try:
+                with self.compute_stream_context():
+                    with kernel:
+                        if self.device.type == "cuda" and self.backend == "native":
+                            if kernel.decode_graphs is None and kernel.cache.get_seq_length() == 0:
+                                kernel.prepare_decode_graphs()
+
+                        for token in greedy_generate_stream(
+                            self.model,
+                            input_ids,
+                            kernel=kernel,
+                            max_new_tokens=max_new_tokens,
+                            eos_token_ids=eos,
+                        ):
+                            yield token
+
+                        if kernel.handoffs:
+                            transitions = [
+                                [h.get("token_position", 0), h.get("previous_ring", -1) or -1, h.get("active_ring", 0), h.get("context_page", 0)]
+                                for h in kernel.handoffs
+                            ]
+                            region_probs = [1.0 / self.config.regions] * self.config.regions
+                            self.control_plane.route(transitions, region_probabilities=region_probs)
+            finally:
+                self._active_kernel = None
+                self.control_plane.end_request()
+
+        return _stream_generator()
+
+    @torch.inference_mode()
+    def generate(self, request: GenerationRequest) -> Union[GenerationResult, Iterator[int]]:
+        """Execute a full council generation request with live adapter graph replay."""
+        if request.stream:
+            return self.generate_stream(request)
+
+        # 1. Parse / prepare input tokens
+        if request.input_ids is not None:
+            input_ids = request.input_ids
+        elif request.prompt is not None:
+            if self.tokenizer is None:
+                raise ValueError("Tokenizer required when request specifies prompt string")
+            input_ids = self.tokenizer.encode(request.prompt, return_tensors="pt")
+        else:
+            raise ValueError("GenerationRequest must supply either input_ids or prompt")
+
+        input_ids = input_ids.to(self.device)
+        max_new_tokens = request.max_new_tokens or self.config.max_new_tokens
+        eos = request.eos_token_ids or self.config.eos_token_ids
+
+        # Begin control plane request session
+        self.control_plane.begin_request()
+        tokens: List[int] = []
+        active_ring = 0
+        routed_ring, similarity, is_new_ring = None, 0.0, False
+        handoffs: List[Dict[str, Any]] = []
+        metrics: Dict[str, Any] = {}
+
+        try:
+            # 2. Session retrieval or Intent routing through Predetermined Council
+            is_persistent = request.session_id is not None
+            session = self._sessions.get(request.session_id) if is_persistent else None
+
+            if session is not None:
+                kernel = session["kernel"]
+                routed_ring = session.get("ring_id")
+                similarity = 1.0
+                if request.trigger is not None:
+                    for _, _, _, adapter in kernel.live_replacements:
+                        adapter.trigger = request.trigger
+            else:
+                if request.query_embedding is not None:
+                    routed_ring, similarity, is_new_ring = self.control_plane.route_intent(
+                        request.query_embedding, intent_label=request.intent_label
+                    )
+                    if is_new_ring:
+                        self.acquire_ring(routed_ring)
+
+                kernel = self.create_kernel(trigger=request.trigger)
+                if is_persistent and request.session_id is not None:
+                    kernel.allow_reentry = True
+                    self._sessions[request.session_id] = {
+                        "kernel": kernel,
+                        "ring_id": routed_ring if routed_ring is not None else 0,
+                        "active": True,
+                    }
+
+            # 3. Create kernel & execute generation
+            def _run_generation():
+                self._active_kernel = kernel
+                with kernel:
+                    if self.device.type == "cuda" and self.backend == "native":
+                        if kernel.decode_graphs is None and kernel.cache.get_seq_length() == 0:
+                            kernel.prepare_decode_graphs()
+
+                    gen_tokens = greedy_generate(
+                        self.model,
+                        input_ids,
+                        kernel=kernel,
+                        max_new_tokens=max_new_tokens,
+                        eos_token_ids=eos,
+                    )
+                    try:
+                        ver_metrics = kernel.verify()
+                    except Exception as e:
+                        ver_metrics = {"verification_error": str(e)}
+
+                    return gen_tokens, ver_metrics, list(kernel.handoffs), kernel.active_ring
+
+            try:
+                if (
+                    self.device.type == "cuda"
+                    and self.backend == "native"
+                    and self.allocator is not None
+                    and hasattr(self.allocator, "run_on_compute_stream")
+                ):
+                    tokens, metrics, handoffs, act_ring = self.allocator.run_on_compute_stream(_run_generation)
+                else:
+                    tokens, metrics, handoffs, act_ring = _run_generation()
+
+                active_ring = act_ring if act_ring is not None else (routed_ring or 0)
+            finally:
+                self._active_kernel = None
+
+            # 4. Route handoffs through ADDF and execute post-step eviction
+            if handoffs:
+                transitions = [
+                    [h.get("token_position", 0), h.get("previous_ring", -1) or -1, h.get("active_ring", 0), h.get("context_page", 0)]
+                    for h in handoffs
+                ]
+                region_probs = [1.0 / self.config.regions] * self.config.regions
+                self.control_plane.route(transitions, region_probabilities=region_probs)
+        finally:
+            self.control_plane.end_request()
+
+        # 5. Decode text if tokenizer is present
+        text = None
+        if self.tokenizer is not None and tokens:
+            text = self.tokenizer.decode(tokens, skip_special_tokens=True)
+
+        return GenerationResult(
+            tokens=tokens,
+            text=text,
+            active_ring=active_ring,
+            routed_ring=routed_ring,
+            intent_similarity=similarity,
+            is_new_ring=is_new_ring,
+            handoffs=handoffs,
+            metrics=metrics,
+        )
+
+
+# Backward-compatible alias
+CouncilServingRuntime = CouncilEngine

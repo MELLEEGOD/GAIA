@@ -1,0 +1,28 @@
+C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+16 rings window 1: 9984 jobs, p99 12.34 ms, 57 evictions, 0 patches, SM 1860 MHz, memory 6801 MHz, lock p99 2.36/2.17 us, callback p99 43.23 us
+16 rings window 2: 11808 jobs, p99 9.34 ms, 124 evictions, 0 patches, SM 1860 MHz, memory 6801 MHz, lock p99 1.90/1.53 us, callback p99 33.49 us
+16 rings window 3: 9776 jobs, p99 14.51 ms, 180 evictions, 0 patches, SM 1845 MHz, memory 6801 MHz, lock p99 2.60/1.65 us, callback p99 47.02 us
+16 rings window 4: 10928 jobs, p99 10.51 ms, 242 evictions, 0 patches, SM 1830 MHz, memory 6801 MHz, lock p99 2.10/1.81 us, callback p99 34.70 us
+16 rings window 5: 12448 jobs, p99 7.43 ms, 312 evictions, 0 patches, SM 1815 MHz, memory 6801 MHz, lock p99 1.60/1.12 us, callback p99 25.10 us
+16 rings window 6: 11536 jobs, p99 10.33 ms, 378 evictions, 0 patches, SM 1815 MHz, memory 6801 MHz, lock p99 1.90/1.24 us, callback p99 30.50 us
+16 rings window 7: 12544 jobs, p99 7.12 ms, 449 evictions, 0 patches, SM 1800 MHz, memory 6801 MHz, lock p99 1.60/1.32 us, callback p99 24.40 us
+16 rings window 8: 11088 jobs, p99 11.37 ms, 512 evictions, 0 patches, SM 1815 MHz, memory 6801 MHz, lock p99 2.70/1.40 us, callback p99 47.21 us
+16 rings window 9: 12016 jobs, p99 8.04 ms, 581 evictions, 0 patches, SM 1830 MHz, memory 6801 MHz, lock p99 1.82/1.10 us, callback p99 28.20 us
+16 rings window 10: 11520 jobs, p99 10.18 ms, 646 evictions, 0 patches, SM 1815 MHz, memory 6801 MHz, lock p99 2.02/1.30 us, callback p99 33.50 us
+16 rings window 11: 12544 jobs, p99 7.30 ms, 717 evictions, 0 patches, SM 1785 MHz, memory 6801 MHz, lock p99 1.50/1.12 us, callback p99 21.10 us
+16 rings window 12: 10112 jobs, p99 14.57 ms, 775 evictions, 0 patches, SM 1830 MHz, memory 6801 MHz, lock p99 2.50/2.07 us, callback p99 42.29 us
+16 rings window 13: 8640 jobs, p99 17.63 ms, 824 evictions, 0 patches, SM 1830 MHz, memory 6801 MHz, lock p99 3.20/5.30 us, callback p99 60.80 us
+16 rings window 14: 11056 jobs, p99 11.82 ms, 887 evictions, 0 patches, SM 1830 MHz, memory 6801 MHz, lock p99 2.20/1.20 us, callback p99 41.14 us
+16 rings window 15: 10608 jobs, p99 15.96 ms, 947 evictions, 0 patches, SM 1815 MHz, memory 6801 MHz, lock p99 2.50/1.48 us, callback p99 47.69 us
+16 rings window 16: 10736 jobs, p99 12.20 ms, 1008 evictions, 0 patches, SM 1815 MHz, memory 6801 MHz, lock p99 2.00/2.10 us, callback p99 35.23 us
+16 rings window 17: 11984 jobs, p99 8.13 ms, 1076 evictions, 0 patches, SM 1785 MHz, memory 6801 MHz, lock p99 1.80/1.10 us, callback p99 32.52 us
+16 rings window 18: 11328 jobs, p99 10.22 ms, 1140 evictions, 0 patches, SM 1815 MHz, memory 6801 MHz, lock p99 2.00/1.14 us, callback p99 32.70 us
+16 rings window 19: 12208 jobs, p99 6.98 ms, 1210 evictions, 0 patches, SM 1800 MHz, memory 6801 MHz, lock p99 1.52/1.12 us, callback p99 23.70 us
+16 rings window 20: 12368 jobs, p99 6.77 ms, 1280 evictions, 0 patches, SM 1785 MHz, memory 6801 MHz, lock p99 1.50/1.30 us, callback p99 22.63 us
+16 rings window 21: 11136 jobs, p99 9.35 ms, 1343 evictions, 0 patches, SM 1815 MHz, memory 6801 MHz, lock p99 1.80/4.04 us, callback p99 31.99 us
+16 rings window 22: 11088 jobs, p99 10.71 ms, 1406 evictions, 0 patches, SM 1815 MHz, memory 6801 MHz, lock p99 2.10/1.55 us, callback p99 38.41 us
+16 rings window 23: 11472 jobs, p99 11.20 ms, 1471 evictions, 0 patches, SM 1800 MHz, memory 6801 MHz, lock p99 1.66/1.50 us, callback p99 29.10 us
+16 rings window 24: 12240 jobs, p99 7.34 ms, 1541 evictions, 0 patches, SM 1808 MHz, memory 6801 MHz, lock p99 1.50/1.36 us, callback p99 24.52 us
+16 rings: p99 11.18 ms; drift {'allocated': 0, 'reserved': 0, 'device_used': 0}; stable p99 False

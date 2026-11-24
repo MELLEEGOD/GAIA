@@ -1,0 +1,17 @@
+Loading cached FP16 Qwen/Qwen2.5-1.5B-Instruct on CUDA...
+We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+Handoff Manifest: {"token_position": 0, "previous_ring": null, "active_ring": 0, "context_page": 0, "reason": "token_page_boundary"}
+Handoff Manifest: {"token_position": 16, "previous_ring": 0, "active_ring": 1, "context_page": 1, "reason": "token_page_boundary"}
+Handoff Manifest: {"token_position": 32, "previous_ring": 1, "active_ring": 2, "context_page": 2, "reason": "token_page_boundary"}
+Handoff Manifest: {"token_position": 48, "previous_ring": 2, "active_ring": 0, "context_page": 3, "reason": "token_page_boundary"}
+Handoff Manifest: {"token_position": 64, "previous_ring": 0, "active_ring": 1, "context_page": 4, "reason": "token_page_boundary"}
+Handoff Manifest: {"token_position": 80, "previous_ring": 1, "active_ring": 2, "context_page": 5, "reason": "token_page_boundary"}
+
+Generated token output:
+The sky appears blue because the Earth's atmosphere scatters sunlight in all directions, with shorter blue wavelengths being scattered more than longer red wavelengths. This scattering effect makes the sky appear blue during the day, while the sun is high in the sky.
+
+Generated tokens: 50; tokens per second: 1.32 (37.82s prefill + decode)
+Active Ring transitions: 5
+Final VRAM footprint: 3.233 GB; peak 3.235 GB; check passed
+Diagnostics: C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\alignment_after.json
+Stock greedy: 1.92 tokens/s; identical tokens: True

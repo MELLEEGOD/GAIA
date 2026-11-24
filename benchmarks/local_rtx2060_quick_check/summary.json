@@ -1,0 +1,923 @@
+{
+  "created_utc": "2026-11-24T09:14:13.830265+00:00",
+  "gpu": "NVIDIA GeForce RTX 2060",
+  "settings": {
+    "output_dir": "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\local_rtx2060_quick_check",
+    "windows": 2,
+    "window_seconds": 1.0,
+    "tokens": 16,
+    "trials": 1,
+    "stall_ms": 100,
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "worker": null,
+    "output": null
+  },
+  "results": {
+    "serving": {
+      "gpu": "NVIDIA GeForce RTX 2060",
+      "cuda_device_max_connections": null,
+      "pool_bytes": 2000000000,
+      "page_bytes": 67108864,
+      "pool_pages": 29,
+      "all_pages_reacquired_after_teardown": true,
+      "nrem_enabled": true,
+      "patch_interval_seconds": 0.2,
+      "window_seconds": 1.0,
+      "stage_timing": false,
+      "criteria": {
+        "worst_window_to_median_p99_limit": 1.5,
+        "last_to_first_p99_limit": 1.25
+      },
+      "cases": [
+        {
+          "rings": 8,
+          "max_in_flight": null,
+          "peak_in_flight": 7,
+          "completion_mode": "poll",
+          "polled_completions": 1794,
+          "intent_cache_enabled": true,
+          "novel_intents": false,
+          "start_intent_prototypes": 8,
+          "end_intent_prototypes": 8,
+          "requests": 4032,
+          "seconds": 3.09123490001366,
+          "requests_per_second": 1304.333100011967,
+          "windows": [
+            {
+              "window": 1,
+              "seconds": 1.0015758000081405,
+              "requests": 3960,
+              "latency_ms": {
+                "p50": 0.6350500043481588,
+                "p90": 0.9701099945232272,
+                "p95": 1.0574100044323131,
+                "p99": 1.1040410042915028,
+                "max": 1.788599998690188
+              },
+              "memory_bytes": {
+                "allocated": 17220608,
+                "reserved": 48234496,
+                "device_used": 3175809024
+              },
+              "addf_evictions": 33,
+              "capacity_evictions": 0,
+              "verified_patches": 5,
+              "intent_prototypes": 8,
+              "polled_completions": 1762
+            },
+            {
+              "window": 2,
+              "seconds": 2.0896591000055196,
+              "requests": 72,
+              "latency_ms": {
+                "p50": 0.6563500064658001,
+                "p90": 0.9986099947127514,
+                "p95": 932.7105349955673,
+                "p99": 2071.6336280027463,
+                "max": 2071.7140000051586
+              },
+              "memory_bytes": {
+                "allocated": 17220608,
+                "reserved": 48234496,
+                "device_used": 5219319808
+              },
+              "addf_evictions": 34,
+              "capacity_evictions": 0,
+              "verified_patches": 6,
+              "intent_prototypes": 8,
+              "polled_completions": 1794
+            }
+          ],
+          "latency_ms": {
+            "p50": 0.635599993984215,
+            "p90": 0.9701899951323867,
+            "p95": 1.0578899935353547,
+            "p99": 1.1047450055775698,
+            "max": 2071.7140000051586
+          },
+          "addf_evictions": 34,
+          "capacity_evictions": 0,
+          "physical_pages_touched": 8,
+          "verified_patches": 6,
+          "patch_bytes": 32768,
+          "patch_metrics": [
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.2031999978935346
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.580799991847016
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 1.898799993796274
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.681499987374991
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.909000002546236
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.4910999927669764
+            }
+          ],
+          "start_memory_bytes": {
+            "allocated": 17220608,
+            "reserved": 48234496,
+            "device_used": 3175809024
+          },
+          "end_memory_bytes": {
+            "allocated": 17220608,
+            "reserved": 48234496,
+            "device_used": 5219319808
+          },
+          "drift_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 2043510784
+          },
+          "memory_range_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 2043510784
+          },
+          "stable_p99": false,
+          "zero_end_drift": false,
+          "intent_match_cache": {
+            "hits": 3760,
+            "misses": 306,
+            "retained": 8
+          }
+        },
+        {
+          "rings": 16,
+          "max_in_flight": null,
+          "peak_in_flight": 11,
+          "completion_mode": "poll",
+          "polled_completions": 3965,
+          "intent_cache_enabled": true,
+          "novel_intents": false,
+          "start_intent_prototypes": 16,
+          "end_intent_prototypes": 16,
+          "requests": 8512,
+          "seconds": 2.0043669999868143,
+          "requests_per_second": 4246.7272710317,
+          "windows": [
+            {
+              "window": 1,
+              "seconds": 1.0035494999901857,
+              "requests": 4272,
+              "latency_ms": {
+                "p50": 1.0591500031296164,
+                "p90": 1.753389993973542,
+                "p95": 1.874379997025244,
+                "p99": 1.9856740004615858,
+                "max": 2.429400003165938
+              },
+              "memory_bytes": {
+                "allocated": 25805824,
+                "reserved": 71303168,
+                "device_used": 3198877696
+              },
+              "addf_evictions": 24,
+              "capacity_evictions": 0,
+              "verified_patches": 5,
+              "intent_prototypes": 16,
+              "polled_completions": 2006
+            },
+            {
+              "window": 2,
+              "seconds": 1.0008174999966286,
+              "requests": 4240,
+              "latency_ms": {
+                "p50": 1.0641999979270622,
+                "p90": 1.7645800035097636,
+                "p95": 1.877514992520446,
+                "p99": 1.9854659988777712,
+                "max": 2.4692000006325543
+              },
+              "memory_bytes": {
+                "allocated": 25805824,
+                "reserved": 71303168,
+                "device_used": 3198877696
+              },
+              "addf_evictions": 49,
+              "capacity_evictions": 0,
+              "verified_patches": 10,
+              "intent_prototypes": 16,
+              "polled_completions": 3965
+            }
+          ],
+          "latency_ms": {
+            "p50": 1.061650000337977,
+            "p90": 1.760939993255306,
+            "p95": 1.8764449981972575,
+            "p99": 1.9856780004920438,
+            "max": 2.4692000006325543
+          },
+          "addf_evictions": 49,
+          "capacity_evictions": 0,
+          "physical_pages_touched": 16,
+          "verified_patches": 10,
+          "patch_bytes": 32768,
+          "patch_metrics": [
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.9972000047564507
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.3459000076400116
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.7569000085350126
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.7134999982081354
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.6418000052217394
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 3.6936999968020245
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.4357999936910346
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.1582999906968325
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.799200010485947
+            },
+            {
+              "target": 1,
+              "before_ce": 1.3132617473602295,
+              "after_ce": 0.13634119927883148,
+              "patch_bytes": 32768,
+              "fit_and_submit_ms": 2.8557000041473657
+            }
+          ],
+          "start_memory_bytes": {
+            "allocated": 25805824,
+            "reserved": 71303168,
+            "device_used": 3198877696
+          },
+          "end_memory_bytes": {
+            "allocated": 25805824,
+            "reserved": 71303168,
+            "device_used": 3198877696
+          },
+          "drift_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "memory_range_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "stable_p99": true,
+          "zero_end_drift": true,
+          "intent_match_cache": {
+            "hits": 7728,
+            "misses": 833,
+            "retained": 16
+          }
+        }
+      ],
+      "status": "FAIL"
+    },
+    "cold": {
+      "gpu": "NVIDIA GeForce RTX 2060",
+      "cuda_device_max_connections": null,
+      "pool_bytes": 2000000000,
+      "page_bytes": 67108864,
+      "pool_pages": 29,
+      "all_pages_reacquired_after_teardown": true,
+      "nrem_enabled": false,
+      "patch_interval_seconds": null,
+      "window_seconds": 1.0,
+      "stage_timing": false,
+      "criteria": {
+        "worst_window_to_median_p99_limit": 1.5,
+        "last_to_first_p99_limit": 1.25
+      },
+      "cases": [
+        {
+          "rings": 8,
+          "max_in_flight": null,
+          "peak_in_flight": 2,
+          "completion_mode": "poll",
+          "polled_completions": 3087,
+          "intent_cache_enabled": false,
+          "novel_intents": true,
+          "start_intent_prototypes": 8,
+          "end_intent_prototypes": 8,
+          "requests": 3528,
+          "seconds": 2.0075447999988683,
+          "requests_per_second": 1757.3704955436058,
+          "windows": [
+            {
+              "window": 1,
+              "seconds": 1.002985400002217,
+              "requests": 1744,
+              "latency_ms": {
+                "p50": 1.073099992936477,
+                "p90": 1.135709993832279,
+                "p95": 1.1863999970955774,
+                "p99": 1.2512910006626043,
+                "max": 1.5581000043312088
+              },
+              "memory_bytes": {
+                "allocated": 8700928,
+                "reserved": 25165824,
+                "device_used": 3144351744
+              },
+              "addf_evictions": 0,
+              "capacity_evictions": 1744,
+              "verified_patches": 0,
+              "intent_prototypes": 8,
+              "polled_completions": 1526
+            },
+            {
+              "window": 2,
+              "seconds": 1.0045593999966513,
+              "requests": 1784,
+              "latency_ms": {
+                "p50": 1.0637999948812649,
+                "p90": 1.0984200067468919,
+                "p95": 1.1466550000477582,
+                "p99": 1.2383169995155185,
+                "max": 1.551100009237416
+              },
+              "memory_bytes": {
+                "allocated": 8700928,
+                "reserved": 25165824,
+                "device_used": 3144351744
+              },
+              "addf_evictions": 0,
+              "capacity_evictions": 3528,
+              "verified_patches": 0,
+              "intent_prototypes": 8,
+              "polled_completions": 3087
+            }
+          ],
+          "latency_ms": {
+            "p50": 1.0678999969968572,
+            "p90": 1.122330004000105,
+            "p95": 1.1731550031981897,
+            "p99": 1.2453300092602149,
+            "max": 1.5581000043312088
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 3528,
+          "physical_pages_touched": 8,
+          "verified_patches": 0,
+          "patch_bytes": 0,
+          "patch_metrics": [],
+          "start_memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "end_memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "drift_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "memory_range_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "stable_p99": true,
+          "zero_end_drift": true,
+          "intent_match_cache": {
+            "hits": 0,
+            "misses": 3528,
+            "retained": 0
+          }
+        },
+        {
+          "rings": 16,
+          "max_in_flight": null,
+          "peak_in_flight": 2,
+          "completion_mode": "poll",
+          "polled_completions": 3390,
+          "intent_cache_enabled": false,
+          "novel_intents": true,
+          "start_intent_prototypes": 16,
+          "end_intent_prototypes": 16,
+          "requests": 3616,
+          "seconds": 2.0061567000084324,
+          "requests_per_second": 1802.4514236524,
+          "windows": [
+            {
+              "window": 1,
+              "seconds": 1.0029045999981463,
+              "requests": 1808,
+              "latency_ms": {
+                "p50": 1.0633499987307005,
+                "p90": 1.1164299983647652,
+                "p95": 1.1597299977438524,
+                "p99": 1.4217640065180603,
+                "max": 2.678599994396791
+              },
+              "memory_bytes": {
+                "allocated": 8766464,
+                "reserved": 25165824,
+                "device_used": 3144351744
+              },
+              "addf_evictions": 0,
+              "capacity_evictions": 1808,
+              "verified_patches": 0,
+              "intent_prototypes": 16,
+              "polled_completions": 1695
+            },
+            {
+              "window": 2,
+              "seconds": 1.003252100010286,
+              "requests": 1808,
+              "latency_ms": {
+                "p50": 1.0633000056259334,
+                "p90": 1.124480001453776,
+                "p95": 1.1781500026700087,
+                "p99": 1.3787649982259609,
+                "max": 1.7660000012256205
+              },
+              "memory_bytes": {
+                "allocated": 8766464,
+                "reserved": 25165824,
+                "device_used": 3144351744
+              },
+              "addf_evictions": 0,
+              "capacity_evictions": 3616,
+              "verified_patches": 0,
+              "intent_prototypes": 16,
+              "polled_completions": 3390
+            }
+          ],
+          "latency_ms": {
+            "p50": 1.0633000056259334,
+            "p90": 1.1196999985259026,
+            "p95": 1.1713749991031364,
+            "p99": 1.3937499963503797,
+            "max": 2.678599994396791
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 3616,
+          "physical_pages_touched": 16,
+          "verified_patches": 0,
+          "patch_bytes": 0,
+          "patch_metrics": [],
+          "start_memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "end_memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "drift_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "memory_range_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "stable_p99": true,
+          "zero_end_drift": true,
+          "intent_match_cache": {
+            "hits": 0,
+            "misses": 3616,
+            "retained": 0
+          }
+        }
+      ],
+      "status": "PASS"
+    },
+    "decode": {
+      "model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "gpu": "NVIDIA GeForce RTX 2060",
+      "runs": [
+        {
+          "trial": 1,
+          "mode": "eager",
+          "returned_tokens": 16,
+          "expected_tokens": 16,
+          "missing_tokens": 0,
+          "observed_token_events": 16,
+          "token_ids": [
+            785,
+            12884,
+            7952,
+            6303,
+            1576,
+            279,
+            9237,
+            594,
+            16566,
+            1136,
+            10175,
+            39020,
+            304,
+            678,
+            17961,
+            11
+          ],
+          "elapsed_seconds": 0.7381652000040049,
+          "tokens_per_second": 21.675364809819257,
+          "decode_tokens_per_second": 21.8136056862361,
+          "decode_inter_token_ms": [
+            43.035072326660156,
+            42.91788864135742,
+            42.33830261230469,
+            41.59836959838867,
+            41.56671905517578,
+            41.6295051574707,
+            53.309024810791016,
+            42.76908874511719,
+            43.57273483276367,
+            51.454463958740234,
+            56.90476989746094,
+            44.86649703979492,
+            52.111358642578125,
+            42.88070297241211,
+            46.68975830078125
+          ],
+          "latency_ms": {
+            "p50": 43.035072326660156,
+            "p90": 52.82995834350586,
+            "p95": 54.387748336791994,
+            "p99": 56.40136558532715,
+            "max": 56.90476989746094
+          },
+          "deadline_ms": 100.0,
+          "deadline_misses": 0,
+          "patches_submitted": 0,
+          "patches_observed_during_decode": 0,
+          "marker_samples": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "final_marker": 1.0,
+          "publication_ordered": true,
+          "all_patches_published": true,
+          "static_storage_stable": true
+        },
+        {
+          "trial": 1,
+          "mode": "graph",
+          "returned_tokens": 16,
+          "expected_tokens": 16,
+          "missing_tokens": 0,
+          "observed_token_events": 16,
+          "token_ids": [
+            785,
+            12884,
+            7952,
+            6303,
+            1576,
+            279,
+            9237,
+            594,
+            16566,
+            1136,
+            10175,
+            39020,
+            304,
+            678,
+            17961,
+            11
+          ],
+          "elapsed_seconds": 0.2680984000035096,
+          "tokens_per_second": 59.67958033240985,
+          "decode_tokens_per_second": 67.8093350823705,
+          "decode_inter_token_ms": [
+            14.366623878479004,
+            14.31379222869873,
+            14.598143577575684,
+            14.813183784484863,
+            14.802335739135742,
+            14.784416198730469,
+            14.758591651916504,
+            14.887999534606934,
+            14.70304012298584,
+            14.688032150268555,
+            14.68284797668457,
+            14.695903778076172,
+            14.669504165649414,
+            15.06383991241455,
+            15.380224227905273
+          ],
+          "latency_ms": {
+            "p50": 14.70304012298584,
+            "p90": 14.993503761291503,
+            "p95": 15.158755207061768,
+            "p99": 15.335930423736572,
+            "max": 15.380224227905273
+          },
+          "deadline_ms": 100.0,
+          "deadline_misses": 0,
+          "patches_submitted": 0,
+          "patches_observed_during_decode": 0,
+          "marker_samples": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "final_marker": 1.0,
+          "publication_ordered": true,
+          "all_patches_published": true,
+          "static_storage_stable": true
+        },
+        {
+          "trial": 1,
+          "mode": "nrem",
+          "returned_tokens": 16,
+          "expected_tokens": 16,
+          "missing_tokens": 0,
+          "observed_token_events": 16,
+          "token_ids": [
+            785,
+            12884,
+            7952,
+            6303,
+            1576,
+            279,
+            9237,
+            594,
+            16566,
+            1136,
+            10175,
+            39020,
+            304,
+            678,
+            17961,
+            11
+          ],
+          "elapsed_seconds": 0.2672432000108529,
+          "tokens_per_second": 59.87055984717378,
+          "decode_tokens_per_second": 67.8369712735573,
+          "decode_inter_token_ms": [
+            14.393600463867188,
+            14.344191551208496,
+            14.522368431091309,
+            14.759936332702637,
+            14.755840301513672,
+            14.733311653137207,
+            14.809087753295898,
+            15.62112045288086,
+            14.619808197021484,
+            15.06287956237793,
+            14.68006420135498,
+            14.774239540100098,
+            14.684096336364746,
+            14.67743968963623,
+            14.680383682250977
+          ],
+          "latency_ms": {
+            "p50": 14.684096336364746,
+            "p90": 14.961362838745117,
+            "p95": 15.230351829528809,
+            "p99": 15.54296672821045,
+            "max": 15.62112045288086
+          },
+          "deadline_ms": 100.0,
+          "deadline_misses": 0,
+          "patches_submitted": 8,
+          "patches_observed_during_decode": 3,
+          "marker_samples": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            2.0,
+            3.0,
+            3.0,
+            3.0,
+            3.0,
+            4.0,
+            4.0,
+            4.0,
+            4.0
+          ],
+          "final_marker": 9.0,
+          "publication_ordered": true,
+          "all_patches_published": true,
+          "static_storage_stable": true
+        }
+      ],
+      "summary": {
+        "eager": {
+          "median_tokens_per_second": 21.675364809819257,
+          "median_decode_tokens_per_second": 21.8136056862361,
+          "latency_ms": {
+            "p50": 43.035072326660156,
+            "p90": 52.82995834350586,
+            "p95": 54.387748336791994,
+            "p99": 56.40136558532715,
+            "max": 56.90476989746094
+          },
+          "deadline_misses": 0,
+          "missing_tokens": 0,
+          "passed": true
+        },
+        "graph": {
+          "median_tokens_per_second": 59.67958033240985,
+          "median_decode_tokens_per_second": 67.8093350823705,
+          "latency_ms": {
+            "p50": 14.70304012298584,
+            "p90": 14.993503761291503,
+            "p95": 15.158755207061768,
+            "p99": 15.335930423736572,
+            "max": 15.380224227905273
+          },
+          "deadline_misses": 0,
+          "missing_tokens": 0,
+          "passed": true
+        },
+        "nrem": {
+          "median_tokens_per_second": 59.87055984717378,
+          "median_decode_tokens_per_second": 67.8369712735573,
+          "latency_ms": {
+            "p50": 14.684096336364746,
+            "p90": 14.961362838745117,
+            "p95": 15.230351829528809,
+            "p99": 15.54296672821045,
+            "max": 15.62112045288086
+          },
+          "deadline_misses": 0,
+          "missing_tokens": 0,
+          "passed": true,
+          "p99_change_pct": 1.3500081100617844
+        }
+      },
+      "adapter": "nonzero final-layer down_proj rank-one; identical factors in every condition",
+      "token_policy": "fixed token count, EOS disabled; no video frame-rate claim",
+      "scope": "steady decode CUDA-event intervals; end-to-end tok/s includes prefill, excludes capture/load",
+      "status": "PASS"
+    }
+  },
+  "commands": {
+    "serving": [
+      "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+      "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\run_local_rtx2060.py",
+      "--worker",
+      "serving",
+      "--output",
+      "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\local_rtx2060_quick_check\\serving.json",
+      "--windows",
+      "2",
+      "--window-seconds",
+      "1.0",
+      "--tokens",
+      "16",
+      "--trials",
+      "1",
+      "--stall-ms",
+      "100",
+      "--model",
+      "Qwen/Qwen2.5-1.5B-Instruct"
+    ],
+    "cold": [
+      "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+      "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\run_local_rtx2060.py",
+      "--worker",
+      "cold",
+      "--output",
+      "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\local_rtx2060_quick_check\\cold.json",
+      "--windows",
+      "2",
+      "--window-seconds",
+      "1.0",
+      "--tokens",
+      "16",
+      "--trials",
+      "1",
+      "--stall-ms",
+      "100",
+      "--model",
+      "Qwen/Qwen2.5-1.5B-Instruct"
+    ],
+    "decode": [
+      "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+      "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\run_local_rtx2060.py",
+      "--worker",
+      "decode",
+      "--output",
+      "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\local_rtx2060_quick_check\\decode.json",
+      "--windows",
+      "2",
+      "--window-seconds",
+      "1.0",
+      "--tokens",
+      "16",
+      "--trials",
+      "1",
+      "--stall-ms",
+      "100",
+      "--model",
+      "Qwen/Qwen2.5-1.5B-Instruct"
+    ]
+  }
+}

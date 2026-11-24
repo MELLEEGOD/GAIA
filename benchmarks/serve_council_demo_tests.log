@@ -1,0 +1,58 @@
+test_mock_cpu_torch_streaming_two_turns (tests.test_serve_council_demo.ServeCouncilDemoTest.test_mock_cpu_torch_streaming_two_turns) ... FAIL
+test_mock_cuda_native_streaming_two_turns (tests.test_serve_council_demo.ServeCouncilDemoTest.test_mock_cuda_native_streaming_two_turns) ... ok
+
+======================================================================
+FAIL: test_mock_cpu_torch_streaming_two_turns (tests.test_serve_council_demo.ServeCouncilDemoTest.test_mock_cpu_torch_streaming_two_turns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_serve_council_demo.py", line 39, in test_mock_cpu_torch_streaming_two_turns
+    self.run_demo("cpu", "torch")
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_serve_council_demo.py", line 34, in run_demo
+    self.assertRegex(result.stdout, r"Net VRAM Drift\s*:\s*0 bytes", details)
+AssertionError: Regex didn't match: 'Net VRAM Drift\\s*:\\s*0 bytes' not found in "======================================================================\n   UNIFIED COUNCIL SERVING ENGINE INTERACTIVE STREAMING DEMO\n======================================================================\n  Device   : cpu\n  Backend  : torch\n  Streaming: True\n  Turns    : 2\n  Mock Mode: True\n======================================================================\n[*] Initializing tiny_qwen mock model...\n[+] CouncilEngine initialized (capacity=128, regions=3, backend=torch).\n\n[Step 1] Intent Routing & Dynamic Ring Genesis...\n  - Registered Ring 0 prototype [1.0, 0.0, 0.0] (Physics)\n  - Registered Ring 1 prototype [0.0, 1.0, 0.0] (Philosophy)\n  - Registered Ring 2 prototype [0.0, 0.0, 1.0] (Code)\n  - Query [0.98, 0.02, 0.0] -> Resident Ring 0 (similarity=1.000, is_new=False)\n  - Novel intent 'quantum_biology' -> Dynamic Genesis Ring 3 leased from slab pool!\n\n[Step 2] Executing Multi-Turn Session with Streaming (2 turns)...\n\n--- Turn 1/2: 'What is the speed of light?' ---\n  Streamed output: tok_5 tok_14 tok_25 tok_18 \n  [Metrics] Tokens: 4 | Ring: 0 | KV Cached: 9 | Throughput: 428.6 tok/s\n\n  [Mid-Generation Hot-Patch] Hot-patching rank-1 adapter on Ring 0...\n  [Mid-Generation Hot-Patch] Ring 0 marker updated to 7.0 (verified: True)\n\n--- Turn 2/2: 'What is the meaning of existence?' ---\n  Streamed output: tok_17 tok_11 tok_14 tok_25 \n  [Metrics] Tokens: 4 | Ring: 0 | KV Cached: 18 | Throughput: 459.4 tok/s\n\n[Step 3] Closing Multi-Turn Session & Verifying Zero VRAM Drift...\n  Session 'council_demo_session' closed.\n\n======================================================================\n   COUNCIL SERVING ENGINE DEMONSTRATION COMPLETE: ALL PASS\n======================================================================\n" : stdout:
+======================================================================
+   UNIFIED COUNCIL SERVING ENGINE INTERACTIVE STREAMING DEMO
+======================================================================
+  Device   : cpu
+  Backend  : torch
+  Streaming: True
+  Turns    : 2
+  Mock Mode: True
+======================================================================
+[*] Initializing tiny_qwen mock model...
+[+] CouncilEngine initialized (capacity=128, regions=3, backend=torch).
+
+[Step 1] Intent Routing & Dynamic Ring Genesis...
+  - Registered Ring 0 prototype [1.0, 0.0, 0.0] (Physics)
+  - Registered Ring 1 prototype [0.0, 1.0, 0.0] (Philosophy)
+  - Registered Ring 2 prototype [0.0, 0.0, 1.0] (Code)
+  - Query [0.98, 0.02, 0.0] -> Resident Ring 0 (similarity=1.000, is_new=False)
+  - Novel intent 'quantum_biology' -> Dynamic Genesis Ring 3 leased from slab pool!
+
+[Step 2] Executing Multi-Turn Session with Streaming (2 turns)...
+
+--- Turn 1/2: 'What is the speed of light?' ---
+  Streamed output: tok_5 tok_14 tok_25 tok_18 
+  [Metrics] Tokens: 4 | Ring: 0 | KV Cached: 9 | Throughput: 428.6 tok/s
+
+  [Mid-Generation Hot-Patch] Hot-patching rank-1 adapter on Ring 0...
+  [Mid-Generation Hot-Patch] Ring 0 marker updated to 7.0 (verified: True)
+
+--- Turn 2/2: 'What is the meaning of existence?' ---
+  Streamed output: tok_17 tok_11 tok_14 tok_25 
+  [Metrics] Tokens: 4 | Ring: 0 | KV Cached: 18 | Throughput: 459.4 tok/s
+
+[Step 3] Closing Multi-Turn Session & Verifying Zero VRAM Drift...
+  Session 'council_demo_session' closed.
+
+======================================================================
+   COUNCIL SERVING ENGINE DEMONSTRATION COMPLETE: ALL PASS
+======================================================================
+
+stderr:
+
+
+----------------------------------------------------------------------
+Ran 2 tests in 21.264s
+
+FAILED (failures=1)

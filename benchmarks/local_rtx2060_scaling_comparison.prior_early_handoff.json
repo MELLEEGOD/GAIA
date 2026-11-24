@@ -1,0 +1,163 @@
+{
+  "created_utc": "2026-11-24T10:49:03.873596+00:00",
+  "before": "benchmarks\\local_rtx2060_final\\summary.json",
+  "after": "benchmarks\\local_rtx2060_scaling_after\\summary.json",
+  "command": "python benchmarks/run_local_rtx2060.py --output-dir benchmarks/local_rtx2060_scaling_after",
+  "exit_code": 1,
+  "suite_status": {
+    "serving": "FAIL",
+    "cold": "FAIL",
+    "decode": "PASS"
+  },
+  "cases": [
+    {
+      "suite": "serving",
+      "rings": 8,
+      "before": {
+        "requests_per_second": 3924.813290800745,
+        "latency_ms": {
+          "p50": 0.6777999951737002,
+          "p90": 1.0576000058790669,
+          "p95": 1.0860000038519502,
+          "p99": 1.4163000014377758,
+          "max": 14.266100013628602
+        }
+      },
+      "after": {
+        "requests_per_second": 3890.9565135757207,
+        "latency_ms": {
+          "p50": 0.6346000009216368,
+          "p90": 1.0040000051958486,
+          "p95": 1.0980999941239133,
+          "p99": 1.3669000036315992,
+          "max": 14.738400001078844
+        }
+      },
+      "throughput_change_pct": -0.8626340851520364,
+      "p99_change_pct": -3.487961431619535,
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": false,
+      "zero_end_drift": true,
+      "worst_window_p99_ms": 1.6297759975714143,
+      "worst_to_median_window_p99": 1.170709275586891,
+      "last_to_first_window_p99": 1.289284035346447,
+      "worst_window": 3
+    },
+    {
+      "suite": "serving",
+      "rings": 16,
+      "before": {
+        "requests_per_second": 4160.141066262021,
+        "latency_ms": {
+          "p50": 1.0935000027529895,
+          "p90": 1.868599996669218,
+          "p95": 1.996599996346049,
+          "p99": 2.361799997743219,
+          "max": 12.942800007294863
+        }
+      },
+      "after": {
+        "requests_per_second": 4158.036858489993,
+        "latency_ms": {
+          "p50": 1.0553000029176474,
+          "p90": 1.8749000009847805,
+          "p95": 2.014400000916794,
+          "p99": 2.2561489936197177,
+          "max": 25.90200000850018
+        }
+      },
+      "throughput_change_pct": -0.05058020241410777,
+      "p99_change_pct": -4.473325608622858,
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": true,
+      "zero_end_drift": true,
+      "worst_window_p99_ms": 2.598389001650503,
+      "worst_to_median_window_p99": 1.2017536114582612,
+      "last_to_first_window_p99": 1.0337200519609953,
+      "worst_window": 6
+    },
+    {
+      "suite": "cold",
+      "rings": 8,
+      "before": {
+        "requests_per_second": 1721.8619774294964,
+        "latency_ms": {
+          "p50": 1.071799997589551,
+          "p90": 1.1602000013226643,
+          "p95": 1.2356000079307705,
+          "p99": 1.6212999967683572,
+          "max": 10.163400002056733
+        }
+      },
+      "after": {
+        "requests_per_second": 1454.7655782393913,
+        "latency_ms": {
+          "p50": 1.0792000102810562,
+          "p90": 1.2412999931257218,
+          "p95": 1.4616949978517368,
+          "p99": 2.279372999764746,
+          "max": 2214.488800003892
+        }
+      },
+      "throughput_change_pct": -15.512067906211824,
+      "p99_change_pct": 40.58921879405955,
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": false,
+      "zero_end_drift": true,
+      "worst_window_p99_ms": 2.4964259896660224,
+      "worst_to_median_window_p99": 1.3603789583871366,
+      "last_to_first_window_p99": 1.4494610557415863,
+      "worst_window": 5
+    },
+    {
+      "suite": "cold",
+      "rings": 16,
+      "before": {
+        "requests_per_second": 1766.9620799727227,
+        "latency_ms": {
+          "p50": 1.0745000035967678,
+          "p90": 1.1669000086840242,
+          "p95": 1.2300999951548874,
+          "p99": 1.566799997817725,
+          "max": 10.260700000799261
+        }
+      },
+      "after": {
+        "requests_per_second": 1666.3312572185687,
+        "latency_ms": {
+          "p50": 1.0998999932780862,
+          "p90": 1.287369994679466,
+          "p95": 1.504099998419406,
+          "p99": 1.9332739943638444,
+          "max": 21.95140000549145
+        }
+      },
+      "throughput_change_pct": -5.695131994893032,
+      "p99_change_pct": 23.389966623471594,
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": true,
+      "zero_end_drift": true,
+      "worst_window_p99_ms": 2.3328850039979443,
+      "worst_to_median_window_p99": 1.2449958226193145,
+      "last_to_first_window_p99": 0.8888508166876888,
+      "worst_window": 5
+    }
+  ],
+  "limits": "Single historical before/after measurement, not an alternating or randomized comparison; cannot attribute differences causally to individual optimizations. Serving is slab-projection requests, not full-model concurrency."
+}

@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\run_local_rtx2060.py", line 425, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\run_local_rtx2060.py", line 383, in main
+    decode(args)
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\run_local_rtx2060.py", line 280, in decode
+    decode_trial(model, ids, allocator, page_id, page, factors, worker, mode, args)
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\benchmarks\run_local_rtx2060.py", line 219, in decode_trial
+    raise AssertionError("Late patch publication after the final timed token")
+AssertionError: Late patch publication after the final timed token

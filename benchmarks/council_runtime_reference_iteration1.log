@@ -1,0 +1,55 @@
+test_automatic_versions_advance (tests.test_council_runtime.ReferenceCouncilEngineTest.test_automatic_versions_advance) ... FAIL
+test_exports_and_unpatched_generation_match_qwen (tests.test_council_runtime.ReferenceCouncilEngineTest.test_exports_and_unpatched_generation_match_qwen) ... We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+ok
+test_invalid_request_restores_lifecycle_and_modules (tests.test_council_runtime.ReferenceCouncilEngineTest.test_invalid_request_restores_lifecycle_and_modules) ... ok
+test_multi_layer_projection_layouts_are_independent (tests.test_council_runtime.ReferenceCouncilEngineTest.test_multi_layer_projection_layouts_are_independent) ... ok
+test_patch_marker_rollback_and_ring_isolation (tests.test_council_runtime.ReferenceCouncilEngineTest.test_patch_marker_rollback_and_ring_isolation) ... ok
+test_recycling_clears_factors_and_marker (tests.test_council_runtime.ReferenceCouncilEngineTest.test_recycling_clears_factors_and_marker) ... ERROR
+test_resident_threshold_and_novel_intent_genesis (tests.test_council_runtime.ReferenceCouncilEngineTest.test_resident_threshold_and_novel_intent_genesis) ... ERROR
+test_unknown_adapter_is_rejected_without_mutation (tests.test_council_runtime.ReferenceCouncilEngineTest.test_unknown_adapter_is_rejected_without_mutation) ... ok
+
+======================================================================
+ERROR: test_recycling_clears_factors_and_marker (tests.test_council_runtime.ReferenceCouncilEngineTest.test_recycling_clears_factors_and_marker)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_council_runtime.py", line 37, in tearDown
+    self.engine.evict_ring(ring)
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\council_runtime.py", line 275, in evict_ring
+    return self.control_plane.evict_ring_slab(ring_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\council_runtime.py", line 249, in _clean_evict_wrapper
+    self._clean_ring_adapters_and_markers(ring_id)
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\council_runtime.py", line 263, in _clean_ring_adapters_and_markers
+    page_tensor[off : off + num].zero_()
+RuntimeError: Inplace update to inference tensor outside InferenceMode is not allowed.You can make a clone to get a normal tensor before doing inplace update.See https://github.com/pytorch/rfcs/pull/17 for more details.
+
+======================================================================
+ERROR: test_resident_threshold_and_novel_intent_genesis (tests.test_council_runtime.ReferenceCouncilEngineTest.test_resident_threshold_and_novel_intent_genesis)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_council_runtime.py", line 37, in tearDown
+    self.engine.evict_ring(ring)
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\council_runtime.py", line 275, in evict_ring
+    return self.control_plane.evict_ring_slab(ring_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\council_runtime.py", line 249, in _clean_evict_wrapper
+    self._clean_ring_adapters_and_markers(ring_id)
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\moe2council\council_runtime.py", line 263, in _clean_ring_adapters_and_markers
+    page_tensor[off : off + num].zero_()
+RuntimeError: Inplace update to inference tensor outside InferenceMode is not allowed.You can make a clone to get a normal tensor before doing inplace update.See https://github.com/pytorch/rfcs/pull/17 for more details.
+
+======================================================================
+FAIL: test_automatic_versions_advance (tests.test_council_runtime.ReferenceCouncilEngineTest.test_automatic_versions_advance)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adhvi\Documents\ChatGPT\moe2council\tests\test_council_runtime.py", line 91, in test_automatic_versions_advance
+    self.assertEqual(self.ordered(lambda: self.engine.get_marker(0)), expected)
+AssertionError: 1.0 != 2
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.137s
+
+FAILED (failures=1, errors=2)

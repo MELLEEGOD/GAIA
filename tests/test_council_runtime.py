@@ -1,0 +1,338 @@
+"""Unified serving contracts; native integration requires MOE2COUNCIL_TEST_NATIVE=1."""
+
+import math
+import os
+from threading import Event
+import unittest
+from unittest.mock import patch
+
+import torch
+
+from core.wake_sleep import NREMKnowledgeSeedingWorker
+from moe2council import (CouncilEngine, CouncilEngineConfig, CouncilServingRuntime,
+                        GenerationRequest, GenerationResult, LiveRankOneProjection)
+from moe2council.generation_kernel import greedy_generate
+from moe2council.native_slab import load_native
+from tests.test_live_lora_and_nrem import tiny_qwen
+
+
+class EngineContracts:
+    device = "cpu"
+    backend = "torch"
+    allocator = None
+
+    def setUp(self):
+        self.model = tiny_qwen(self.device)
+        self.config = CouncilEngineConfig(capacity=16, page_size=2, regions=2,
+                                          backend=self.backend, device=self.device,
+                                          max_new_tokens=3, trigger_mode="always")
+        self.engine = CouncilEngine(self.model, config=self.config, allocator=self.allocator)
+        self.ids = torch.tensor([[1, 4, 5]], device=self.device)
+        self.assertEqual(self.engine.backend, self.backend)
+        if self.device == "cuda":
+            torch.cuda.synchronize()
+
+    @torch.inference_mode()
+    def tearDown(self):
+        if self.device == "cuda":
+            torch.cuda.synchronize()
+        for ring in tuple(self.engine._ring_pages):
+            self.engine.evict_ring(ring)
+
+    def ordered(self, operation):
+        return self.allocator.run_on_compute_stream(operation) if self.allocator is not None else operation()
+
+    def factors(self, layer=-1, projection="down_proj"):
+        base = getattr(self.model.model.layers[layer].mlp, projection)
+        return torch.full((base.in_features,), .125), torch.full((base.out_features,), .25)
+
+    @torch.inference_mode()
+    def test_exports_and_unpatched_generation_match_qwen(self):
+        self.assertIs(CouncilServingRuntime, CouncilEngine)
+        expected = greedy_generate(self.model, self.ids, max_new_tokens=3)
+        result = self.ordered(lambda: self.engine.generate(GenerationRequest(input_ids=self.ids)))
+        self.assertIsInstance(result, GenerationResult)
+        self.assertEqual(result.tokens, expected)
+        self.assertNotIn("verification_error", result.metrics)
+        self.assertTrue(result.metrics["static_storage_stable"])
+        self.assertIsNone(self.engine._active_kernel)
+        self.assertFalse(self.engine.control_plane._request_active)
+
+    @torch.inference_mode()
+    def test_resident_threshold_and_novel_intent_genesis(self):
+        self.engine.intent_matcher.register_prototype(0, [1., 0.])
+        with patch.object(self.engine, "acquire_ring", wraps=self.engine.acquire_ring) as acquire:
+            resident = self.ordered(lambda: self.engine.generate(GenerationRequest(
+                input_ids=self.ids, query_embedding=[.85, math.sqrt(1 - .85 ** 2)])))
+            self.assertFalse(resident.is_new_ring)
+            self.assertEqual(resident.routed_ring, 0)
+            self.assertGreaterEqual(resident.intent_similarity, .85)
+            acquire.assert_not_called()
+            novel = self.ordered(lambda: self.engine.generate(GenerationRequest(
+                input_ids=self.ids, query_embedding=[0., 1.], intent_label="novel")))
+            self.assertTrue(novel.is_new_ring)
+            self.assertGreaterEqual(novel.routed_ring, self.config.regions)
+            self.assertLess(novel.intent_similarity, .85)
+            acquire.assert_called_once_with(novel.routed_ring)
+            self.assertEqual(len(novel.tokens), 3)
+
+    @torch.inference_mode()
+    def test_patch_marker_rollback_and_ring_isolation(self):
+        neighbor = self.ordered(lambda: self.engine._ring_pages[1].clone())
+        self.engine.patch_adapter(0, *self.factors(), version=7, wait=True)
+        self.assertEqual(self.ordered(lambda: self.engine.get_marker(0)), 7)
+        torch.testing.assert_close(self.ordered(lambda: self.engine._ring_pages[1].clone()), neighbor)
+        self.engine.rollback_adapter(0, wait=True)
+        self.assertEqual(self.ordered(lambda: self.engine.get_marker(0)), 0)
+        layout = self.engine._adapter_layouts[(-1, "down_proj")]
+        self.assertEqual(self.ordered(lambda: self.engine._ring_pages[0][:layout["numel"]].count_nonzero().item()), 0)
+
+    @torch.inference_mode()
+    def test_automatic_versions_advance(self):
+        for expected in (1, 2, 3):
+            self.engine.patch_adapter(0, *self.factors(), wait=True)
+            self.assertEqual(self.ordered(lambda: self.engine.get_marker(0)), expected)
+
+    @torch.inference_mode()
+    def test_recycling_clears_factors_and_marker(self):
+        self.engine.patch_adapter(0, *self.factors(), version=9, wait=True)
+        old_page = self.engine._ring_pages[0]
+        self.ordered(lambda: self.engine.recycle_ring(0))
+        self.assertEqual(self.ordered(lambda: old_page[:49].count_nonzero().item()), 0)
+        self.assertEqual(self.ordered(lambda: self.engine._ring_pages[0][:49].count_nonzero().item()), 0)
+        self.assertEqual(self.ordered(lambda: self.engine.get_marker(0)), 0)
+        if self.allocator is not None:
+            entry = self.engine.control_plane.slab_entry(0)
+            self.assertEqual(self.engine.hot_patch_bridge.get_version(entry.page_id), 0)
+
+    def test_invalid_request_restores_lifecycle_and_modules(self):
+        original = self.model.model.layers[-1].mlp.down_proj
+        with self.assertRaises(ValueError):
+            self.engine.generate(GenerationRequest())
+        with self.assertRaises(ValueError):
+            self.engine.generate(GenerationRequest(prompt="No tokenizer"))
+        with self.assertRaises(ValueError):
+            self.ordered(lambda: self.engine.generate(GenerationRequest(
+                input_ids=torch.empty((1, 0), dtype=torch.long, device=self.device))))
+        self.assertIs(self.model.model.layers[-1].mlp.down_proj, original)
+        self.assertEqual(len(self.model.model.embed_tokens._forward_hooks), 0)
+        self.assertFalse(self.engine.control_plane._request_active)
+
+    def test_unknown_adapter_is_rejected_without_mutation(self):
+        before = self.ordered(lambda: self.engine._ring_pages[0].clone())
+        with self.assertRaises(KeyError):
+            self.engine.patch_adapter(0, *self.factors(), target_proj="missing")
+        torch.testing.assert_close(self.ordered(lambda: self.engine._ring_pages[0].clone()), before)
+
+    @torch.inference_mode()
+    def test_generate_stream_matches_greedy_generate(self):
+        expected = self.ordered(lambda: self.engine.generate(GenerationRequest(input_ids=self.ids, max_new_tokens=4))).tokens
+        # 1. Via generate_stream directly
+        stream_iter = self.engine.generate_stream(GenerationRequest(input_ids=self.ids, max_new_tokens=4))
+        streamed_tokens = list(stream_iter)
+        self.assertEqual(streamed_tokens, expected)
+        # 2. Via generate(stream=True)
+        stream_iter2 = self.engine.generate(GenerationRequest(input_ids=self.ids, max_new_tokens=4, stream=True))
+        self.assertEqual(list(stream_iter2), expected)
+        # Verify engine state is clean
+        self.assertIsNone(self.engine._active_kernel)
+        self.assertFalse(self.engine.control_plane._request_active)
+
+    @torch.inference_mode()
+    def test_multi_turn_session_advances_cache_position_and_reuses_ring(self):
+        session_id = "test_multi_turn_persists"
+        # Turn 1: 3 prompt tokens + step 1 decode token evaluated = 4 cached positions
+        turn1_req = GenerationRequest(input_ids=self.ids, max_new_tokens=2, session_id=session_id)
+        res1 = self.engine.generate(turn1_req)
+        self.assertEqual(len(res1.tokens), 2)
+        self.assertIn(session_id, self.engine._sessions)
+        session = self.engine._sessions[session_id]
+        kernel1 = session["kernel"]
+        ring1 = session["ring_id"]
+        # Capacity is 16; evaluated positions after turn 1 is 3 (prompt) + 1 (first gen input) = 4
+        self.assertEqual(kernel1.cache.get_seq_length(), 4)
+
+        # Turn 2: 2 prompt tokens + step 1 decode token evaluated = 4 + 2 + 1 = 7 cached positions
+        turn2_prompt = torch.tensor([[2, 3]], device=self.device)
+        turn2_req = GenerationRequest(input_ids=turn2_prompt, max_new_tokens=2, session_id=session_id)
+        res2 = self.engine.generate(turn2_req)
+        self.assertEqual(len(res2.tokens), 2)
+
+        # Verify kernel and ring were reused without re-allocation
+        self.assertIs(self.engine._sessions[session_id]["kernel"], kernel1)
+        self.assertEqual(self.engine._sessions[session_id]["ring_id"], ring1)
+        self.assertEqual(kernel1.cache.get_seq_length(), 7)
+
+        # Verify control plane and active kernel state are clean
+        self.assertIsNone(self.engine._active_kernel)
+        self.assertFalse(self.engine.control_plane._request_active)
+
+    @torch.inference_mode()
+    def test_generate_stream_early_break_cleans_up_lifecycle(self):
+        req = GenerationRequest(input_ids=self.ids, max_new_tokens=4)
+        tokens = []
+        for token in self.engine.generate_stream(req):
+            tokens.append(token)
+            if len(tokens) == 1:
+                break
+
+        self.assertEqual(len(tokens), 1)
+        # Verify active kernel and control plane request are reset
+        self.assertIsNone(self.engine._active_kernel)
+        self.assertFalse(self.engine.control_plane._request_active)
+
+        # Verify subsequent request executes without error or deadlocks
+        next_res = self.engine.generate(GenerationRequest(input_ids=self.ids, max_new_tokens=2))
+        self.assertEqual(len(next_res.tokens), 2)
+        self.assertIsNone(self.engine._active_kernel)
+        self.assertFalse(self.engine.control_plane._request_active)
+
+    @torch.inference_mode()
+    def test_close_session_cleans_vram_and_recycles_ring(self):
+        # Warm up model-level static buffers (e.g. rotary embeddings) so baseline VRAM is established
+        self.engine.generate(GenerationRequest(input_ids=self.ids, max_new_tokens=1))
+        import gc
+        gc.collect()
+
+        session_id = "test_close_session_lifecycle"
+        if self.device == "cuda":
+            torch.cuda.synchronize()
+            allocated_before = torch.cuda.memory_allocated(self.device)
+
+        req = GenerationRequest(input_ids=self.ids, max_new_tokens=2, session_id=session_id)
+        self.engine.generate(req)
+        self.assertIn(session_id, self.engine._sessions)
+
+        self.engine.close_session(session_id)
+        self.assertNotIn(session_id, self.engine._sessions)
+
+        if self.device == "cuda":
+            torch.cuda.synchronize()
+            allocated_after = torch.cuda.memory_allocated(self.device)
+            self.assertEqual(allocated_after - allocated_before, 0,
+                             f"Immediate post-close VRAM drift must be 0, got {allocated_after - allocated_before}")
+
+        # Verify new request with same session_id starts fresh
+        req2 = GenerationRequest(input_ids=self.ids, max_new_tokens=2, session_id=session_id)
+        self.engine.generate(req2)
+        self.assertIn(session_id, self.engine._sessions)
+        new_kernel = self.engine._sessions[session_id]["kernel"]
+        self.assertEqual(new_kernel.cache.get_seq_length(), 4)
+        self.engine.close_session(session_id)
+
+
+class ReferenceCouncilEngineTest(EngineContracts, unittest.TestCase):
+    @torch.inference_mode()
+    def test_multi_layer_projection_layouts_are_independent(self):
+        config = CouncilEngineConfig(capacity=16, regions=2, backend="torch", device="cpu",
+                                     target_layers=(0, 1), target_projs=("down_proj", "gate_proj", "up_proj"),
+                                     trigger_mode="always")
+        engine = CouncilEngine(self.model, config=config)
+        for index, ((layer, projection), layout) in enumerate(engine._adapter_layouts.items(), 1):
+            engine.patch_adapter(0, *self.factors(layer, projection), target_layer=layer,
+                                 target_proj=projection, version=index, wait=True)
+            self.assertEqual(engine.get_marker(0, projection, layer), index)
+        originals = [getattr(layer.mlp, name) for layer in self.model.model.layers
+                     for name in config.target_projs]
+        with engine.create_kernel() as kernel:
+            self.assertEqual(len(kernel.adapters), 6)
+            spans = []
+            for key, layout in engine._adapter_layouts.items():
+                adapter = kernel.get_adapter(*key)
+                self.assertIsInstance(adapter, LiveRankOneProjection)
+                self.assertEqual(adapter.page.data_ptr(), engine._ring_pages[0][layout["offset"]:].data_ptr())
+                spans.append((layout["offset"], layout["offset"] + layout["numel"]))
+            self.assertTrue(all(left[1] <= right[0] for left, right in zip(spans, spans[1:])))
+        self.assertEqual([getattr(layer.mlp, name) for layer in self.model.model.layers
+                          for name in config.target_projs], originals)
+
+
+@unittest.skipUnless(torch.cuda.is_available() and os.getenv("MOE2COUNCIL_TEST_NATIVE") == "1",
+                     "Enable native tests with CUDA and MOE2COUNCIL_TEST_NATIVE=1")
+class NativeCouncilEngineTest(EngineContracts, unittest.TestCase):
+    device = "cuda"
+    backend = "native"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.allocator = load_native().StaticSlabAllocator(page_bytes=64 * 1024 * 1024)
+
+    @torch.inference_mode()
+    def test_native_default_generate_uses_graphs_without_silent_fallback(self):
+        result = self.engine.generate(GenerationRequest(input_ids=self.ids))
+        self.assertNotIn("verification_error", result.metrics)
+        self.assertEqual(result.metrics["kv_engine"], "compiled_append_and_graph_index_copy")
+
+    @torch.inference_mode()
+    def test_native_multi_projection_patch_and_rollback_preserve_other_slices(self):
+        for ring in tuple(self.engine._ring_pages):
+            self.engine.evict_ring(ring)
+        config = CouncilEngineConfig(capacity=16, regions=2, backend="native", device="cuda",
+                                     target_layers=(0, 1), target_projs=("down_proj", "gate_proj", "up_proj"),
+                                     trigger_mode="always")
+        self.engine = CouncilEngine(self.model, config=config, allocator=self.allocator)
+        self.engine.patch_adapter(0, *self.factors(0, "down_proj"), target_layer=0, version=3, wait=True)
+        original = self.ordered(lambda: self.engine._ring_pages[0][:49].clone())
+        self.engine.patch_adapter(0, *self.factors(1, "gate_proj"), target_layer=1,
+                                  target_proj="gate_proj", version=8, wait=True)
+        self.assertEqual(self.ordered(lambda: self.engine.get_marker(0, "gate_proj", 1)), 8)
+        torch.testing.assert_close(self.ordered(lambda: self.engine._ring_pages[0][:49].clone()), original)
+        self.engine.rollback_adapter(0, target_layer=1, target_proj="gate_proj", wait=True)
+        torch.testing.assert_close(self.ordered(lambda: self.engine._ring_pages[0][:49].clone()), original)
+
+    @torch.inference_mode()
+    def test_multi_layer_projection_graph_capture_and_replay(self):
+        for ring in tuple(self.engine._ring_pages):
+            self.engine.evict_ring(ring)
+        config = CouncilEngineConfig(capacity=16, page_size=2, regions=2, backend="native", device="cuda",
+                                     target_layers=(0, 1), target_projs=("down_proj", "gate_proj", "up_proj"),
+                                     trigger_mode="always")
+        self.engine = CouncilEngine(self.model, config=config, allocator=self.allocator)
+        expected = greedy_generate(self.model, self.ids, max_new_tokens=4)
+        torch.cuda.synchronize()
+
+        def run():
+            with self.engine.create_kernel() as kernel:
+                kernel.prepare_decode_graphs()
+                self.assertEqual(len(kernel.adapters), 6)
+                self.assertEqual(len(kernel.decode_graphs), 2)
+                self.assertEqual(greedy_generate(self.model, self.ids, kernel, max_new_tokens=4), expected)
+                self.assertEqual(kernel.verify()["live_adapters_count"], 6)
+
+        self.ordered(run)
+
+    @torch.inference_mode()
+    def test_nonblocking_nrem_patch_is_visible_to_existing_graph_during_decode(self):
+        entered, release = Event(), Event()
+        a, b = self.factors()
+
+        def block():
+            entered.set()
+            if not release.wait(10):
+                raise TimeoutError("Worker gate was not released")
+
+        with NREMKnowledgeSeedingWorker(name="council_runtime_test") as worker:
+            self.engine.hot_patch_bridge.worker = worker
+            kernel = self.ordered(self.engine.create_kernel)
+            with kernel:
+                self.ordered(kernel.prepare_decode_graphs)
+                worker.submit(block)
+                self.assertTrue(entered.wait(5))
+                try:
+                    self.engine.patch_adapter(0, a, b, version=4, wait=False)
+                    self.assertEqual(self.ordered(lambda: self.engine.get_marker(0)), 0)
+                    self.ordered(lambda: self.model(input_ids=self.ids, past_key_values=kernel.cache,
+                                                   cache_position=kernel.cache.step_positions(3), use_cache=True))
+                finally:
+                    release.set()
+                worker.submit_and_wait(lambda: None, timeout=10)
+                self.assertEqual(self.ordered(lambda: self.engine.get_marker(0)), 4)
+                self.assertEqual(kernel.adapter.page.data_ptr(), self.engine._ring_pages[0].data_ptr())
+                token = self.ordered(lambda: kernel.replay_decode(self.ids[:, :1]))
+                self.assertEqual(token.numel(), 1)
+                self.assertEqual(self.ordered(kernel.verify)["kv_engine"], "compiled_append_and_graph_index_copy")
+
+
+if __name__ == "__main__":
+    torch.set_num_threads(1)
+    unittest.main()

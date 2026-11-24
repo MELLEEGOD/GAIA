@@ -1,0 +1,16 @@
+C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+16 rings cap none window 1: 8192 jobs, p99 1.46 ms, 8192 evictions, 0 patches, stage p99 0.09/0.32/0.58 ms, SM 1845 MHz, memory 6801 MHz, lock p99 0.90/1.00 us, callback p99 24.71 us
+16 rings cap none window 2: 8112 jobs, p99 1.42 ms, 16304 evictions, 0 patches, stage p99 0.10/0.31/0.57 ms, SM 1815 MHz, memory 6801 MHz, lock p99 0.90/1.00 us, callback p99 24.30 us
+16 rings cap none window 3: 8208 jobs, p99 1.38 ms, 24512 evictions, 0 patches, stage p99 0.09/0.31/0.55 ms, SM 1800 MHz, memory 6801 MHz, lock p99 0.90/1.00 us, callback p99 23.80 us
+16 rings cap none window 4: 8144 jobs, p99 1.54 ms, 32656 evictions, 0 patches, stage p99 0.11/0.32/0.63 ms, SM 1815 MHz, memory 6801 MHz, lock p99 0.90/1.00 us, callback p99 26.86 us
+16 rings cap none window 5: 8176 jobs, p99 1.44 ms, 40832 evictions, 0 patches, stage p99 0.09/0.32/0.57 ms, SM 1800 MHz, memory 6801 MHz, lock p99 0.90/1.00 us, callback p99 22.95 us
+16 rings cap none window 6: 8176 jobs, p99 1.47 ms, 49008 evictions, 0 patches, stage p99 0.10/0.32/0.59 ms, SM 1785 MHz, memory 6801 MHz, lock p99 0.90/1.00 us, callback p99 23.92 us
+16 rings cap none window 7: 8208 jobs, p99 1.42 ms, 57216 evictions, 0 patches, stage p99 0.09/0.31/0.57 ms, SM 1770 MHz, memory 6801 MHz, lock p99 0.90/1.00 us, callback p99 23.40 us
+16 rings cap none window 8: 8096 jobs, p99 1.62 ms, 65312 evictions, 0 patches, stage p99 0.10/0.32/0.69 ms, SM 1785 MHz, memory 6801 MHz, lock p99 0.90/1.10 us, callback p99 23.90 us
+16 rings cap none window 9: 8176 jobs, p99 1.45 ms, 73488 evictions, 0 patches, stage p99 0.09/0.31/0.58 ms, SM 1770 MHz, memory 6801 MHz, lock p99 0.90/1.00 us, callback p99 23.65 us
+16 rings cap none window 10: 8224 jobs, p99 1.38 ms, 81712 evictions, 0 patches, stage p99 0.09/0.31/0.55 ms, SM 1770 MHz, memory 6801 MHz, lock p99 0.80/1.00 us, callback p99 24.08 us
+16 rings cap none window 11: 8016 jobs, p99 1.56 ms, 89728 evictions, 0 patches, stage p99 0.10/0.32/0.64 ms, SM 1785 MHz, memory 6801 MHz, lock p99 0.90/1.00 us, callback p99 23.78 us
+16 rings cap none window 12: 8192 jobs, p99 1.45 ms, 97920 evictions, 0 patches, stage p99 0.09/0.31/0.58 ms, SM 1770 MHz, memory 6801 MHz, lock p99 0.90/1.00 us, callback p99 18.34 us
+16 rings: p99 1.47 ms; drift {'allocated': 0, 'reserved': 0, 'device_used': 0}; stable p99 True

@@ -1,0 +1,163 @@
+{
+  "before": "benchmarks\\local_rtx2060_final\\summary.json",
+  "after": "benchmarks\\local_rtx2060_scaling_shared_lock\\summary.json",
+  "exit_code": 1,
+  "source_hashes_unchanged_during_run": true,
+  "source_hashes": {
+    "core/neural_os_control.py": "EAF07C8405CB6990BB8AA9414A5166729B5BA6D82B3F01382D684F7EDAEA174D",
+    "moe2council/csrc/slab_allocator.cpp": "0278F1F1773F447B1AAF5B4CC86CB5CD01D62CDF7E10C2F56B8C03B5155E1B9B",
+    "moe2council/csrc/slab_allocator.cu": "8AE565A4E4A97B40BEC308396488F45EF2E46E88536271EDA5A167E92D776AEA"
+  },
+  "suite_status": {
+    "serving": "FAIL",
+    "cold": "FAIL",
+    "decode": "PASS"
+  },
+  "cases": [
+    {
+      "suite": "serving",
+      "rings": 8,
+      "before": {
+        "requests_per_second": 3924.813290800745,
+        "latency_ms": {
+          "p50": 0.6777999951737002,
+          "p90": 1.0576000058790669,
+          "p95": 1.0860000038519502,
+          "p99": 1.4163000014377758,
+          "max": 14.266100013628602
+        }
+      },
+      "after": {
+        "requests_per_second": 3839.2982283819188,
+        "latency_ms": {
+          "p50": 0.6470999942393973,
+          "p90": 1.0643000132404268,
+          "p95": 1.1119999981019646,
+          "p99": 1.523099999758415,
+          "max": 21.203399999649264
+        }
+      },
+      "throughput_change_pct": -2.178831350252064,
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": true,
+      "zero_end_drift": true,
+      "worst_window_p99_ms": 1.6735009987314697,
+      "worst_to_median_window_p99": 1.1184522792966622,
+      "last_to_first_window_p99": 1.0337507984920795,
+      "worst_window": 2
+    },
+    {
+      "suite": "serving",
+      "rings": 16,
+      "before": {
+        "requests_per_second": 4160.141066262021,
+        "latency_ms": {
+          "p50": 1.0935000027529895,
+          "p90": 1.868599996669218,
+          "p95": 1.996599996346049,
+          "p99": 2.361799997743219,
+          "max": 12.942800007294863
+        }
+      },
+      "after": {
+        "requests_per_second": 4102.685088400863,
+        "latency_ms": {
+          "p50": 1.1244999986956827,
+          "p90": 1.9528000048012473,
+          "p95": 2.0985249975638,
+          "p99": 2.9006449971348047,
+          "max": 17.484700001659803
+        }
+      },
+      "throughput_change_pct": -1.381106480429617,
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": false,
+      "zero_end_drift": true,
+      "worst_window_p99_ms": 4.3495100013387855,
+      "worst_to_median_window_p99": 1.622173999832975,
+      "last_to_first_window_p99": 1.262268942840017,
+      "worst_window": 8
+    },
+    {
+      "suite": "cold",
+      "rings": 8,
+      "before": {
+        "requests_per_second": 1721.8619774294964,
+        "latency_ms": {
+          "p50": 1.071799997589551,
+          "p90": 1.1602000013226643,
+          "p95": 1.2356000079307705,
+          "p99": 1.6212999967683572,
+          "max": 10.163400002056733
+        }
+      },
+      "after": {
+        "requests_per_second": 1671.5459486706213,
+        "latency_ms": {
+          "p50": 1.0781000019051135,
+          "p90": 1.195870000810828,
+          "p95": 1.327584995306097,
+          "p99": 1.801239999331301,
+          "max": 25.1843000005465
+        }
+      },
+      "throughput_change_pct": -2.9221871101416608,
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": false,
+      "zero_end_drift": true,
+      "worst_window_p99_ms": 2.477916999196168,
+      "worst_to_median_window_p99": 1.5104847557283958,
+      "last_to_first_window_p99": 0.9084177144151294,
+      "worst_window": 9
+    },
+    {
+      "suite": "cold",
+      "rings": 16,
+      "before": {
+        "requests_per_second": 1766.9620799727227,
+        "latency_ms": {
+          "p50": 1.0745000035967678,
+          "p90": 1.1669000086840242,
+          "p95": 1.2300999951548874,
+          "p99": 1.566799997817725,
+          "max": 10.260700000799261
+        }
+      },
+      "after": {
+        "requests_per_second": 1711.3575423646898,
+        "latency_ms": {
+          "p50": 1.083499999367632,
+          "p90": 1.2086999966413714,
+          "p95": 1.4378999912878498,
+          "p99": 1.7509989986137953,
+          "max": 23.309800002607517
+        }
+      },
+      "throughput_change_pct": -3.146900447851786,
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": true,
+      "zero_end_drift": true,
+      "worst_window_p99_ms": 1.9680009996227454,
+      "worst_to_median_window_p99": 1.155908008672027,
+      "last_to_first_window_p99": 1.164406689931555,
+      "worst_window": 12
+    }
+  ],
+  "limits": "Historical single-run before/after, not randomized A/B. Serving means slab-projection requests, not full-model concurrency. No causal speedup/regression attribution."
+}

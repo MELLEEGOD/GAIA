@@ -1,0 +1,15 @@
+test_latency_contains_true_p90_not_p95 (tests.test_local_rtx2060_benchmark.LocalBenchmarkTest.test_latency_contains_true_p90_not_p95) ... ok
+test_noop_and_nonfinite_patch_effects_are_rejected (tests.test_local_rtx2060_benchmark.LocalBenchmarkTest.test_noop_and_nonfinite_patch_effects_are_rejected) ... ok
+test_nrem_missing_tokens_deadline_and_overlap_cannot_pass (tests.test_local_rtx2060_benchmark.LocalBenchmarkTest.test_nrem_missing_tokens_deadline_and_overlap_cannot_pass) ... ok
+test_orchestration_continues_after_error_and_forces_local_environment (tests.test_local_rtx2060_benchmark.LocalBenchmarkTest.test_orchestration_continues_after_error_and_forces_local_environment) ... ok
+test_strict_drift_and_cold_admission_checks (tests.test_local_rtx2060_benchmark.LocalBenchmarkTest.test_strict_drift_and_cold_admission_checks) ... ok
+test_warmed_ab_schedule_is_adjacent_and_order_balanced (tests.test_local_rtx2060_benchmark.LocalBenchmarkTest.test_warmed_ab_schedule_is_adjacent_and_order_balanced) ... ok
+test_same_qwen_graph_changes_logits_and_rejects_zero_patch (tests.test_local_rtx2060_benchmark.NativeBenchmarkProofTest.test_same_qwen_graph_changes_logits_and_rejects_zero_patch) ... <frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 8.348s
+
+OK
+sys:1: DeprecationWarning: builtin type swigvarlink has no __module__ attribute

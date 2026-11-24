@@ -1,0 +1,38 @@
+We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+control: 52.64 tokens/s, p99 22.59 ms, 0/0 in-flight patches
+nrem: 54.73 tokens/s, p99 17.21 ms, 27/28 in-flight patches
+nrem: 54.21 tokens/s, p99 16.86 ms, 27/28 in-flight patches
+control: 52.59 tokens/s, p99 18.07 ms, 0/0 in-flight patches
+control: 53.68 tokens/s, p99 17.10 ms, 0/0 in-flight patches
+nrem: 53.87 tokens/s, p99 18.82 ms, 27/28 in-flight patches
+nrem: 55.75 tokens/s, p99 16.55 ms, 27/28 in-flight patches
+control: 55.61 tokens/s, p99 17.55 ms, 0/0 in-flight patches
+control: 55.83 tokens/s, p99 16.58 ms, 0/0 in-flight patches
+nrem: 55.20 tokens/s, p99 16.67 ms, 27/28 in-flight patches
+nrem: 55.23 tokens/s, p99 17.65 ms, 27/28 in-flight patches
+control: 55.17 tokens/s, p99 17.72 ms, 0/0 in-flight patches
+{
+  "control": {
+    "median_tokens_per_second": 54.42676667130954,
+    "decode_inter_token_ms": {
+      "p50": 15.917168140411377,
+      "p95": 17.64469976425171,
+      "p99": 19.75683162689209,
+      "max": 24.93974494934082
+    },
+    "in_flight_patches": 0
+  },
+  "nrem": {
+    "median_tokens_per_second": 54.96447769260048,
+    "decode_inter_token_ms": {
+      "p50": 15.17246389389038,
+      "p95": 16.775930881500244,
+      "p99": 18.32571126937866,
+      "max": 19.04425621032715
+    },
+    "in_flight_patches": 162
+  }
+}

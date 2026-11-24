@@ -1,0 +1,82 @@
+test_allocator_cap_and_device_wide_overage (test_benchmark.BudgetTest.test_allocator_cap_and_device_wide_overage) ... ok
+test_policy_cannot_expand_past_five_decimal_gb (test_benchmark.BudgetTest.test_policy_cannot_expand_past_five_decimal_gb) ... ok
+test_requested_synthetic_profile_and_real_layout_preflight (test_benchmark.BudgetTest.test_requested_synthetic_profile_and_real_layout_preflight) ... ok
+test_packed_pool_matches_decoded_mlp_and_releases_on_error (test_benchmark.Int4Test.test_packed_pool_matches_decoded_mlp_and_releases_on_error) ... ok
+test_true_nibbles_partial_group_samples_and_bounded_error (test_benchmark.Int4Test.test_true_nibbles_partial_group_samples_and_bounded_error) ... ok
+test_capacity_and_exceptions_clear_owned_cache_and_leases (test_benchmark.StaticRunnerTest.test_capacity_and_exceptions_clear_owned_cache_and_leases) ... ok
+test_left_padding_static_positions_and_masks_match_hf (test_benchmark.StaticRunnerTest.test_left_padding_static_positions_and_masks_match_hf) ... ok
+test_static_cache_tracks_zero_keys_and_enforces_write_capacity (test_benchmark.StaticRunnerTest.test_static_cache_tracks_zero_keys_and_enforces_write_capacity) ... ok
+test_static_matches_hf_greedy_and_reuses_storage (test_benchmark.StaticRunnerTest.test_static_matches_hf_greedy_and_reuses_storage) ... ok
+test_cuda_int4_retention_and_shared_staging (test_benchmark.StreamingLoaderTest.test_cuda_int4_retention_and_shared_staging) ... ok
+test_hf_snapshot_blob_links_are_allowed_but_external_links_are_not (test_benchmark.StreamingLoaderTest.test_hf_snapshot_blob_links_are_allowed_but_external_links_are_not) ... skipped 'Creating symlinks is not permitted on this host'
+test_local_sharded_checkpoint_quantizes_and_shares_one_pool (test_benchmark.StreamingLoaderTest.test_local_sharded_checkpoint_quantizes_and_shares_one_pool) ... ok
+test_path_escape_and_ungoverned_cuda_are_rejected (test_benchmark.StreamingLoaderTest.test_path_escape_and_ungoverned_cuda_are_rejected) ... ok
+test_bridge_selects_and_fuses_only_collaborating_regions (test_council.ComponentsTest.test_bridge_selects_and_fuses_only_collaborating_regions) ... ok
+test_council_probability_contract (test_council.ComponentsTest.test_council_probability_contract) ... ok
+test_scope_shift_is_per_row_and_padding_is_ignored (test_council.ComponentsTest.test_scope_shift_is_per_row_and_padding_is_ignored) ... ok
+test_weight_clustering_is_deterministic_and_nonempty (test_council.ComponentsTest.test_weight_clustering_is_deterministic_and_nonempty) ... ok
+test_actual_block_retains_and_changes_each_rows_region (test_council.IntegrationTest.test_actual_block_retains_and_changes_each_rows_region) ... ok
+test_block_fuses_regional_expert_outputs (test_council.IntegrationTest.test_block_fuses_regional_expert_outputs) ... ok
+test_dispatch_stays_inside_selected_region (test_council.IntegrationTest.test_dispatch_stays_inside_selected_region) ... ok
+test_errors_clear_state_and_unsupported_modes_are_rejected (test_council.IntegrationTest.test_errors_clear_state_and_unsupported_modes_are_rejected) ... ok
+test_failed_conversion_does_not_replace_any_blocks (test_council.IntegrationTest.test_failed_conversion_does_not_replace_any_blocks) ... ok
+test_generate_keeps_state_and_cleans_up (test_council.IntegrationTest.test_generate_keeps_state_and_cleans_up) ... ok
+test_new_requests_are_independent_and_padding_does_not_seed_context (test_council.IntegrationTest.test_new_requests_are_independent_and_padding_does_not_seed_context) ... ok
+test_cross_stream_rejected (test_extended_rings.CudaReferencePageTest.test_cross_stream_rejected) ... ok
+test_meta_delta_threshold_and_in_place_injection (test_extended_rings.CudaReferencePageTest.test_meta_delta_threshold_and_in_place_injection) ... ok
+test_pointer_swaps_copy_zero_and_forward (test_extended_rings.CudaReferencePageTest.test_pointer_swaps_copy_zero_and_forward) ... ok
+test_validation_and_aliasing (test_extended_rings.CudaReferencePageTest.test_validation_and_aliasing) ... ok
+test_cpu_100_steps_and_json (test_extended_rings.HarnessTest.test_cpu_100_steps_and_json) ... ok
+test_cuda_100_steps (test_extended_rings.HarnessTest.test_cuda_100_steps) ... ok
+test_errors_are_structured (test_extended_rings.HarnessTest.test_errors_are_structured) ... ok
+test_invalid_and_capacity (test_extended_rings.ManifestTest.test_invalid_and_capacity) ... ok
+test_known_fallback_signatures_and_concurrent_identity (test_extended_rings.ManifestTest.test_known_fallback_signatures_and_concurrent_identity) ... ok
+test_cross_stream_rejected (test_extended_rings.NativePageTest.test_cross_stream_rejected) ... C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+ok
+test_meta_delta_threshold_and_in_place_injection (test_extended_rings.NativePageTest.test_meta_delta_threshold_and_in_place_injection) ... ok
+test_native_bounds_and_invalid_input (test_extended_rings.NativePageTest.test_native_bounds_and_invalid_input) ... ok
+test_pointer_swaps_copy_zero_and_forward (test_extended_rings.NativePageTest.test_pointer_swaps_copy_zero_and_forward) ... ok
+test_validation_and_aliasing (test_extended_rings.NativePageTest.test_validation_and_aliasing) ... ok
+test_abstract_errors_and_recovered_capacity (test_extended_rings.ObservationTest.test_abstract_errors_and_recovered_capacity) ... ok
+test_concurrent_audio_and_visual_producers (test_extended_rings.ObservationTest.test_concurrent_audio_and_visual_producers) ... ok
+test_cuda_snapshot_from_producer_stream (test_extended_rings.ObservationTest.test_cuda_snapshot_from_producer_stream) ... ok
+test_owned_snapshot_bounded_ingestion_and_shutdown (test_extended_rings.ObservationTest.test_owned_snapshot_bounded_ingestion_and_shutdown) ... ok
+test_default_dtype_does_not_change_slab_contract (test_extended_rings.ReferencePageTest.test_default_dtype_does_not_change_slab_contract) ... ok
+test_meta_delta_threshold_and_in_place_injection (test_extended_rings.ReferencePageTest.test_meta_delta_threshold_and_in_place_injection) ... ok
+test_pointer_swaps_copy_zero_and_forward (test_extended_rings.ReferencePageTest.test_pointer_swaps_copy_zero_and_forward) ... ok
+test_validation_and_aliasing (test_extended_rings.ReferencePageTest.test_validation_and_aliasing) ... ok
+test_exception_restores_original_projection_and_hook (test_generation_kernel.NativeGenerationTest.test_exception_restores_original_projection_and_hook) ... ok
+test_half_projection_rows_and_precision_validation (test_generation_kernel.NativeGenerationTest.test_half_projection_rows_and_precision_validation) ... ok
+test_kv_history_spans_pages_and_aliases_native_bank (test_generation_kernel.NativeGenerationTest.test_kv_history_spans_pages_and_aliases_native_bank) ... ok
+test_prefill_decode_matches_qwen_and_restores_modules (test_generation_kernel.NativeGenerationTest.test_prefill_decode_matches_qwen_and_restores_modules) ... ok
+test_exception_restores_original_projection_and_hook (test_generation_kernel.ReferenceGenerationTest.test_exception_restores_original_projection_and_hook) ... ok
+test_half_projection_rows_and_precision_validation (test_generation_kernel.ReferenceGenerationTest.test_half_projection_rows_and_precision_validation) ... ok
+test_kv_history_spans_pages_and_aliases_native_bank (test_generation_kernel.ReferenceGenerationTest.test_kv_history_spans_pages_and_aliases_native_bank) ... ok
+test_prefill_decode_matches_qwen_and_restores_modules (test_generation_kernel.ReferenceGenerationTest.test_prefill_decode_matches_qwen_and_restores_modules) ... ok
+test_identity_bypass_no_mutation_budget_and_gradients (test_systems.AdapterTest.test_identity_bypass_no_mutation_budget_and_gradients) ... ok
+test_active_weights_and_activation_gradients (test_systems.GuardrailsTest.test_active_weights_and_activation_gradients) ... ok
+test_chunked_exact_loss_and_gradients (test_systems.GuardrailsTest.test_chunked_exact_loss_and_gradients) ... ok
+test_known_angles_and_zero_vectors (test_systems.GuardrailsTest.test_known_angles_and_zero_vectors) ... ok
+test_active_region_dictionary_access (test_systems.ModelSystemsTest.test_active_region_dictionary_access) ... ok
+test_cuda_offload_runs_without_gpu_expert_masters (test_systems.ModelSystemsTest.test_cuda_offload_runs_without_gpu_expert_masters) ... ok
+test_deepseek_style_tensor_return_and_shared_experts (test_systems.ModelSystemsTest.test_deepseek_style_tensor_return_and_shared_experts) ... ok
+test_dynamic_shapes_cpu_placement_and_small_expert_counts (test_systems.ModelSystemsTest.test_dynamic_shapes_cpu_placement_and_small_expert_counts) ... ok
+test_interrupt_is_nonblocking_and_releases_pooled_weights (test_systems.ModelSystemsTest.test_interrupt_is_nonblocking_and_releases_pooled_weights) ... ok
+test_local_normalization_survives_large_inactive_logits (test_systems.ModelSystemsTest.test_local_normalization_survives_large_inactive_logits) ... ok
+test_native_attention_and_one_global_cache_survive_conversion (test_systems.ModelSystemsTest.test_native_attention_and_one_global_cache_survive_conversion) ... ok
+test_pooled_dispatch_matches_resident_dispatch_and_reuses_storage (test_systems.ModelSystemsTest.test_pooled_dispatch_matches_resident_dispatch_and_reuses_storage) ... ok
+test_qwen_shared_expert_and_generation (test_systems.ModelSystemsTest.test_qwen_shared_expert_and_generation) ... ok
+test_attention_matches_only_allowed_pages_and_supports_gqa (test_systems.PagingTest.test_attention_matches_only_allowed_pages_and_supports_gqa) ... ok
+test_empty_and_padded_dictionary_reads_are_zero (test_systems.PagingTest.test_empty_and_padded_dictionary_reads_are_zero) ... ok
+test_union_partial_page_and_immutable_bank (test_systems.PagingTest.test_union_partial_page_and_immutable_bank) ... ok
+test_cuda_cross_stream_reuse (test_systems.SlabTest.test_cuda_cross_stream_reuse) ... ok
+test_exception_returns_slot (test_systems.SlabTest.test_exception_returns_slot) ... ok
+test_reuse_capacity_bounds_and_stale_leases (test_systems.SlabTest.test_reuse_capacity_bounds_and_stale_leases) ... ok
+
+----------------------------------------------------------------------
+Ran 73 tests in 102.762s
+
+OK (skipped=1)
+sys:1: DeprecationWarning: builtin type swigvarlink has no __module__ attribute

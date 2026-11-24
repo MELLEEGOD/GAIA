@@ -1,0 +1,39 @@
+test_exception_restores_original_projection_and_hook (tests.test_generation_kernel.NativeGenerationTest.test_exception_restores_original_projection_and_hook) ... ok
+test_graph_decode_matches_eager_across_regional_handoffs (tests.test_generation_kernel.NativeGenerationTest.test_graph_decode_matches_eager_across_regional_handoffs) ... We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+ok
+test_half_projection_rows_and_precision_validation (tests.test_generation_kernel.NativeGenerationTest.test_half_projection_rows_and_precision_validation) ... ok
+test_kv_history_spans_pages_and_aliases_native_bank (tests.test_generation_kernel.NativeGenerationTest.test_kv_history_spans_pages_and_aliases_native_bank) ... ok
+test_multihead_strided_kv_and_layer_outputs_match_stock (tests.test_generation_kernel.NativeGenerationTest.test_multihead_strided_kv_and_layer_outputs_match_stock) ... ok
+test_prefill_decode_matches_qwen_and_restores_modules (tests.test_generation_kernel.NativeGenerationTest.test_prefill_decode_matches_qwen_and_restores_modules) ... ok
+test_exception_restores_original_projection_and_hook (tests.test_generation_kernel.ReferenceGenerationTest.test_exception_restores_original_projection_and_hook) ... ok
+test_half_projection_rows_and_precision_validation (tests.test_generation_kernel.ReferenceGenerationTest.test_half_projection_rows_and_precision_validation) ... ok
+test_kv_history_spans_pages_and_aliases_native_bank (tests.test_generation_kernel.ReferenceGenerationTest.test_kv_history_spans_pages_and_aliases_native_bank) ... ok
+test_multihead_strided_kv_and_layer_outputs_match_stock (tests.test_generation_kernel.ReferenceGenerationTest.test_multihead_strided_kv_and_layer_outputs_match_stock) ... ok
+test_prefill_decode_matches_qwen_and_restores_modules (tests.test_generation_kernel.ReferenceGenerationTest.test_prefill_decode_matches_qwen_and_restores_modules) ... ok
+test_cross_stream_rejected (tests.test_extended_rings.CudaReferencePageTest.test_cross_stream_rejected) ... ok
+test_meta_delta_threshold_and_in_place_injection (tests.test_extended_rings.CudaReferencePageTest.test_meta_delta_threshold_and_in_place_injection) ... ok
+test_pointer_swaps_copy_zero_and_forward (tests.test_extended_rings.CudaReferencePageTest.test_pointer_swaps_copy_zero_and_forward) ... ok
+test_validation_and_aliasing (tests.test_extended_rings.CudaReferencePageTest.test_validation_and_aliasing) ... ok
+test_cpu_100_steps_and_json (tests.test_extended_rings.HarnessTest.test_cpu_100_steps_and_json) ... ok
+test_cuda_100_steps (tests.test_extended_rings.HarnessTest.test_cuda_100_steps) ... ok
+test_errors_are_structured (tests.test_extended_rings.HarnessTest.test_errors_are_structured) ... ok
+test_invalid_and_capacity (tests.test_extended_rings.ManifestTest.test_invalid_and_capacity) ... ok
+test_known_fallback_signatures_and_concurrent_identity (tests.test_extended_rings.ManifestTest.test_known_fallback_signatures_and_concurrent_identity) ... ok
+test_cross_stream_rejected (tests.test_extended_rings.NativePageTest.test_cross_stream_rejected) ... ok
+test_meta_delta_threshold_and_in_place_injection (tests.test_extended_rings.NativePageTest.test_meta_delta_threshold_and_in_place_injection) ... ok
+test_native_bounds_and_invalid_input (tests.test_extended_rings.NativePageTest.test_native_bounds_and_invalid_input) ... ok
+test_pointer_swaps_copy_zero_and_forward (tests.test_extended_rings.NativePageTest.test_pointer_swaps_copy_zero_and_forward) ... ok
+test_validation_and_aliasing (tests.test_extended_rings.NativePageTest.test_validation_and_aliasing) ... ok
+test_abstract_errors_and_recovered_capacity (tests.test_extended_rings.ObservationTest.test_abstract_errors_and_recovered_capacity) ... ok
+test_concurrent_audio_and_visual_producers (tests.test_extended_rings.ObservationTest.test_concurrent_audio_and_visual_producers) ... ok
+test_cuda_snapshot_from_producer_stream (tests.test_extended_rings.ObservationTest.test_cuda_snapshot_from_producer_stream) ... ok
+test_owned_snapshot_bounded_ingestion_and_shutdown (tests.test_extended_rings.ObservationTest.test_owned_snapshot_bounded_ingestion_and_shutdown) ... ok
+test_default_dtype_does_not_change_slab_contract (tests.test_extended_rings.ReferencePageTest.test_default_dtype_does_not_change_slab_contract) ... ok
+test_meta_delta_threshold_and_in_place_injection (tests.test_extended_rings.ReferencePageTest.test_meta_delta_threshold_and_in_place_injection) ... ok
+test_pointer_swaps_copy_zero_and_forward (tests.test_extended_rings.ReferencePageTest.test_pointer_swaps_copy_zero_and_forward) ... ok
+test_validation_and_aliasing (tests.test_extended_rings.ReferencePageTest.test_validation_and_aliasing) ... ok
+
+----------------------------------------------------------------------
+Ran 33 tests in 2.513s
+
+OK

@@ -1,0 +1,42 @@
+C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+8 rings cap none window 1: 16968 jobs, p99 2.50 ms, 141 evictions, 0 patches, stage p99 0.83/0.80/1.85 ms, SM 1725 MHz, memory 6801 MHz, lock p99 1.50/1.04 us, callback p99 19.73 us
+8 rings cap none window 2: 16320 jobs, p99 3.07 ms, 277 evictions, 0 patches, stage p99 0.87/0.81/2.38 ms, SM 1740 MHz, memory 6801 MHz, lock p99 1.60/1.20 us, callback p99 23.70 us
+8 rings cap none window 3: 16480 jobs, p99 2.79 ms, 414 evictions, 0 patches, stage p99 0.81/0.80/2.15 ms, SM 1725 MHz, memory 6801 MHz, lock p99 1.70/1.25 us, callback p99 25.32 us
+8 rings cap none window 4: 14480 jobs, p99 4.24 ms, 535 evictions, 0 patches, stage p99 0.79/0.77/3.47 ms, SM 1740 MHz, memory 6801 MHz, lock p99 2.00/1.32 us, callback p99 30.10 us
+8 rings cap none window 5: 16864 jobs, p99 2.52 ms, 676 evictions, 0 patches, stage p99 0.83/0.81/1.91 ms, SM 1695 MHz, memory 6801 MHz, lock p99 1.40/1.04 us, callback p99 19.90 us
+8 rings cap none window 6: 16896 jobs, p99 2.49 ms, 816 evictions, 0 patches, stage p99 0.85/0.82/1.84 ms, SM 1710 MHz, memory 6801 MHz, lock p99 1.40/1.30 us, callback p99 20.70 us
+8 rings cap none window 7: 16480 jobs, p99 2.74 ms, 954 evictions, 0 patches, stage p99 0.92/0.82/2.11 ms, SM 1695 MHz, memory 6801 MHz, lock p99 1.40/1.10 us, callback p99 23.02 us
+8 rings cap none window 8: 16424 jobs, p99 2.70 ms, 1091 evictions, 0 patches, stage p99 0.79/0.80/2.06 ms, SM 1695 MHz, memory 6801 MHz, lock p99 1.50/1.15 us, callback p99 21.18 us
+8 rings cap none window 9: 16240 jobs, p99 2.85 ms, 1226 evictions, 0 patches, stage p99 0.82/0.81/2.20 ms, SM 1695 MHz, memory 6801 MHz, lock p99 1.60/1.26 us, callback p99 21.90 us
+8 rings cap none window 10: 15648 jobs, p99 3.02 ms, 1356 evictions, 0 patches, stage p99 1.25/0.89/2.33 ms, SM 1725 MHz, memory 6801 MHz, lock p99 1.60/1.10 us, callback p99 22.60 us
+8 rings cap none window 11: 16072 jobs, p99 2.58 ms, 1490 evictions, 0 patches, stage p99 1.24/0.89/1.94 ms, SM 1695 MHz, memory 6801 MHz, lock p99 1.40/1.23 us, callback p99 19.60 us
+8 rings cap none window 12: 16064 jobs, p99 2.62 ms, 1624 evictions, 0 patches, stage p99 1.26/0.89/1.97 ms, SM 1695 MHz, memory 6801 MHz, lock p99 1.50/1.37 us, callback p99 20.14 us
+16 rings cap none window 1: 10640 jobs, p99 8.66 ms, 61 evictions, 0 patches, stage p99 0.48/0.48/7.86 ms, SM 1845 MHz, memory 6801 MHz, lock p99 1.80/1.46 us, callback p99 29.30 us
+16 rings cap none window 2: 10336 jobs, p99 9.80 ms, 119 evictions, 0 patches, stage p99 0.51/0.53/9.04 ms, SM 1830 MHz, memory 6801 MHz, lock p99 2.00/1.60 us, callback p99 33.30 us
+16 rings cap none window 3: 11344 jobs, p99 7.20 ms, 184 evictions, 0 patches, stage p99 0.09/0.29/6.39 ms, SM 1830 MHz, memory 6801 MHz, lock p99 1.50/1.14 us, callback p99 18.40 us
+16 rings cap none window 4: 11104 jobs, p99 8.30 ms, 247 evictions, 0 patches, stage p99 0.16/0.31/7.49 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.60/1.05 us, callback p99 25.90 us
+16 rings cap none window 5: 10240 jobs, p99 11.84 ms, 305 evictions, 0 patches, stage p99 0.90/0.35/10.71 ms, SM 1830 MHz, memory 6801 MHz, lock p99 2.00/1.55 us, callback p99 31.96 us
+16 rings cap none window 6: 10896 jobs, p99 8.30 ms, 367 evictions, 0 patches, stage p99 0.18/0.31/7.51 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.60/1.36 us, callback p99 24.60 us
+16 rings cap none window 7: 11136 jobs, p99 7.87 ms, 430 evictions, 0 patches, stage p99 0.22/0.30/7.07 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.50/1.00 us, callback p99 20.90 us
+16 rings cap none window 8: 8800 jobs, p99 19.46 ms, 480 evictions, 0 patches, stage p99 0.78/0.45/17.99 ms, SM 1830 MHz, memory 6801 MHz, lock p99 2.80/1.80 us, callback p99 49.20 us
+16 rings cap none window 9: 9296 jobs, p99 17.46 ms, 533 evictions, 0 patches, stage p99 0.28/0.39/15.84 ms, SM 1815 MHz, memory 6801 MHz, lock p99 2.50/2.26 us, callback p99 43.60 us
+16 rings cap none window 10: 11344 jobs, p99 7.30 ms, 598 evictions, 0 patches, stage p99 0.10/0.30/6.56 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.40/1.00 us, callback p99 21.06 us
+16 rings cap none window 11: 11408 jobs, p99 7.13 ms, 662 evictions, 0 patches, stage p99 0.09/0.29/6.25 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.40/1.00 us, callback p99 17.79 us
+16 rings cap none window 12: 11072 jobs, p99 7.90 ms, 725 evictions, 0 patches, stage p99 0.11/0.30/7.12 ms, SM 1830 MHz, memory 6801 MHz, lock p99 1.50/0.95 us, callback p99 21.30 us
+16 rings cap 8 window 1: 11072 jobs, p99 4.63 ms, 63 evictions, 0 patches, stage p99 0.12/0.29/3.88 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.50/1.05 us, callback p99 20.03 us
+16 rings cap 8 window 2: 11040 jobs, p99 4.55 ms, 125 evictions, 0 patches, stage p99 0.14/0.31/3.82 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.50/1.00 us, callback p99 23.46 us
+16 rings cap 8 window 3: 11024 jobs, p99 4.21 ms, 188 evictions, 0 patches, stage p99 0.12/0.30/3.53 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.40/1.20 us, callback p99 19.85 us
+16 rings cap 8 window 4: 9056 jobs, p99 10.13 ms, 240 evictions, 0 patches, stage p99 0.91/0.37/8.76 ms, SM 1830 MHz, memory 6801 MHz, lock p99 2.30/1.59 us, callback p99 37.80 us
+16 rings cap 8 window 5: 10528 jobs, p99 5.93 ms, 299 evictions, 0 patches, stage p99 0.16/0.33/4.95 ms, SM 1830 MHz, memory 6801 MHz, lock p99 1.80/1.20 us, callback p99 26.77 us
+16 rings cap 8 window 6: 11008 jobs, p99 4.59 ms, 362 evictions, 0 patches, stage p99 0.13/0.30/3.82 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.40/1.05 us, callback p99 22.89 us
+16 rings cap 8 window 7: 10832 jobs, p99 5.02 ms, 423 evictions, 0 patches, stage p99 0.15/0.31/4.22 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.50/1.30 us, callback p99 23.84 us
+16 rings cap 8 window 8: 10976 jobs, p99 4.61 ms, 486 evictions, 0 patches, stage p99 0.12/0.29/3.85 ms, SM 1830 MHz, memory 6801 MHz, lock p99 1.50/1.05 us, callback p99 19.23 us
+16 rings cap 8 window 9: 10960 jobs, p99 4.70 ms, 548 evictions, 0 patches, stage p99 0.13/0.29/3.94 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.50/1.65 us, callback p99 22.34 us
+16 rings cap 8 window 10: 11056 jobs, p99 4.58 ms, 611 evictions, 0 patches, stage p99 0.10/0.29/3.85 ms, SM 1830 MHz, memory 6801 MHz, lock p99 1.40/1.25 us, callback p99 19.63 us
+16 rings cap 8 window 11: 11120 jobs, p99 4.05 ms, 674 evictions, 0 patches, stage p99 0.10/0.28/3.36 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.40/1.15 us, callback p99 18.48 us
+16 rings cap 8 window 12: 10896 jobs, p99 4.86 ms, 736 evictions, 0 patches, stage p99 0.11/0.29/4.11 ms, SM 1815 MHz, memory 6801 MHz, lock p99 1.40/1.05 us, callback p99 22.10 us
+8 rings: p99 2.91 ms; drift {'allocated': 0, 'reserved': 0, 'device_used': 0}; stable p99 False
+16 rings: p99 10.35 ms; drift {'allocated': 0, 'reserved': 0, 'device_used': 0}; stable p99 False
+16 rings: p99 5.28 ms; drift {'allocated': 0, 'reserved': 0, 'device_used': 0}; stable p99 False

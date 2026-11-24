@@ -1,0 +1,20 @@
+test_exception_restores_original_projection_and_hook (test_generation_kernel.NativeGenerationTest.test_exception_restores_original_projection_and_hook) ... C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+ok
+test_half_projection_rows_and_precision_validation (test_generation_kernel.NativeGenerationTest.test_half_projection_rows_and_precision_validation) ... ok
+test_kv_history_spans_pages_and_aliases_native_bank (test_generation_kernel.NativeGenerationTest.test_kv_history_spans_pages_and_aliases_native_bank) ... ok
+test_multihead_strided_kv_and_layer_outputs_match_stock (test_generation_kernel.NativeGenerationTest.test_multihead_strided_kv_and_layer_outputs_match_stock) ... We detected that you are passing `past_key_values` as a tuple of tuples. This is deprecated and will be removed in v4.47. Please convert your cache or use an appropriate `Cache` class (https://huggingface.co/docs/transformers/kv_cache#legacy-cache-format)
+ok
+test_prefill_decode_matches_qwen_and_restores_modules (test_generation_kernel.NativeGenerationTest.test_prefill_decode_matches_qwen_and_restores_modules) ... ok
+test_exception_restores_original_projection_and_hook (test_generation_kernel.ReferenceGenerationTest.test_exception_restores_original_projection_and_hook) ... ok
+test_half_projection_rows_and_precision_validation (test_generation_kernel.ReferenceGenerationTest.test_half_projection_rows_and_precision_validation) ... ok
+test_kv_history_spans_pages_and_aliases_native_bank (test_generation_kernel.ReferenceGenerationTest.test_kv_history_spans_pages_and_aliases_native_bank) ... ok
+test_multihead_strided_kv_and_layer_outputs_match_stock (test_generation_kernel.ReferenceGenerationTest.test_multihead_strided_kv_and_layer_outputs_match_stock) ... ok
+test_prefill_decode_matches_qwen_and_restores_modules (test_generation_kernel.ReferenceGenerationTest.test_prefill_decode_matches_qwen_and_restores_modules) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 454.512s
+
+OK
+sys:1: DeprecationWarning: builtin type swigvarlink has no __module__ attribute

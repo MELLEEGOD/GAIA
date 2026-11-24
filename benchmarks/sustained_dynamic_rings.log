@@ -1,0 +1,29 @@
+C:\Users\adhvi\Documents\ChatGPT\moe2council\.venv\Lib\site-packages\torch\utils\cpp_extension.py:2356: UserWarning: TORCH_CUDA_ARCH_LIST is not set, all archs for visible cards are included for compilation. 
+If this is not desired, please set os.environ['TORCH_CUDA_ARCH_LIST'].
+  warnings.warn(
+8 rings window 1: 16320 jobs, p99 3.19 ms, 136 evictions, 25 patches
+8 rings window 2: 16896 jobs, p99 3.20 ms, 277 evictions, 50 patches
+8 rings window 3: 16848 jobs, p99 3.44 ms, 417 evictions, 75 patches
+8 rings window 4: 18176 jobs, p99 2.60 ms, 569 evictions, 100 patches
+8 rings window 5: 18984 jobs, p99 1.91 ms, 727 evictions, 124 patches
+8 rings window 6: 18160 jobs, p99 2.23 ms, 878 evictions, 149 patches
+8 rings window 7: 18552 jobs, p99 2.00 ms, 1033 evictions, 174 patches
+8 rings window 8: 18712 jobs, p99 1.97 ms, 1189 evictions, 199 patches
+8 rings window 9: 17040 jobs, p99 3.44 ms, 1331 evictions, 224 patches
+8 rings window 10: 18400 jobs, p99 2.58 ms, 1484 evictions, 249 patches
+8 rings window 11: 19184 jobs, p99 1.86 ms, 1644 evictions, 274 patches
+8 rings window 12: 19000 jobs, p99 1.96 ms, 1802 evictions, 299 patches
+16 rings window 1: 11120 jobs, p99 11.36 ms, 63 evictions, 24 patches
+16 rings window 2: 12288 jobs, p99 7.68 ms, 133 evictions, 49 patches
+16 rings window 3: 11952 jobs, p99 7.66 ms, 201 evictions, 74 patches
+16 rings window 4: 12576 jobs, p99 6.69 ms, 272 evictions, 98 patches
+16 rings window 5: 8896 jobs, p99 17.41 ms, 323 evictions, 122 patches
+16 rings window 6: 10736 jobs, p99 11.44 ms, 384 evictions, 147 patches
+16 rings window 7: 12304 jobs, p99 7.03 ms, 453 evictions, 172 patches
+16 rings window 8: 12640 jobs, p99 6.51 ms, 525 evictions, 196 patches
+16 rings window 9: 12688 jobs, p99 6.43 ms, 597 evictions, 221 patches
+16 rings window 10: 11168 jobs, p99 11.61 ms, 661 evictions, 245 patches
+16 rings window 11: 12352 jobs, p99 7.08 ms, 731 evictions, 270 patches
+16 rings window 12: 12704 jobs, p99 6.40 ms, 803 evictions, 295 patches
+8 rings: p99 2.72 ms; drift {'allocated': 0, 'reserved': 0, 'device_used': 0}; stable p99 True
+16 rings: p99 9.86 ms; drift {'allocated': 0, 'reserved': 0, 'device_used': 0}; stable p99 False

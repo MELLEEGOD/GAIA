@@ -1,0 +1,428 @@
+{
+  "gpu": "NVIDIA GeForce RTX 2060",
+  "cuda_device_max_connections": null,
+  "pool_bytes": 2000000000,
+  "page_bytes": 67108864,
+  "pool_pages": 29,
+  "all_pages_reacquired_after_teardown": true,
+  "nrem_enabled": false,
+  "patch_interval_seconds": null,
+  "window_seconds": 1.0,
+  "stage_timing": true,
+  "criteria": {
+    "worst_window_to_median_p99_limit": 1.5,
+    "last_to_first_p99_limit": 1.25
+  },
+  "cases": [
+    {
+      "rings": 8,
+      "max_in_flight": null,
+      "peak_in_flight": 2,
+      "completion_mode": "poll",
+      "polled_completions": 2523,
+      "intent_cache_enabled": false,
+      "novel_intents": true,
+      "start_intent_prototypes": 8,
+      "end_intent_prototypes": 8,
+      "requests": 2880,
+      "seconds": 2.0106715000001714,
+      "requests_per_second": 1432.357299538863,
+      "windows": [
+        {
+          "window": 1,
+          "seconds": 1.0036402999976417,
+          "requests": 1544,
+          "latency_ms": {
+            "p50": 1.1487999945529737,
+            "p95": 1.4702150067023467,
+            "p99": 1.7708970032981597,
+            "max": 13.177799992263317
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 1544,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 1351,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.043147454562131315,
+              "p95": 0.07663860669708811,
+              "p99": 0.11070039530750364,
+              "max": 11.751687590731308
+            },
+            "gpu_projection": {
+              "p50": 0.2710080146789551,
+              "p95": 0.3111840024590492,
+              "p99": 0.3484787115454674,
+              "max": 4.239712238311768
+            },
+            "host_completion_tail": {
+              "p50": 0.39981865120353177,
+              "p95": 0.5634037130221259,
+              "p99": 0.8579684578580782,
+              "max": 12.276363544515334
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.39757009653840214,
+              "p95": 0.5589819316810463,
+              "p99": 0.8521434591966681,
+              "max": 12.26726354798302
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.0023000029614195228,
+              "p95": 0.011006473505403847,
+              "p99": 0.013020450423937291,
+              "max": 0.04339372389949858
+            }
+          },
+          "clock_anchor_half_width_ms": 0.012050004443153739
+        },
+        {
+          "window": 2,
+          "seconds": 1.0070312000025297,
+          "requests": 1336,
+          "latency_ms": {
+            "p50": 1.262550002138596,
+            "p95": 1.8142000008083414,
+            "p99": 2.234184994449606,
+            "max": 20.408900003531016
+          },
+          "memory_bytes": {
+            "allocated": 8700928,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 2880,
+          "verified_patches": 0,
+          "intent_prototypes": 8,
+          "polled_completions": 2523,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.06311327160801739,
+              "p95": 0.11037140211556107,
+              "p99": 0.16445772198494524,
+              "max": 0.44654152588918805
+            },
+            "gpu_projection": {
+              "p50": 0.2969599962234497,
+              "p95": 0.3482240065932274,
+              "p99": 0.3910112023353577,
+              "max": 6.653600215911865
+            },
+            "host_completion_tail": {
+              "p50": 0.46554121945519,
+              "p95": 0.7801167994330171,
+              "p99": 1.0734293107816484,
+              "max": 18.698179279454052
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.462591226096265,
+              "p95": 0.7751168013783172,
+              "p99": 1.0680643135856371,
+              "max": 18.692779281991534
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.0035999983083456755,
+              "p95": 0.014602224837290123,
+              "p99": 0.017038221267284825,
+              "max": 0.03965663199778646
+            }
+          },
+          "clock_anchor_half_width_ms": 0.018699996871873736
+        }
+      ],
+      "latency_ms": {
+        "p50": 1.1720000038621947,
+        "p95": 1.7148049904790241,
+        "p99": 2.0692710021103267,
+        "max": 20.408900003531016
+      },
+      "addf_evictions": 0,
+      "capacity_evictions": 2880,
+      "physical_pages_touched": 8,
+      "verified_patches": 0,
+      "patch_bytes": 0,
+      "patch_metrics": [],
+      "start_memory_bytes": {
+        "allocated": 8700928,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "end_memory_bytes": {
+        "allocated": 8700928,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "memory_range_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": false,
+      "zero_end_drift": true,
+      "intent_match_cache": {
+        "hits": 0,
+        "misses": 5760,
+        "retained": 0
+      },
+      "stage_timing_ms": {
+        "queue_wait": {
+          "p50": 0.047435118176508695,
+          "p95": 0.10083308006869629,
+          "p99": 0.13816675593261607,
+          "max": 11.751687590731308,
+          "worst_window_p99": 0.16445772198494524,
+          "negative_samples": 0
+        },
+        "gpu_projection": {
+          "p50": 0.2780959904193878,
+          "p95": 0.3396576076745987,
+          "p99": 0.3673305630683899,
+          "max": 6.653600215911865,
+          "worst_window_p99": 0.3910112023353577,
+          "negative_samples": 0
+        },
+        "host_completion_tail": {
+          "p50": 0.41681021684780717,
+          "p95": 0.7270597154274583,
+          "p99": 0.9724864542658906,
+          "max": 18.698179279454052,
+          "worst_window_p99": 1.0734293107816484,
+          "negative_samples": 0
+        },
+        "end_to_host_completion_check": {
+          "p50": 0.41428814438404515,
+          "p95": 0.7220531850180123,
+          "p99": 0.9671744544175453,
+          "max": 18.692779281991534,
+          "worst_window_p99": 1.0680643135856371,
+          "negative_samples": 0
+        },
+        "completion_after_check_or_end": {
+          "p50": 0.0027999922167509794,
+          "p95": 0.013110094732837752,
+          "p99": 0.015932582755340263,
+          "max": 0.04339372389949858,
+          "worst_window_p99": 0.017038221267284825,
+          "negative_samples": 0
+        }
+      }
+    },
+    {
+      "rings": 16,
+      "max_in_flight": null,
+      "peak_in_flight": 2,
+      "completion_mode": "poll",
+      "polled_completions": 2730,
+      "intent_cache_enabled": false,
+      "novel_intents": true,
+      "start_intent_prototypes": 16,
+      "end_intent_prototypes": 16,
+      "requests": 2912,
+      "seconds": 2.0052616000029957,
+      "requests_per_second": 1452.1796058906477,
+      "windows": [
+        {
+          "window": 1,
+          "seconds": 1.0009579000034137,
+          "requests": 1328,
+          "latency_ms": {
+            "p50": 1.3330500078154728,
+            "p95": 1.9417499970586505,
+            "p99": 2.6114580003195442,
+            "max": 14.517299990984611
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 1328,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 1245,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.06541769107570872,
+              "p95": 0.10050315904663876,
+              "p99": 0.25742627592990175,
+              "max": 1.7537902895128354
+            },
+            "gpu_projection": {
+              "p50": 0.2969599962234497,
+              "p95": 0.34261280596256255,
+              "p99": 0.3913126319646835,
+              "max": 0.5947200059890747
+            },
+            "host_completion_tail": {
+              "p50": 0.5151593286427669,
+              "p95": 0.8439170283963904,
+              "p99": 1.2499937789107207,
+              "max": 13.651833680341952
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.5111219725222327,
+              "p95": 0.8386971261643339,
+              "p99": 1.245150775066577,
+              "max": 13.643333688378334
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.0036999990697950125,
+              "p95": 0.015127557708183303,
+              "p99": 0.018115240964107215,
+              "max": 0.04931517469231039
+            }
+          },
+          "clock_anchor_half_width_ms": 0.018550003005657345
+        },
+        {
+          "window": 2,
+          "seconds": 1.004303699999582,
+          "requests": 1584,
+          "latency_ms": {
+            "p50": 1.1558999976841733,
+            "p95": 1.6050250000262167,
+            "p99": 1.9435130039346404,
+            "max": 2.8781000000890344
+          },
+          "memory_bytes": {
+            "allocated": 8766464,
+            "reserved": 25165824,
+            "device_used": 3144351744
+          },
+          "addf_evictions": 0,
+          "capacity_evictions": 2912,
+          "verified_patches": 0,
+          "intent_prototypes": 16,
+          "polled_completions": 2730,
+          "stage_timing_ms": {
+            "queue_wait": {
+              "p50": 0.04124404222238809,
+              "p95": 0.07483629888156429,
+              "p99": 0.20862057659542188,
+              "max": 0.6847309996373951
+            },
+            "gpu_projection": {
+              "p50": 0.27033600211143494,
+              "p95": 0.3086608096957207,
+              "p99": 0.3430998459458351,
+              "max": 0.7369920015335083
+            },
+            "host_completion_tail": {
+              "p50": 0.404663551307749,
+              "p95": 0.6123068087617867,
+              "p99": 0.8694843955163378,
+              "max": 2.1042692533228546
+            },
+            "end_to_host_completion_check": {
+              "p50": 0.40241394890472293,
+              "p95": 0.6077712721889839,
+              "p99": 0.8660294007859193,
+              "max": 2.1010692580603063
+            },
+            "completion_after_check_or_end": {
+              "p50": 0.0022999884095042944,
+              "p95": 0.011299359903205186,
+              "p99": 0.01500655518611893,
+              "max": 0.05726660310756415
+            }
+          },
+          "clock_anchor_half_width_ms": 0.020650004444178194
+        }
+      ],
+      "latency_ms": {
+        "p50": 1.1939999967580661,
+        "p95": 1.7625050051719882,
+        "p99": 2.290368995454628,
+        "max": 14.517299990984611
+      },
+      "addf_evictions": 0,
+      "capacity_evictions": 2912,
+      "physical_pages_touched": 16,
+      "verified_patches": 0,
+      "patch_bytes": 0,
+      "patch_metrics": [],
+      "start_memory_bytes": {
+        "allocated": 8766464,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "end_memory_bytes": {
+        "allocated": 8766464,
+        "reserved": 25165824,
+        "device_used": 3144351744
+      },
+      "drift_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "memory_range_bytes": {
+        "allocated": 0,
+        "reserved": 0,
+        "device_used": 0
+      },
+      "stable_p99": true,
+      "zero_end_drift": true,
+      "intent_match_cache": {
+        "hits": 0,
+        "misses": 5824,
+        "retained": 0
+      },
+      "stage_timing_ms": {
+        "queue_wait": {
+          "p50": 0.04596976941684261,
+          "p95": 0.09270197770092636,
+          "p99": 0.21508226520381868,
+          "max": 1.7537902895128354,
+          "worst_window_p99": 0.25742627592990175,
+          "negative_samples": 0
+        },
+        "gpu_projection": {
+          "p50": 0.2780639976263046,
+          "p95": 0.33186240047216414,
+          "p99": 0.3838873624801636,
+          "max": 0.7369920015335083,
+          "worst_window_p99": 0.3913126319646835,
+          "negative_samples": 0
+        },
+        "host_completion_tail": {
+          "p50": 0.428638857556507,
+          "p95": 0.7627316212165169,
+          "p99": 1.1152724968269467,
+          "max": 13.651833680341952,
+          "worst_window_p99": 1.2499937789107207,
+          "negative_samples": 0
+        },
+        "end_to_host_completion_check": {
+          "p50": 0.42605494672898203,
+          "p95": 0.7590526132844388,
+          "p99": 1.1107965727569535,
+          "max": 13.643333688378334,
+          "worst_window_p99": 1.245150775066577,
+          "negative_samples": 0
+        },
+        "completion_after_check_or_end": {
+          "p50": 0.0026000052457675338,
+          "p95": 0.012393145880196244,
+          "p99": 0.016963299276540056,
+          "max": 0.05726660310756415,
+          "worst_window_p99": 0.018115240964107215,
+          "negative_samples": 0
+        }
+      }
+    }
+  ]
+}

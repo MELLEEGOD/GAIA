@@ -1,0 +1,104 @@
+{
+  "device": "cuda:0",
+  "iterations": 5,
+  "latency_seconds": [
+    3.6568020999839064,
+    3.530740100017283,
+    3.5572328999987803,
+    3.3670369000174105,
+    3.4952622999844607
+  ],
+  "mean_latency_seconds": 3.5214148600003683,
+  "static_storage_stable": true,
+  "cuda_retention_check": "passed",
+  "cuda_baseline": {
+    "physical_total_bytes": 6442123264,
+    "device_used_bytes": 1252720640,
+    "allocated_bytes": 40717824,
+    "reserved_bytes": 136314880,
+    "peak_allocated_bytes": 40717824,
+    "peak_reserved_bytes": 136314880,
+    "observed_device_peak_bytes": 1252720640,
+    "limit_bytes": 5000000000
+  },
+  "cuda_samples": [
+    {
+      "physical_total_bytes": 6442123264,
+      "device_used_bytes": 1252720640,
+      "allocated_bytes": 40717824,
+      "reserved_bytes": 136314880,
+      "peak_allocated_bytes": 41842176,
+      "peak_reserved_bytes": 136314880,
+      "observed_device_peak_bytes": 1252720640,
+      "limit_bytes": 5000000000
+    },
+    {
+      "physical_total_bytes": 6442123264,
+      "device_used_bytes": 1252720640,
+      "allocated_bytes": 40717824,
+      "reserved_bytes": 136314880,
+      "peak_allocated_bytes": 41842176,
+      "peak_reserved_bytes": 136314880,
+      "observed_device_peak_bytes": 1252720640,
+      "limit_bytes": 5000000000
+    },
+    {
+      "physical_total_bytes": 6442123264,
+      "device_used_bytes": 1252720640,
+      "allocated_bytes": 40717824,
+      "reserved_bytes": 136314880,
+      "peak_allocated_bytes": 41842176,
+      "peak_reserved_bytes": 136314880,
+      "observed_device_peak_bytes": 1252720640,
+      "limit_bytes": 5000000000
+    },
+    {
+      "physical_total_bytes": 6442123264,
+      "device_used_bytes": 1252720640,
+      "allocated_bytes": 40717824,
+      "reserved_bytes": 136314880,
+      "peak_allocated_bytes": 41842176,
+      "peak_reserved_bytes": 136314880,
+      "observed_device_peak_bytes": 1252720640,
+      "limit_bytes": 5000000000
+    },
+    {
+      "physical_total_bytes": 6442123264,
+      "device_used_bytes": 1252720640,
+      "allocated_bytes": 40717824,
+      "reserved_bytes": 136314880,
+      "peak_allocated_bytes": 41842176,
+      "peak_reserved_bytes": 136314880,
+      "observed_device_peak_bytes": 1252720640,
+      "limit_bytes": 5000000000
+    }
+  ],
+  "allocation_free_forward": false,
+  "backend": "synthetic_qwen_fp16",
+  "torch_version": "2.7.1+cu126",
+  "cuda_version": "12.6",
+  "transformers_version": "4.47.1",
+  "gpu_name": "NVIDIA GeForce RTX 2060",
+  "batch_size": 1,
+  "max_seq_len": 128,
+  "prompt_tokens": 8,
+  "new_tokens": 8,
+  "warmup_requests": 2,
+  "checkpoint": null,
+  "model_hidden_size": 512,
+  "model_layers": 6,
+  "model_experts": 8,
+  "plan_bytes": {
+    "resident_weights": 18538712,
+    "expert_slabs": 4718592,
+    "kv_cache": 393216,
+    "input_buffers": 3072,
+    "workspace_reserve": 512000000
+  },
+  "planned_total_bytes": 535653592,
+  "gradient_check": {
+    "task_loss": 6.197811603546143,
+    "orthogonality_loss": 4.97580413139076e-06,
+    "finite_gradients": true
+  }
+}
