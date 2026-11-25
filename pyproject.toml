@@ -13,7 +13,8 @@ dependencies = ["numpy>=1.24", "torch>=2.2", "transformers>=4.44,<4.48"]
 moe2council-serve = "examples.serve_council:main"
 
 [project.optional-dependencies]
-cuda = ["ninja>=1.11"]
+cuda = ["ninja>=1.11", "accelerate>=0.26"]
+test = ["pytest>=7"]
 
 [tool.setuptools.packages.find]
 include = ["moe2council*", "core*", "examples*"]

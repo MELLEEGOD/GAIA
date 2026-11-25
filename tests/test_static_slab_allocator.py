@@ -68,8 +68,10 @@ def test_static_slab_reuse_and_stream_ordered_patch():
         allocator.atomic_hot_patch_slab(reused, staging, expected_ring_id=0)
 
     def read_after():
+        # Check every element without a multi-GiB reduction temporary on a 6 GB GPU.
+        dirty_count = sum(chunk.count_nonzero().item() for chunk in replacement.split(1 << 20))
         return (before.cpu(), before_first.cpu(), after_first.cpu(), after_second.cpu(),
-                replacement.count_nonzero().item(), neighbor[0].item())
+                dirty_count, neighbor[0].item())
 
     old, last_read, middle, patched, dirty_count, neighbor_marker = allocator.run_on_compute_stream(read_after)
     assert old.tolist() == [1] * 32

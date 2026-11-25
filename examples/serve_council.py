@@ -20,7 +20,7 @@ import os
 from pathlib import Path
 import sys
 import time
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 import torch
 from transformers import Qwen2Config, Qwen2ForCausalLM
@@ -93,13 +93,12 @@ def load_model_and_tokenizer(args: argparse.Namespace):
                 cache_dir=cache_dir,
                 local_files_only=True,
                 torch_dtype=torch.float16,
-                device_map=args.device,
                 attn_implementation="sdpa",
-            ).eval()
+            ).to(args.device).eval()
             print("[+] Pretrained model loaded successfully.")
             return model, tokenizer, False
         except Exception as e:
-            print(f"[!] Pretrained model unavailable ({e}). Using mock tiny_qwen.")
+            raise RuntimeError("Pretrained weights unavailable; populate .model-cache/hub or use --mock explicitly") from e
 
     print("[*] Initializing tiny_qwen mock model...")
     model = make_tiny_qwen(device=args.device)
@@ -195,6 +194,15 @@ def run_demo(args: argparse.Namespace):
         ("How do neural synapses communicate?", [0.6, 0.6, 0.6]),
     ]
 
+    def publish_patch():
+        down_proj = model.model.layers[-1].mlp.down_proj
+        patch_a = torch.full((down_proj.in_features,), 0.05, device=args.device, dtype=torch.float16)
+        patch_b = torch.full((down_proj.out_features,), 0.02, device=args.device, dtype=torch.float16)
+        engine.patch_adapter(0, patch_a, patch_b, version=7.0, wait=True)
+        marker = engine.get_marker(0)
+        assert marker == 7.0, f"Patch publication failed: marker={marker}"
+        print(f"\n  [Hot-Patch] Ring 0 marker updated to {marker} (verified: True)")
+
     for turn in range(1, args.turns + 1):
         prompt_text, query_emb = prompts[(turn - 1) % len(prompts)]
         if args.prompt and turn == 1:
@@ -213,10 +221,13 @@ def run_demo(args: argparse.Namespace):
         if args.stream:
             print("  Streamed output: ", end="", flush=True)
             streamed_ids = []
-            for token_id in engine.generate_stream(req):
-                streamed_ids.append(token_id)
-                word = tokenizer.decode([token_id])
-                print(f"{word} ", end="", flush=True)
+            with closing(engine.generate_stream(req)) as stream:
+                for token_id in stream:
+                    streamed_ids.append(token_id)
+                    word = tokenizer.decode([token_id])
+                    print(f"{word} ", end="", flush=True)
+                    if turn == 1 and len(streamed_ids) == 1:
+                        publish_patch()
             print()
             token_count = len(streamed_ids)
         else:
@@ -234,27 +245,8 @@ def run_demo(args: argparse.Namespace):
             print(f"  [Metrics] Tokens: {token_count} | Ring: {ring_id} | KV Cached: {cached_len} | Throughput: {tok_s:.1f} tok/s")
             del active_k, session_entry
 
-        # After Turn 1, demonstrate mid-generation rank-1 adapter hot-patching
-        if turn == 1:
-            print("\n  [Mid-Generation Hot-Patch] Hot-patching rank-1 adapter on Ring 0...")
-            down_proj = model.model.layers[-1].mlp.down_proj
-            in_features, out_features = down_proj.in_features, down_proj.out_features
-            patch_a = torch.ones(in_features, device=args.device, dtype=torch.float16) * 0.05
-            patch_b = torch.ones(out_features, device=args.device, dtype=torch.float16) * 0.02
-            patch_version = 7.0
-
-            engine.patch_adapter(
-                ring_id=0,
-                a=patch_a,
-                b=patch_b,
-                target_proj="down_proj",
-                target_layer=-1,
-                version=patch_version,
-                wait=True,
-            )
-            marker = engine.get_marker(ring_id=0, target_proj="down_proj", target_layer=-1)
-            print(f"  [Mid-Generation Hot-Patch] Ring 0 marker updated to {marker} (verified: {marker == patch_version})")
-            del down_proj, patch_a, patch_b
+        if turn == 1 and not args.stream:
+            publish_patch()
         del req
 
     # Clean up novel dynamic ring if one was allocated
@@ -293,9 +285,11 @@ def main():
     parser.add_argument("--tokens", type=int, default=None, help="Max tokens per generation step")
     parser.add_argument("--stream", action="store_true", default=True, help="Enable streaming token generation")
     parser.add_argument("--no-stream", dest="stream", action="store_false", help="Disable streaming token generation")
-    parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="PyTorch compute device")
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda" if torch.cuda.is_available() else "cpu", help="PyTorch compute device")
     parser.add_argument("--backend", type=str, default="native" if torch.cuda.is_available() else "torch", choices=["native", "torch"], help="Serving backend engine")
     args = parser.parse_args()
+    if args.turns < 1 or (args.tokens is not None and args.tokens < 1):
+        parser.error("--turns and --tokens must be positive")
 
     run_demo(args)
 
