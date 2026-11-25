@@ -47,14 +47,22 @@ class MockTokenizer:
         if not words:
             tokens = [1]
         else:
-            tokens = [(abs(hash(w)) % (self.vocab_size - 2)) + 1 for w in words]
+            tokens = [int(w[4:]) if w.startswith("tok_") and w[4:].isdigit() and int(w[4:]) < self.vocab_size
+                      else (abs(hash(w)) % (self.vocab_size - 2)) + 1 for w in words]
         tensor = torch.tensor([tokens], dtype=torch.long)
         return tensor
 
-    def decode(self, tokens: Sequence[int] | torch.Tensor, skip_special_tokens: bool = True) -> str:
+    def decode(self, tokens: Sequence[int] | torch.Tensor, skip_special_tokens: bool = True,
+               clean_up_tokenization_spaces: bool = True) -> str:
         if isinstance(tokens, torch.Tensor):
             tokens = tokens.flatten().tolist()
         return " ".join(f"tok_{t}" for t in tokens)
+
+    def apply_chat_template(self, messages, *, add_generation_prompt=True, return_tensors="pt"):
+        text = "\n".join(f"{message['role']}: {message['content']}" for message in messages)
+        if add_generation_prompt:
+            text += "\nassistant:"
+        return self.encode(text, return_tensors=return_tensors)
 
 
 def make_tiny_qwen(device: str = "cpu") -> Qwen2ForCausalLM:
@@ -80,7 +88,7 @@ def make_tiny_qwen(device: str = "cpu") -> Qwen2ForCausalLM:
 def load_model_and_tokenizer(args: argparse.Namespace):
     """Load pretrained Qwen2.5 checkpoint if available, or initialize mock model."""
     if not args.mock:
-        model_name = "Qwen/Qwen2.5-1.5B-Instruct"
+        model_name = getattr(args, "model", "Qwen/Qwen2.5-1.5B-Instruct")
         cache_dir = ROOT / ".model-cache" / "hub"
         try:
             from transformers import AutoModelForCausalLM, AutoTokenizer
