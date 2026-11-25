@@ -145,6 +145,7 @@ class CouncilEngine:
         self._patch_lock = RLock()
         self._publication_epoch = 0
         self._weights_revision = 0
+        self._patch_count = 0
         for name in ("max_active_sessions", "max_offloaded_sessions", "max_host_bytes"):
             value = getattr(self.config, name)
             if type(value) is not int or value < (1 if name == "max_active_sessions" else 0):
@@ -463,6 +464,7 @@ class CouncilEngine:
                 for key, _, _, _ in prepared:
                     self._adapter_versions[(ring_id, *key)] = next_version
                 self._weights_revision += 1
+                self._patch_count += 1
                 return event
 
         worker = self.hot_patch_bridge.worker
