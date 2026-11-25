@@ -132,10 +132,13 @@ class NativeSamplingTest(unittest.TestCase):
 
         try:
             expected = cycle()
+            # Warm both default-stream reference and compute-stream allocator reuse.
+            self.assertEqual(cycle(), expected)
             torch.cuda.synchronize()
             before = memory()
-            self.assertEqual(cycle(), expected)
-            self.assertEqual(drift(before, memory()), dict(allocated=0, reserved=0, device_used=0))
+            for _ in range(2):
+                self.assertEqual(cycle(), expected)
+                self.assertEqual(drift(before, memory()), dict(allocated=0, reserved=0, device_used=0))
         finally:
             for name in tuple(engine._sessions):
                 engine.close_session(name)

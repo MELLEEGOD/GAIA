@@ -109,7 +109,7 @@ def markdown(report):
         interval = "n/a" if row["median_itl_ms"] is None else f"{row['median_itl_ms']:.3f}"
         lines.append(f"| {mode} | {row['ttft_ms']:.3f} | {interval} | {row['tokens_per_second']:.3f} |")
     lines.extend(("", "Batch TTFT is when its complete result becomes visible; batch per-token ITL is not observable.",
-                  "Request-level TTFT includes graph construction/capture for fresh requests, not model loading.", "",
+                  "Measured requests use a warmed reusable GPU slot; model loading and cold capture are excluded.", "",
                   "| Mode / turn | TTFT ms | tok/s | KV before -> after |", "| --- | ---: | ---: | --- |"))
     for session in report["sessions"]:
         for row in session["turns"]:

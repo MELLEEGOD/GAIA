@@ -11,10 +11,12 @@ import sys
 import tempfile
 from time import perf_counter
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 from core.atomic_io import atomic_write
 
 
-ROOT = Path(__file__).resolve().parents[1]
 BENCHMARKS = ROOT / "benchmarks"
 
 
@@ -49,6 +51,9 @@ def zero_drift(values):
 
 
 def benchmark_passes(name, data):
+    if name == "v3_runtime":
+        from benchmarks.benchmark_v3_runtime import passes
+        return data["status"] == "PASS" and passes(data)
     if name == "streaming":
         sessions = data["sessions"]
         if set(data["summary"]) != {"batch", "stream"}:
@@ -154,12 +159,22 @@ def markdown(report):
             for trial in data["trials"]:
                 details.append(f"Rank {rank}: drift {trial['drift_after_close']}; owned peak {trial['tracked_owned_peak_bytes']} / {trial['device_capacity_bytes']} bytes; device-used saturated: {trial['device_used_saturated']}.")
         lines.extend(("", *details))
+    v3 = report["stages"].get("v3_runtime", {}).get("data")
+    if v3:
+        from benchmarks.benchmark_v3_runtime import markdown as v3_markdown
+        lines.extend(("", v3_markdown(v3)))
     lines.extend(("", "## Evidence and limits", "", f"Per-run evidence: `{report['run_directory']}`.",
                   "CPU pytest, native pytest/unittest, and isolated real-weight tests are included; skips are reported.",
                   "WDDM device-used saturation cannot exclude paging; full-model owned peak budgets are reported separately.",
                   "Batch TTFT means complete-result visibility; batch per-token ITL is not observable.",
                   "Serving rates are slab-projection requests, not concurrent full-model requests.",
                   "Strict memory checks use raw post-close drift, never the post-GC diagnostic.", ""))
+    for note in report.get("qualification_notes", []):
+        lines.extend((note, ""))
+    resumed = report["stages"].get("local", {}).get("data", {}).get("qualification_resume")
+    if resumed:
+        lines.extend((f"Local worker scope: {resumed['scope']}. Serving/decode source: "
+                      f"`{resumed['serving_and_decode_source']}`; cold source: `{resumed['cold_source']}`.", ""))
     for name, stage in report["stages"].items():
         if "error" in stage:
             lines.append(f"- {name}: {stage['error']}")
@@ -212,13 +227,18 @@ def main(argv=None):
             ("intent", "tests/test_intent_decode.py::IntentGraphParityTest::test_real_qwen_intent_logits"),
             ("bundles", "tests/test_adapter_bundles.py::NativeAdapterBundleTest::test_real_live_multi_layer_rank_four_and_eight"),
             ("cli", "tests/test_serve_council_demo.py::ServeCouncilDemoTest::test_real_cuda_native_streaming_two_turns"),
-            ("http", "tests/test_http_server.py::RealWeightHTTPTest::test_real_json_sse_abort_and_zero_drift"))],
+            ("http", "tests/test_http_server.py::RealWeightHTTPTest::test_real_json_sse_abort_and_zero_drift"),
+            ("sampling", "tests/test_sampling.py::NativeSamplingTest::test_real_sampling_graphs_and_zero_drift"),
+            ("text_intents", "tests/test_text_intents.py::NativeTextRoutingTest::test_real_plain_http_routing_without_extra_vram"),
+            ("checkpoints", "tests/test_checkpoints.py::NativeCheckpointRestartTest::test_real_rank_four_eight_native_process_restart"),
+            ("session_cache", "tests/test_session_cache.py::RealSessionCacheTest::test_real_qwen_swaps_prefixes_logits_and_zero_drift"))],
         ("cli_help", [sys.executable, "-m", "examples.serve_council", "--help"], None),
         ("http_help", [sys.executable, "-m", "moe2council.http_server", "--help"], None),
         *[(name, [sys.executable, "benchmarks/" + script, "--output-dir", str(run_directory / name)]
            + (options if args.quick else []), run_directory / name / "summary.json") for name, script, options in (
                ("bundles", "benchmark_adapter_bundles.py", ["--tokens", "40", "--trials", "2"]),
-               ("full_model", "benchmark_full_model_sessions.py", ["--tokens", "32", "--trials", "1"]))],
+               ("full_model", "benchmark_full_model_sessions.py", ["--tokens", "32", "--trials", "1"]),
+               ("v3_runtime", "benchmark_v3_runtime.py", ["--tokens", "16", "--trials", "2"]))],
     ]
     save_report(report, run_directory)
     for name, command, artifact in commands:

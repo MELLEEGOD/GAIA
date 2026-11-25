@@ -30,6 +30,10 @@ logger = logging.getLogger(__name__)
 MAX_BODY_BYTES = 8 * 1024 * 1024
 
 
+class QueueRejected(RuntimeError):
+    """Only admission failures map to HTTP 429."""
+
+
 class CouncilHTTPServer(ThreadingHTTPServer):
     """Own HTTP workers and session lifetimes; the injected model/engine stays caller-owned."""
 
@@ -93,7 +97,7 @@ class CouncilHTTPServer(ThreadingHTTPServer):
                 return
             if len(self.queue) >= self.max_queue:
                 self.metrics.increment("requests_rejected")
-                raise BufferError("Request queue is full")
+                raise QueueRejected("Request queue is full")
             self.queue.append(ticket)
             try:
                 while True:
@@ -105,7 +109,7 @@ class CouncilHTTPServer(ThreadingHTTPServer):
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         self.metrics.increment("requests_rejected")
-                        raise BufferError("Request queue timeout")
+                        raise QueueRejected("Request queue timeout")
                     if self.queue[0] is ticket and self.generation_lock.acquire(blocking=False):
                         self.queue.popleft()
                         return
@@ -307,8 +311,10 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             self._error(403, "Checkpoint filesystem permission denied")
         except OSError as error:
             self._error(503, str(error))
+        except QueueRejected as error:
+            self._error(429, str(error))
         except (RuntimeError, BufferError) as error:
-            self._error(429 if "active generation" in str(error) or isinstance(error, BufferError) else 503, str(error))
+            self._error(503, str(error))
 
     def _chat(self, body):
         engine = self.server.engine
@@ -496,7 +502,7 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                     self.server._prefixes.pop(stale, None)
         except (BrokenPipeError, ConnectionError, socket.timeout):
             outcome = "requests_cancelled"
-        except (ValueError, TypeError, KeyError, OverflowError, RuntimeError) as error:
+        except (ValueError, TypeError, KeyError, OverflowError, RuntimeError, BufferError) as error:
             if started_sse:
                 try:
                     self._sse(dict(error=dict(message=str(error), type="server_error")))

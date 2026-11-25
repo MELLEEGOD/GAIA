@@ -47,6 +47,10 @@ jobs:
           moe2council-serve --help
           moe2council-server --help
 
+      - name: Smoke v3 mock metrics dashboard sampling and SSE usage
+        run: |
+          python -m pytest tests/test_http_server.py -q -k "metrics_prometheus_and_self_contained_dashboard or seeded_sampling_stop_holdback_usage_and_validation"
+
       - name: Run moe2council-serve mock smoke test
         run: |
           moe2council-serve --mock --stream --turns 1 --device cpu --backend torch

@@ -143,6 +143,7 @@ class CouncilEngine:
         if not math.isfinite(self.config.scaling):
             raise ValueError("Adapter scaling must be finite")
         self._patch_lock = RLock()
+        self._request_ring = None
         self._publication_epoch = 0
         self._weights_revision = 0
         self._patch_count = 0
@@ -306,13 +307,15 @@ class CouncilEngine:
         orig_evict = self.control_plane.evict_ring_slab
 
         def _clean_evict_wrapper(ring_id: int, *, force=False) -> bool:
-            # Registered prototypes remain usable until explicitly evicted.
-            if not force and ring_id in self._intent_labels.values():
-                return False
-            if self._sessions and (ring_id < self.config.regions or any(
-                    ring_id in session.get("rings", set()) for session in self._sessions.values())):
-                return False
             with self._patch_lock:
+                # Routing owns the selected page even before an incoming session is published.
+                if self._request_ring is not None and ring_id == self._request_ring:
+                    return False
+                if not force and ring_id in self._intent_labels.values():
+                    return False
+                if self._sessions and (ring_id < self.config.regions or any(
+                        ring_id in session.get("rings", set()) for session in self._sessions.values())):
+                    return False
                 self._clean_ring_adapters_and_markers(ring_id)
                 released = orig_evict(ring_id)
                 if force:
@@ -650,8 +653,14 @@ class CouncilEngine:
                 raise ValueError(f"Intent {request.intent_label!r} has no resident adapter slab")
             similarity = 1.0
 
+        if routed_ring is None:
+            for ring in range(self.config.regions):
+                if ring not in self._ring_pages:
+                    if self.acquire_ring(ring) is None:
+                        raise BufferError("No adapter page available for base routing")
         session = self._sessions.get(request.session_id) if request.session_id is not None else None
         with self._patch_lock, self.compute_stream_context():
+            self._request_ring = routed_ring
             legacy = session is not None and session.get("kernel") is not None and not self.session_cache.owns(session["kernel"])
             kernel = session["kernel"] if legacy else self.session_cache.acquire(request.session_id)
             kernel.select_intent(routed_ring)
@@ -703,6 +712,8 @@ class CouncilEngine:
         try:
             yield
         finally:
+            with self._patch_lock:
+                self._request_ring = None
             self._generation_lock.release()
 
     def close_session(self, session_id: str) -> None:
@@ -719,7 +730,8 @@ class CouncilEngine:
             return
         kernel = session.get("kernel")
         ring_id = session.get("ring_id")
-        if kernel is None or self.session_cache.owns(kernel):
+        managed = kernel is None or self.session_cache.owns(kernel)
+        if managed:
             with self._patch_lock, self.compute_stream_context():
                 self.session_cache.release(session_id)
             kernel = None
@@ -792,7 +804,8 @@ class CouncilEngine:
             except Exception:
                 pass
 
-        gc.collect()
+        if not managed:
+            gc.collect()
 
     def _prepare_request(self, request):
         SamplingConfig.from_request(request)

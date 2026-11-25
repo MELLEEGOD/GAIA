@@ -15,12 +15,14 @@ PyTorch's caching allocator, so qualification measures device-used memory too.
 | Chronological token position | Determines context/KV pages; all prior causal KV remains visible |
 
 Intent-selected eager prefill reads that ring's slab views. Decode uses an
-additional graph captured once against small fixed adapter buffers. Before each
+graph captured once against small fixed adapter buffers. Before each
 replay, the compute stream copies the selected slab slices into those buffers.
 The copy sees ordered NREM updates and also supports pages admitted after capture;
 changing the logical ring changes neither graph identities nor GPU allocations.
-The original base-region graphs remain the no-intent decode path. Pretrained K/V
-copies retain identical dense-model weights; intent selection changes adapters.
+Managed session slots capture only this staging graph, also copying the selected
+base-region factors for no-intent routing. Standalone kernel callers retain the
+original per-region capture API. Pretrained K/V copies retain identical dense-model
+weights; intent selection changes adapters.
 
 ```mermaid
 flowchart LR
@@ -34,7 +36,7 @@ flowchart LR
   K --> G
 ```
 
-One unpadded batch and greedy decoding are supported. `capacity` is the total
+One unpadded batch and request-local sampling are supported. `capacity` is the total
 session sequence limit. The library takes prompt deltas; the HTTP layer constructs
 chat templates and checks transcript prefixes. A turn appends prompt length plus
 returned length minus one because the final returned token has not been evaluated.
@@ -58,8 +60,9 @@ now accepts rank-r factors; rank-one vector inputs remain supported.
 The projection adds `engine_scaling * ((x @ A.T) @ B.T)` at its configured gate
 (`exact`, `ge`, `le`, `always`, `disabled`). Per-patch scaling is folded into B
 before FP16 validation. Markers are metadata, not gates. Use `always` for adapters
-active throughout intent-selected turns; position/trigger configuration is part
-of capture and should remain fixed during a retained graph's lifetime.
+active throughout intent-selected turns. Managed exact/ge/le gates use fixed
+device trigger/enabled buffers, permitting different session triggers without
+recapture. Standalone kernels retain their original fixed-trigger capture behavior.
 
 `patch_bundle` validates every target, shape, rank, duplicate, finite FP16 value,
 marker and slab bound before queueing work or changing version state. Queued work
@@ -85,8 +88,11 @@ original modules on every exit. Streaming retains hooks across yields but releas
 the compute submission guard before yielding to the consumer, allowing NREM
 publication between tokens. Handoffs are recorded at actual adapter/base selection
 points, including transitions from ring 0; only the current turn's records route.
+The resolved adapter page remains protected throughout the generation context,
+including LRU eviction before the incoming session enters the registry. Evicting
+the previous owner cannot remove the incoming request's selected factors.
 
-Retained sessions pin base graph pages and all intent pages they have used.
+Retained and offloaded sessions protect base pages and all intent pages they have used.
 Shared dynamic pages are released only after the last owning session closes.
 Unused/unleased dynamic catalog pages can be evicted at request boundaries;
 registered labels require a live resident page. Manual eviction of a leased ring
@@ -94,8 +100,11 @@ returns false. Close sessions before recycling captured storage.
 
 A plain `break` does not close a retained iterator. Use `contextlib.closing`,
 `iterator.close()`, or `close_session(id)` on the consuming thread. Active
-cross-thread close fails explicitly. Close clears graphs, KV, adapter views and
-cycles and is idempotent. Scrubbing runs in inference mode even when a different
+cross-thread close fails explicitly. Managed close scrubs KV/context, counters,
+handoffs and graph inputs, then returns the slot to a free list. It retains the
+slot's graph and pretrained projection copies as common resident workspace.
+Legacy standalone session cleanup destroys its kernel. Close is idempotent.
+Scrubbing runs in inference mode even when a different
 thread originally created the page. The native compute stream comes from the
 runtime-owned pool so cached tensors can outlive an allocator without naming a
 destroyed stream.
@@ -115,7 +124,12 @@ methods fall back to the existing Torch path. CPU serving does not load the exte
 `moe2council/http_server.py` uses `ThreadingHTTPServer`. Request handlers serve
 health/status/control concurrently, while one persistent inference worker owns
 GPU generation and its reusable CUDA/cuBLAS workspaces. A nonblocking guard returns
-429 with `Retry-After` instead of queueing overlapping generations.
+control to the bounded FIFO admission condition. Defaults are eight queued jobs
+and a 30-second queued timeout. Only a full/timed-out chat queue returns 429 with
+`Retry-After`. Queue order follows validated admission; zero queue capacity
+preserves immediate rejection. Queued disconnects are checked every 25 ms.
+Only the dedicated admission exception maps to 429. Busy checkpoint controls and
+other unavailable resources return 503; they do not masquerade as queue rejection.
 
 The API supports text-only JSON/SSE chat, model listing, health, telemetry and
 asynchronous bundle jobs. It validates JSON/body size and request types before
@@ -128,10 +142,89 @@ and label/embedding objects map to the same engine route.
 The installed tokenizer streamer buffers incomplete words/UTF-8; SSE comments keep
 writes active while text is buffered. Disconnects close generators and sessions
 on their consuming inference thread. Ephemeral sessions close before the terminal
-response. Persistent successful sessions stay resident until explicit Python close
-or shutdown. Shutdown stops handlers, joins inference, drains the owned NREM worker
+response. Persistent successful sessions remain in GPU or bounded host storage
+until explicit close, LRU eviction or shutdown. Active JSON also consumes the
+token generator, permitting cancellation at a forward boundary. Already-submitted
+CUDA forwards cannot be interrupted midway. Shutdown wakes queued handlers, joins inference, drains the owned NREM worker
 and closes retained sessions. An injected engine/model remains caller-owned.
 Recent HTTP patch jobs retain bounded CPU status, not CUDA events or tracebacks.
+
+## Sampling and stop buffering
+
+The captured Qwen forward and its greedy argmax remain unchanged. After replay,
+`TokenSampler` operates on the last logits with request-local generator state.
+Temperature, top-k, shifted-nucleus filtering and repetition masks use device
+tensor operations outside capture. Temperature zero with default penalty bypasses
+sampling and preserves existing greedy bits. Token delivery still requires host
+polling; this is not a claim that the entire generation call is synchronization-free.
+Persistent CPU token history contributes to repetition masking after slot swaps.
+
+`StopBuffer` withholds the longest text suffix that could begin any stop string.
+Full matches terminate text at the earliest stop. A partial suffix flushes only at
+normal end. Engine/HTTP finish reasons distinguish EOS/text stop from length.
+Optional SSE usage follows the finish chunk, precedes `[DONE]`, and has no choices.
+
+## Text routing and checkpoint transactions
+
+Text routing mean-pools selected rows of the existing token embedding table on CPU,
+normalizes the result, and averages normalized seed vectors. Repeated IDs are
+counted deterministically. Separate device-to-CPU and CPU-to-float conversion
+avoids a transient GPU dtype-conversion buffer. Explicit intent wins over automatic
+latest-user-text routing. Registered text/vector prototypes protect their pages
+until explicit eviction. This encoder ignores order and uses no extra model.
+
+Checkpoint version 1 stores canonical JSON state and SHA-256, with base64 raw FP16
+factors. It rejects duplicate JSON keys, nonfinite values, malformed shapes/ranks/
+layers/markers, incompatible layouts/catalogs and slab overflows before mutation.
+Individual bundles preserve neighboring rings; full checkpoints restore catalog,
+prototypes, labels/seeds, versions and dynamic cursor. Pretrained weights/tokenizers
+and session KV are excluded; model/tokenizer identity remains a deployment input.
+
+Atomic writes fsync the temporary file and replace its destination. Windows sharing
+violations receive bounded retries; failures preserve the old file. HTTP paths
+require an explicit sandbox root and reject traversal, drives, reserved names,
+alternate data streams and escaping symlinks. Publication takes generation, patch,
+catalog and compute guards in order, with CPU backup/rollback. A publication epoch
+rejects older queued NREM jobs; a separate weights revision invalidates prefix
+snapshots after every successful patch, including same-version patches.
+
+## Bounded session and prefix storage
+
+`SessionCacheManager` owns lazy fixed GPU slots (default one), active/offloaded LRU
+registries, eight maximum prefix entries and one bounded host byte arena. The host
+arena is pinned on CUDA, pageable on CPU, and accounts for the installed Torch
+pinned allocator's power-of-two rounding. Default cap is 256 MiB; frame count also
+respects eight maximum offloaded sessions plus prefix capacity and scratch. The
+byte cap can reduce effective session/prefix capacity. Metadata is separately
+bounded; session histories cannot exceed the context limit.
+
+Each snapshot contains used per-layer/head KV, context, logits, position, native
+length/update/projection/handoff state, selected intent and triggers. Contiguous
+per-head copies avoid temporary GPU packing. Scratch frame zero preserves an
+incoming host state before freeing its old frame, so a full-pool swap cannot lose
+the incoming session. The outgoing LRU session offloads into a data frame; the
+same GPU addresses are scrubbed and restored. Source buffers synchronize before
+host reuse. Close and eviction scrub host frames. Prefix entries are evicted before
+sessions when space is needed. Evicted delta-only clients must resend full input;
+HTTP transcript bookkeeping discards stale entries and recovers from full messages.
+
+HTTP extracts an exact leading system/developer token prefix. A miss prefills that
+prefix separately and snapshots it before the user suffix; a hit restores those
+same bits. This split on both paths avoids a prefill-shape numerical mismatch.
+Keys contain exact token IDs, routed intent, effective triggers and weight revisions.
+Weight changes remove stale entries on the next shared-prefix request. Prefix
+admission never evicts a retained session merely to cache an optimization.
+`cached_tokens` counts retained or shared-hit tokens, excluding newly computed misses.
+
+## Observability
+
+`/metrics` emits bounded counters, gauges and TTFT/ITL summary sums/counts, with no
+unbounded session/ring labels. Request counters describe validated chat admission;
+TTFT includes queue wait, and ITL measures server token readiness. Decode tok/s is
+the last measured request's post-first-token rate. GPU/host session counts, prefix
+hits/misses, rings, successful engine patch publications and three raw VRAM counters
+are exposed. `/dashboard` polls status and metrics and posts text-intent registrations;
+all values use text content, with no external assets or script dependencies.
 
 ## Evidence
 

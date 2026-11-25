@@ -122,6 +122,36 @@ class SessionCacheTest(unittest.TestCase):
         self.request("a")
         self.assertEqual(len(self.engine.session_cache.slots), 1)
 
+    def test_free_slot_reacquires_evicted_base_pages_without_recapture(self):
+        self.request("a")
+        slot = self.engine._sessions["a"]["kernel"]
+        graphs = slot.decode_graphs
+        self.engine.close_session("a")
+        self.engine.evict_ring(1)
+        self.assertNotIn(1, self.engine._ring_pages)
+        self.request("b")
+        self.assertIn(1, self.engine._ring_pages)
+        self.assertIs(self.engine._sessions["b"]["kernel"], slot)
+        self.assertIs(slot.decode_graphs, graphs)
+
+    def test_lru_keeps_the_incoming_requests_selected_adapter(self):
+        self.engine.config.max_offloaded_sessions = 0
+        self.engine.config.max_host_bytes = 0
+        self.engine.acquire_ring(2)
+        self.engine.intent_matcher.register_prototype(2, [1., 0.])
+        base = self.engine.model.model.layers[-1].mlp.down_proj
+        self.engine.patch_adapter(2, torch.full((4, base.in_features), .02),
+                                  torch.full((base.out_features, 4), .03), version=7, wait=True)
+        first = self.request("old", query_embedding=[1., 0.])
+        expected = self.ordered(lambda: self.engine._ring_pages[2].cpu().clone())
+        logits = self.ordered(lambda: self.engine._sessions["old"]["kernel"].last_decode_logits.cpu().clone())
+        second = self.request("new", query_embedding=[1., 0.])
+        self.assertNotIn("old", self.engine._sessions)
+        self.assertEqual(second.routed_ring, 2)
+        self.assertEqual(first.tokens, second.tokens)
+        self.assertTrue(self.ordered(lambda: torch.equal(expected, self.engine._ring_pages[2].cpu())))
+        self.assertTrue(self.ordered(lambda: torch.equal(logits, self.engine._sessions["new"]["kernel"].last_decode_logits.cpu())))
+
     def test_no_host_budget_and_bad_prefix_are_safe(self):
         self.engine.config.max_host_bytes = 0
         with self.assertRaisesRegex(ValueError, "proper token prefix"):
@@ -179,6 +209,24 @@ class NativeSessionCacheTest(SessionCacheTest):
         def cycle():
             for sid in ("a", "b", "c", "a", "c", "b"):
                 self.request(sid, shared_prefix=(1, 4) if sid not in self.engine._sessions else ())
+            for sid in tuple(self.engine._sessions):
+                self.engine.close_session(sid)
+            manager = self.engine.session_cache
+            evictions = manager.evictions
+            for index in range(10):
+                prefix = (1, index + 2)
+                self.engine.close_session(f"lru-{index}")
+                self.request(f"lru-{index}", tokens=(*prefix, 5), shared_prefix=prefix)
+            self.assertGreater(manager.evictions, evictions)
+            self.assertNotIn("lru-0", self.engine._sessions)
+            self.assertFalse(any(key[0] == (1, 2) for key in manager.prefixes))
+            self.assertLessEqual(len(manager.offloaded), self.engine.config.max_offloaded_sessions)
+            self.assertLessEqual(len(manager.prefixes), 8)
+            self.assertLessEqual(manager.pool.reserved_bytes, self.engine.config.max_host_bytes)
+            request = GenerationRequest(input_ids=torch.tensor([[1, 11, 5]], device=self.device),
+                                        max_new_tokens=3, session_id="lru-hit", shared_prefix=(1, 11))
+            self.engine.generate(request)
+            self.assertEqual(request.cached_tokens, 2)
             for sid in tuple(self.engine._sessions):
                 self.engine.close_session(sid)
         cycle()

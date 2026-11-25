@@ -423,6 +423,21 @@ class HTTPServerTest(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 CouncilHTTPServer(("127.0.0.1", 0), self.engine, **options)
 
+    def test_inference_resource_failure_is_503_and_releases_queue(self):
+        with patch.object(self.engine, "generate_stream", side_effect=BufferError("No adapter page available")):
+            status, _, error = self.request("POST", "/v1/chat/completions", self.completion())
+            self.assertEqual(status, 503)
+            self.assertIn("adapter page", error["error"]["message"])
+            self.idle()
+        with tempfile.TemporaryDirectory() as directory:
+            self.server.checkpoint_dir = Path(directory)
+            with patch.object(self.engine, "load_checkpoint", side_effect=RuntimeError("CouncilEngine has an active generation")):
+                status, headers, _ = self.request("POST", "/v1/council/checkpoints/load", dict(path="state.json"))
+                self.assertEqual(status, 503)
+                self.assertNotIn("Retry-After", headers)
+        self.server.checkpoint_dir = None
+        self.assertEqual(self.request("POST", "/v1/chat/completions", self.completion())[0], 200)
+
     def test_abort_closes_retained_generator_and_session(self):
         original = self.engine.generate_stream
         closed = Event()
@@ -566,6 +581,7 @@ class RealWeightHTTPTest(unittest.TestCase):
             server.server_close()
             for ring in tuple(engine._ring_pages):
                 engine.evict_ring(ring)
+            del server, engine
             gc.collect()
 
 
