@@ -99,6 +99,7 @@ class CouncilHTTPServer(ThreadingHTTPServer):
         return dict(backend=engine.backend, device=str(engine.device), model=self.model_id,
                     active_sessions=list(engine._sessions), generating=self.generation_lock.locked(),
                     session_rings={key: value.get("ring_id") for key, value in engine._sessions.items()},
+                    session_cache=engine.session_cache.status(),
                     resident_rings=rings, leased_rings=engine.control_plane._slab_registry.live_ring_ids(),
                     slab_utilization=dict(leased_pages=len(engine.control_plane._slab_registry),
                                           page_bytes=page_bytes, leased_bytes=len(engine.control_plane._slab_registry) * page_bytes,
@@ -299,9 +300,21 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                 self.server.close_session(session_id)
                 previous = []
             delta = full_ids[:, len(previous):]
+            shared = []
+            if not previous:
+                leading = []
+                for message in messages:
+                    if message["role"] not in ("system", "developer"):
+                        break
+                    leading.append(message)
+                if leading:
+                    candidate = engine.tokenizer.apply_chat_template(leading, add_generation_prompt=False,
+                                                                     return_tensors="pt")[0].tolist()
+                    if len(candidate) < len(full) and full[:len(candidate)] == candidate:
+                        shared = candidate
             request = GenerationRequest(input_ids=delta, max_new_tokens=count, session_id=session_id,
                                         **intent_args, **{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body},
-                                        stop=body.get("stop"))
+                                        stop=body.get("stop"), shared_prefix=shared)
             completion_id, created = "chatcmpl-" + uuid4().hex, int(time.time())
             tokens = []
 
@@ -311,7 +324,7 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
 
             def usage():
                 return dict(prompt_tokens=len(full), completion_tokens=len(tokens), total_tokens=len(full) + len(tokens),
-                            prompt_tokens_details=dict(cached_tokens=len(previous)))
+                            prompt_tokens_details=dict(cached_tokens=request.cached_tokens))
 
             if body.get("stream"):
                 iterator = engine.generate_stream(request)
@@ -374,6 +387,9 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             succeeded = True
             if persistent is not None:
                 self.server._prefixes[session_id] = full + tokens[:-1]
+            for stale in tuple(self.server._prefixes):
+                if stale not in engine._sessions:
+                    self.server._prefixes.pop(stale, None)
         except (BrokenPipeError, ConnectionError, socket.timeout):
             pass
         except (ValueError, TypeError, KeyError, OverflowError, RuntimeError) as error:
@@ -409,6 +425,9 @@ def main(argv=None):
     parser.add_argument("--backend", choices=("torch", "native"), default="native")
     parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
     parser.add_argument("--auto-intent", action="store_true", help="Route the latest user text using the model embedding table")
+    parser.add_argument("--max-active-sessions", type=int, default=1)
+    parser.add_argument("--max-offloaded-sessions", type=int, default=8)
+    parser.add_argument("--max-host-bytes", type=int, default=256 * 1024 * 1024)
     parser.add_argument("--checkpoint-dir", type=Path, help="Sandbox directory for HTTP checkpoint controls")
     parser.add_argument("--checkpoint", type=Path, help="Preload an adapter or council checkpoint before listening")
     parser.add_argument("--rank", type=int, choices=(1, 4, 8), default=1)
@@ -425,6 +444,8 @@ def main(argv=None):
         eos = getattr(tokenizer, "eos_token_id", None)
     engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(
         capacity=512, regions=1, rank=args.rank, auto_intent=args.auto_intent, target_layers=args.target_layers,
+        max_active_sessions=args.max_active_sessions, max_offloaded_sessions=args.max_offloaded_sessions,
+        max_host_bytes=args.max_host_bytes,
         device=args.device, backend=args.backend, trigger_mode="always",
         eos_token_ids=() if eos is None else tuple(eos) if isinstance(eos, list) else (eos,)))
     if args.checkpoint is not None:

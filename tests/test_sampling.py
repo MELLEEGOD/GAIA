@@ -116,7 +116,7 @@ class NativeSamplingTest(unittest.TestCase):
                 first = engine.generate(GenerationRequest(**params, session_id="seed-a"))
                 second = list(engine.generate_stream(GenerationRequest(**params, session_id="seed-b")))
                 self.assertEqual(first.tokens, second)
-                kernel = engine._sessions["seed-a"]["kernel"]
+                kernel = engine._sessions["seed-b"]["kernel"]
                 graphs = [id(graph) for graph, _ in kernel.decode_graphs]
                 greedy = engine.generate(GenerationRequest(input_ids=ids, max_new_tokens=4, session_id="seed-a"))
                 self.assertEqual(graphs, [id(graph) for graph, _ in kernel.decode_graphs])

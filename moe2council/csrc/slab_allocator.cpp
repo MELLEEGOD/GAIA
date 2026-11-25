@@ -9,6 +9,7 @@
 #include <shared_mutex>
 #include <array>
 #include <vector>
+#include <tuple>
 
 torch::Tensor ring_forward_cuda(torch::Tensor hidden, torch::Tensor weight);
 void ring_kv_append_cuda(torch::Tensor key, torch::Tensor value,
@@ -118,6 +119,8 @@ class RegionalCache {
                     "Use the construction CUDA stream");
     }
 public:
+    using State = std::tuple<int64_t, int64_t, int64_t, int64_t, int64_t,
+                             std::vector<std::array<int64_t, 4>>>;
     RegionalCache(int64_t layers, int64_t heads, int64_t dim, int64_t hidden,
                   int64_t pages, int64_t page_tokens, int64_t rings, bool half)
         : stream(c10::cuda::getCurrentCUDAStream()), lengths(layers, 0),
@@ -208,6 +211,45 @@ public:
     std::vector<std::array<int64_t, 4>> handoffs() { check(); return transitions; }
     int64_t update_count() { return updates; }
     int64_t projection_count() { return projections; }
+    State state() {
+        std::lock_guard<std::mutex> lock(mutex);
+        check();
+        for (const auto length : lengths) TORCH_CHECK(length == lengths[0], "KV layer lengths diverged");
+        return {lengths[0], updates, projections, active_ring, context_start, transitions};
+    }
+    void restore_state(const State& state) {
+        std::lock_guard<std::mutex> lock(mutex);
+        check();
+        const auto length = std::get<0>(state), restored_updates = std::get<1>(state);
+        const auto restored_projections = std::get<2>(state), ring = std::get<3>(state), start = std::get<4>(state);
+        auto restored_transitions = std::get<5>(state);
+        TORCH_CHECK(length >= 0 && length <= kv.size(3) && restored_updates >= 0 && restored_projections >= 0
+                    && ring >= -1 && ring < regions && start >= 0
+                    && start <= std::max(kv.size(3), regions * page_size), "Invalid KV state metadata");
+        for (const auto& transition : restored_transitions) {
+            TORCH_CHECK(transition[0] >= 0 && transition[0] < kv.size(3)
+                        && transition[1] >= -1 && transition[1] < regions
+                        && transition[2] >= 0 && transition[2] < regions
+                        && transition[3] == transition[0] / page_size, "Invalid KV state handoff");
+        }
+        std::fill(lengths.begin(), lengths.end(), length);
+        updates = restored_updates;
+        projections = restored_projections;
+        active_ring = ring;
+        context_start = start;
+        transitions.swap(restored_transitions);
+    }
+    void clear() {
+        std::lock_guard<std::mutex> lock(mutex);
+        check();
+        c10::cuda::CUDAGuard guard(kv.device());
+        kv.zero_();
+        context.zero_();
+        std::fill(lengths.begin(), lengths.end(), 0);
+        updates = projections = context_start = 0;
+        active_ring = -1;
+        transitions.clear();
+    }
     // Graph capture freezes addresses/shapes; positions remain device tensors.
     torch::Tensor graph_context(torch::Tensor source, torch::Tensor pos) {
         check();
@@ -284,5 +326,8 @@ void bind_ring_pages(pybind11::module_& m) {
         .def("graph_update", &RegionalCache::graph_update)
         .def("graph_ring", &RegionalCache::graph_ring)
         .def("graph_restore", &RegionalCache::graph_restore)
-        .def("graph_commit", &RegionalCache::graph_commit);
+        .def("graph_commit", &RegionalCache::graph_commit)
+        .def("state", &RegionalCache::state)
+        .def("restore_state", &RegionalCache::restore_state)
+        .def("clear", &RegionalCache::clear);
 }

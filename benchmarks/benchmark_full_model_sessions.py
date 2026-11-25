@@ -289,6 +289,7 @@ def main(argv=None):
     for rank in args.ranks:
         engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(
             capacity=max(384, 3 * args.tokens + 192), regions=1, device="cuda", backend="native",
+            max_active_sessions=2,
             target_layers=(-2, -1), rank=rank, trigger_mode="always",
             eos_token_ids=() if eos is None else tuple(eos) if isinstance(eos, list) else (eos,)), allocator=allocator)
         if engine.backend != "native":

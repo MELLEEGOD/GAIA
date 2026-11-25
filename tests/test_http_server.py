@@ -206,7 +206,32 @@ class HTTPServerTest(unittest.TestCase):
         self.assertEqual(kernel.intent_ring, 0)
         self.request("POST", "/v1/chat/completions", self.completion(), headers)
         self.idle()
-        self.assertIsNot(self.engine._sessions["conversation"]["kernel"], kernel)
+        self.assertIs(self.engine._sessions["conversation"]["kernel"], kernel)
+        self.assertEqual(kernel.cache.get_seq_length(), length)
+
+    def test_shared_system_prefix_across_three_sessions_and_borrowed_engine_restart(self):
+        hits_before = self.engine.session_cache.hits
+        body = dict(self.completion(), messages=[dict(role="system", content="Be brief and precise"),
+                                                dict(role="user", content="Say hello")])
+        responses = []
+        for sid in ("a", "b", "c"):
+            status, _, response = self.request("POST", "/v1/chat/completions", body,
+                                               {"X-Council-Session": sid})
+            self.assertEqual(status, 200)
+            responses.append(response)
+            self.idle()
+        self.assertEqual(responses[0]["usage"]["prompt_tokens_details"]["cached_tokens"], 0)
+        self.assertGreater(responses[1]["usage"]["prompt_tokens_details"]["cached_tokens"], 0)
+        self.assertEqual([row["choices"][0]["message"] for row in responses], [responses[0]["choices"][0]["message"]] * 3)
+        telemetry = self.request("GET", "/v1/council/status")[2]["session_cache"]
+        self.assertEqual(telemetry["gpu_slots"], 1)
+        self.assertEqual(telemetry["offloaded_sessions"], 2)
+        self.assertEqual(telemetry["prefix_hits"], hits_before + 2)
+        self.server.shutdown()
+        self.thread.join(10)
+        self.server.server_close()
+        self.start_server()
+        self.assertEqual(self.request("POST", "/v1/chat/completions", body)[0], 200)
 
     def test_async_bundle_endpoint_between_turns_and_invalid_rejection(self):
         headers = {"X-Council-Session": "patch-turns"}

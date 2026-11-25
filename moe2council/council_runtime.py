@@ -65,6 +65,9 @@ class CouncilEngineConfig:
     max_new_tokens: int = 64
     eos_token_ids: Sequence[int] = ()
     auto_intent: bool = False
+    max_active_sessions: int = 1
+    max_offloaded_sessions: int = 8
+    max_host_bytes: int = 256 * 1024 * 1024
 
 
 @dataclass
@@ -88,6 +91,8 @@ class GenerationRequest:
     stop: Optional[Union[str, Sequence[str]]] = None
     intent_text: Optional[str] = None
     finish_reason: Optional[str] = field(default=None, init=False)
+    shared_prefix: Sequence[int] = ()
+    cached_tokens: int = field(default=0, init=False)
 
 
 @dataclass
@@ -139,6 +144,11 @@ class CouncilEngine:
             raise ValueError("Adapter scaling must be finite")
         self._patch_lock = RLock()
         self._publication_epoch = 0
+        self._weights_revision = 0
+        for name in ("max_active_sessions", "max_offloaded_sessions", "max_host_bytes"):
+            value = getattr(self.config, name)
+            if type(value) is not int or value < (1 if name == "max_active_sessions" else 0):
+                raise ValueError(f"Invalid {name}")
 
         # Device determination
         if self.config.device is not None:
@@ -207,6 +217,8 @@ class CouncilEngine:
 
         # Multi-turn persistent sessions: session_id -> {"kernel": kernel, "ring_id": ring_id, "active": True}
         self._sessions: Dict[str, Dict[str, Any]] = {}
+        from .session_cache import SessionCacheManager
+        self.session_cache = SessionCacheManager(self)
         self._intent_labels: Dict[str, int] = {}
         self._intent_seed_texts: Dict[str, List[str]] = {}
         self._generation_lock = Lock()
@@ -284,6 +296,7 @@ class CouncilEngine:
                 self.control_plane.evict_ring_slab(ring_id)
                 raise ValueError("Adapter layout exceeds the physical slab page")
             self._ring_pages[ring_id] = view
+            self._weights_revision += 1
             self.control_plane._next_dynamic_ring_id = max(self.control_plane._next_dynamic_ring_id, ring_id + 1)
             return view
 
@@ -314,6 +327,7 @@ class CouncilEngine:
         """Zero out all adapter factor slices and reset version markers for ring_id."""
         page_tensor = self._ring_pages.get(ring_id)
         if page_tensor is not None:
+            self._weights_revision += 1
             @torch.inference_mode()
             def _zero_all():
                 for layout in self._adapter_layouts.values():
@@ -448,6 +462,7 @@ class CouncilEngine:
                     torch.cuda.current_stream(self.device).wait_event(event)
                 for key, _, _, _ in prepared:
                     self._adapter_versions[(ring_id, *key)] = next_version
+                self._weights_revision += 1
                 return event
 
         worker = self.hot_patch_bridge.worker
@@ -634,16 +649,19 @@ class CouncilEngine:
             similarity = 1.0
 
         session = self._sessions.get(request.session_id) if request.session_id is not None else None
-        kernel = session["kernel"] if session is not None else self.create_kernel(trigger=request.trigger)
-        kernel.select_intent(routed_ring)
-        if request.trigger is not None:
-            for _, _, _, adapter in kernel.live_replacements:
-                adapter.trigger = request.trigger
+        with self._patch_lock, self.compute_stream_context():
+            legacy = session is not None and session.get("kernel") is not None and not self.session_cache.owns(session["kernel"])
+            kernel = session["kernel"] if legacy else self.session_cache.acquire(request.session_id)
+            kernel.select_intent(routed_ring)
+            if request.trigger is not None:
+                for adapter in kernel.adapters:
+                    adapter.set_trigger(request.trigger)
         if request.session_id is not None:
             if session is None:
                 kernel.allow_reentry = True
                 session = {"kernel": kernel, "active": True, "rings": set(), "token_history": []}
                 self._sessions[request.session_id] = session
+            session["kernel"] = kernel
             session["ring_id"] = routed_ring
             if routed_ring is not None:
                 session["rings"].add(routed_ring)
@@ -694,9 +712,15 @@ class CouncilEngine:
             session["stream"].close()
         session = self._sessions.pop(session_id, None)
         if session is None:
+            with self.compute_stream_context():
+                self.session_cache.release(session_id)
             return
         kernel = session.get("kernel")
         ring_id = session.get("ring_id")
+        if kernel is None or self.session_cache.owns(kernel):
+            with self._patch_lock, self.compute_stream_context():
+                self.session_cache.release(session_id)
+            kernel = None
         if kernel is not None:
             if getattr(kernel, "_hook", None) is not None:
                 try:
@@ -774,6 +798,8 @@ class CouncilEngine:
         if stops and self.tokenizer is None:
             raise ValueError("Tokenizer required for text stop sequences")
         request.finish_reason = None
+        if request.trigger is not None and (type(request.trigger) is not int or not -(2**63) <= request.trigger < 2**63):
+            raise ValueError("Use a signed 64-bit integer trigger")
         if request.input_ids is not None:
             input_ids = request.input_ids
         elif request.prompt is not None:
@@ -792,6 +818,19 @@ class CouncilEngine:
         if (input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1
                 or input_ids.dtype != torch.long):
             raise ValueError("Use a nonempty single prompt of integer token IDs")
+        prefix = request.shared_prefix
+        if not isinstance(prefix, (list, tuple)) or any(type(token) is not int for token in prefix):
+            raise ValueError("Use integer shared prefix tokens")
+        if prefix and (len(prefix) >= input_ids.shape[1] or input_ids[0, :len(prefix)].tolist() != list(prefix)):
+            raise ValueError("Shared prefix must be a proper token prefix of the input")
+        session = self._sessions.get(request.session_id)
+        length = (session["kernel"].cache.get_seq_length() if session and session.get("kernel") is not None
+                  else self.session_cache.offloaded[request.session_id].length if request.session_id in self.session_cache.offloaded else 0)
+        if length + input_ids.shape[1] + max_new_tokens > math.ceil(self.config.capacity / self.config.page_size) * self.config.page_size:
+            raise ValueError("Prompt plus generation exceeds the cache capacity")
+        if prefix and length:
+            raise ValueError("Shared prefixes require a fresh session")
+        request.cached_tokens = 0
         return input_ids, max_new_tokens, eos
 
     def generate_stream(self, request: GenerationRequest) -> Iterator[int]:
@@ -802,12 +841,20 @@ class CouncilEngine:
 
                 is_persistent = request.session_id is not None
                 kernel, _, _, _ = self._request_kernel(request)
+                full_input_ids = input_ids
+                try:
+                    with self._patch_lock, self.compute_stream_context():
+                        input_ids = self.session_cache.prepare_prefix(kernel, request, input_ids)
+                except BaseException:
+                    self.close_session(request.session_id)
+                    raise
 
                 if is_persistent:
                     self._sessions[request.session_id]["stream"] = stream_ref()
                     self._sessions[request.session_id]["stream_thread"] = get_ident()
                 history = self._sessions[request.session_id].get("token_history", []) if is_persistent else []
-                handoff_start = len(kernel.handoffs)
+                sampling_history = history + full_input_ids[0, :full_input_ids.shape[1] - input_ids.shape[1]].tolist()
+                handoff_start = 0 if request.shared_prefix else len(kernel.handoffs)
                 self.control_plane.begin_request()
                 self._active_kernel = kernel
                 generated = []
@@ -821,7 +868,7 @@ class CouncilEngine:
 
                         tokens = greedy_generate_stream(
                             self.model, input_ids, kernel=kernel,
-                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=history,
+                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history,
                         )
                         request.finish_reason = "length"
                         while True:
@@ -856,7 +903,10 @@ class CouncilEngine:
                     if is_persistent and request.session_id in self._sessions:
                         self._sessions[request.session_id].pop("stream", None)
                         if generated:
-                            self._sessions[request.session_id]["token_history"] = history + input_ids[0].tolist() + generated
+                            self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + generated
+                    if not is_persistent:
+                        with self.compute_stream_context():
+                            self.session_cache.release(None)
 
         stream = _stream_generator()
         stream_ref = weakref.ref(stream)
@@ -885,10 +935,18 @@ class CouncilEngine:
             # 2. Session retrieval or Intent routing through Predetermined Council
             is_persistent = request.session_id is not None
             kernel, routed_ring, similarity, is_new_ring = self._request_kernel(request)
+            full_input_ids = input_ids
+            try:
+                with self._patch_lock, self.compute_stream_context():
+                    input_ids = self.session_cache.prepare_prefix(kernel, request, input_ids)
+            except BaseException:
+                self.close_session(request.session_id)
+                raise
 
-            handoff_start = len(kernel.handoffs)
+            handoff_start = 0 if request.shared_prefix else len(kernel.handoffs)
 
             history = self._sessions[request.session_id].get("token_history", []) if is_persistent else []
+            sampling_history = history + full_input_ids[0, :full_input_ids.shape[1] - input_ids.shape[1]].tolist()
 
             # 3. Create kernel & execute generation
             def _run_generation():
@@ -901,7 +959,7 @@ class CouncilEngine:
                     if request.stop:
                         gen_tokens = []
                         iterator = greedy_generate_stream(self.model, input_ids, kernel=kernel,
-                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=history)
+                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history)
                         try:
                             for token in iterator:
                                 gen_tokens.append(token)
@@ -917,7 +975,7 @@ class CouncilEngine:
                             max_new_tokens=max_new_tokens,
                             eos_token_ids=eos,
                             sampling=SamplingConfig.from_request(request),
-                            sampling_history=history,
+                            sampling_history=sampling_history,
                         )
                     try:
                         ver_metrics = kernel.verify()
@@ -940,7 +998,7 @@ class CouncilEngine:
 
                 active_ring = act_ring if act_ring is not None else (routed_ring or 0)
                 if is_persistent:
-                    self._sessions[request.session_id]["token_history"] = history + input_ids[0].tolist() + tokens
+                    self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + tokens
             finally:
                 self._active_kernel = None
 
@@ -954,6 +1012,9 @@ class CouncilEngine:
                 self.control_plane.route(transitions, region_probabilities=region_probs)
         finally:
             self.control_plane.end_request()
+            if request.session_id is None:
+                with self.compute_stream_context():
+                    self.session_cache.release(None)
 
         # 5. Decode text if tokenizer is present
         text = None
