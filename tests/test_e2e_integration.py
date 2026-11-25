@@ -1,11 +1,11 @@
-"""tests/test_e2e_integration.py — End-to-End integration tests.
+ï»¿"""tests/test_e2e_integration.py â€” End-to-End integration tests.
 
 Simulates the Predetermined Council receiving conversational intents and
 exercises the full GAIA pipeline:
 
-  intent embedding ? IntentMatcher (85 % threshold) ? Dynamic Ring Genesis
-                   ? acquire_slab() ? route() ADDF ? evict_ring_slab()
-                   ? NREM hot-patch via make_hot_patch_task()
+  intent embedding â†’ IntentMatcher (85 % threshold) â†’ Dynamic Ring Genesis
+                   â†’ acquire_slab() â†’ route() ADDF â†’ evict_ring_slab()
+                   â†’ NREM hot-patch via make_hot_patch_task()
 
 All tests run **without** real CUDA.  A ``FakeAllocator`` mirrors the
 ``StaticSlabAllocator`` contract from ``csrc/bindings.cpp`` deterministically.
@@ -36,16 +36,16 @@ from core.neural_os_control import (
 from core.wake_sleep import NREMKnowledgeSeedingWorker, make_hot_patch_task
 
 # ---------------------------------------------------------------------------
-# FakeAllocator — deterministic CPU-only stand-in for StaticSlabAllocator
+# FakeAllocator â€” deterministic CPU-only stand-in for StaticSlabAllocator
 # ---------------------------------------------------------------------------
 
 
 class FakeAllocator:
     """CPU-side fake that mirrors the ``StaticSlabAllocator`` bindings contract.
 
-    * ``acquire_slab(ring_id)`` ? ``(page_id, mock_tensor_view)``
-    * ``release_slab(page_id)`` — asserts page was acquired
-    * ``atomic_hot_patch_slab(page_id, staging, copy_bytes=None)`` — records call
+    * ``acquire_slab(ring_id)`` â†’ ``(page_id, mock_tensor_view)``
+    * ``release_slab(page_id)`` â€” asserts page was acquired
+    * ``atomic_hot_patch_slab(page_id, staging, copy_bytes=None)`` â€” records call
       and returns immediately (simulating async CUDA queue behaviour)
     """
 
@@ -54,7 +54,7 @@ class FakeAllocator:
     def __init__(self) -> None:
         self._next_page: int = 0
         self._free: List[int] = []
-        self._owners: dict[int, int] = {}  # page_id ? ring_id
+        self._owners: dict[int, int] = {}  # page_id â†’ ring_id
         self._page_views: dict[int, MagicMock] = {}
 
         # Inspection lists (checked by tests)
@@ -68,7 +68,7 @@ class FakeAllocator:
 
     @property
     def pool_bytes(self) -> int:
-        return self._PAGE_BYTES * 32  # 2 GB pool (32 × 64 MB pages)
+        return self._PAGE_BYTES * 32  # 2 GB pool (32 Ã— 64 MB pages)
 
     @property
     def page_bytes(self) -> int:
@@ -93,7 +93,7 @@ class FakeAllocator:
             # Build a mock tensor view that satisfies the NREM code paths.
             view = MagicMock(name=f"slab_view[page={page_id}]")
             view.numel.return_value = self._PAGE_BYTES // 2  # fp16 element count
-            view.device = "cpu"
+            view.device = "cuda:0"
             self._page_views[page_id] = view
             return page_id, view
 
@@ -125,14 +125,14 @@ class FakeAllocator:
 # Shared intent vectors
 # ---------------------------------------------------------------------------
 
-# 4 orthogonal unit vectors ? pairwise cosine similarity = 0.0 (< 85 %)
-# 5th intent is very close to the 1st ? cosine similarity ˜ 0.9995 (= 85 %)
+# 4 orthogonal unit vectors â†’ pairwise cosine similarity = 0.0 (< 85 %)
+# 5th intent is very close to the 1st â†’ cosine similarity â‰ˆ 0.9995 (â‰¥ 85 %)
 INTENTS: List[Tuple[str, List[float]]] = [
     ("factual_query",    [1.0, 0.0, 0.0, 0.0]),
     ("creative_writing", [0.0, 1.0, 0.0, 0.0]),
     ("code_generation",  [0.0, 0.0, 1.0, 0.0]),
     ("emotional_support",[0.0, 0.0, 0.0, 1.0]),
-    # ~2° offset from factual_query — well above 85 % threshold
+    # ~2Â° offset from factual_query â€” well above 85 % threshold
     ("factual_query_2",  [0.9995, 0.0316, 0.0, 0.0]),
 ]
 
@@ -157,7 +157,7 @@ def _make_plane(
 
 
 # ===========================================================================
-# TestIntentMatcherRouting — 85 % threshold rule
+# TestIntentMatcherRouting â€” 85 % threshold rule
 # ===========================================================================
 
 
@@ -204,7 +204,7 @@ class TestIntentMatcherRouting:
         )
 
     def test_fifth_similar_intent_reuses_existing_ring(self) -> None:
-        """5th intent (˜ factual_query) must match and NOT spawn a new ring."""
+        """5th intent (â‰ˆ factual_query) must match and NOT spawn a new ring."""
         plane, allocator = _make_plane()
 
         # Establish 4 rings.
@@ -259,7 +259,7 @@ class TestIntentMatcherRouting:
 
 
 # ===========================================================================
-# TestSlabLifecycle — acquire / evict mechanics
+# TestSlabLifecycle â€” acquire / evict mechanics
 # ===========================================================================
 
 
@@ -323,7 +323,7 @@ class TestSlabLifecycle:
 
 
 # ===========================================================================
-# TestADDFEviction — decay-triggered VRAM release
+# TestADDFEviction â€” decay-triggered VRAM release
 # ===========================================================================
 
 
@@ -358,7 +358,7 @@ class TestADDFEviction:
         plane, allocator = _make_plane(num_rings=3, eviction_threshold=0.05)
 
         plane.acquire_ring_slab(1)
-        # Ring 1 weight = 0.6 — well above 0.05.
+        # Ring 1 weight = 0.6 â€” well above 0.05.
         plane.graph.decay_schedule.inject([0.2, 0.6, 0.2])
 
         plane.begin_request()
@@ -385,7 +385,7 @@ class TestADDFEviction:
 
 
 # ===========================================================================
-# TestNREMHotPatch — make_hot_patch_task + NREMKnowledgeSeedingWorker
+# TestNREMHotPatch â€” make_hot_patch_task + NREMKnowledgeSeedingWorker
 # ===========================================================================
 
 
@@ -416,7 +416,7 @@ class TestNREMHotPatch:
         """make_hot_patch_task must silently skip when ring has no live slab."""
         plane, allocator = _make_plane()
 
-        # ring_id=999 was never acquired — slab_entry returns None.
+        # ring_id=999 was never acquired â€” slab_entry returns None.
         task = make_hot_patch_task(plane, 999, [0.1, 0.2, 0.3])
 
         with NREMKnowledgeSeedingWorker(name="skip_worker") as worker:
@@ -433,16 +433,16 @@ class TestNREMHotPatch:
         # (In CPU mode acquire_ring_slab is a no-op, so we do it via dict access.)
         # In CPU mode, route_intent still spawns a ring but stores no entry.
         ring_id, _, _ = plane.route_intent(INTENTS[0][1])
-        # slab_entry returns None in CPU mode — the task should still not crash.
+        # slab_entry returns None in CPU mode â€” the task should still not crash.
         task = make_hot_patch_task(plane, ring_id, [0.1] * 32)
 
         with NREMKnowledgeSeedingWorker(name="cpu_worker") as worker:
             worker.submit_and_wait(task, timeout=5.0)
-        # No assertion needed — just must not raise.
+        # No assertion needed â€” just must not raise.
 
 
 # ===========================================================================
-# TestNonBlocking — submit() must not block the main thread
+# TestNonBlocking â€” submit() must not block the main thread
 # ===========================================================================
 
 
@@ -508,7 +508,7 @@ class TestNonBlocking:
 
 
 # ===========================================================================
-# TestFullE2ELifecycle — 5 intents through the entire GAIA pipeline
+# TestFullE2ELifecycle â€” 5 intents through the entire GAIA pipeline
 # ===========================================================================
 
 
@@ -556,8 +556,8 @@ class TestFullE2ELifecycle:
         )
 
     def test_full_request_lifecycle_with_nrem_patch(self) -> None:
-        """Full lifecycle: route_intent × 5 ? begin_request ? route × 3
-        ? end_request ? NREM hot-patch.
+        """Full lifecycle: route_intent Ã— 5 â†’ begin_request â†’ route Ã— 3
+        â†’ end_request â†’ NREM hot-patch.
 
         No assertion should block; the NREM worker resolves asynchronously.
         """
@@ -570,7 +570,7 @@ class TestFullE2ELifecycle:
             if ring_id not in ring_ids:
                 ring_ids.append(ring_id)
 
-        assert len(ring_ids) == 4   # 5 intents ? 4 unique rings
+        assert len(ring_ids) == 4   # 5 intents â†’ 4 unique rings
 
         # Phase 2: Inference request.
         plane.begin_request(initial_context=[1.0, 0.0, 0.0, 0.0])
