@@ -11,6 +11,7 @@ dependencies = ["numpy>=1.24", "torch>=2.2", "transformers>=4.44,<4.48"]
 
 [project.scripts]
 moe2council-serve = "examples.serve_council:main"
+moe2council-server = "moe2council.http_server:main"
 
 [project.optional-dependencies]
 cuda = ["ninja>=1.11", "accelerate>=0.26"]

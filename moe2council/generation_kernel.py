@@ -15,7 +15,7 @@ from torch import nn
 from torch.nn import functional as F
 from transformers.cache_utils import Cache
 
-from .native_slab import RingPageManager, load_native
+from .native_slab import RingPageManager, format_rank_one_payload, load_native
 
 
 class _NativeStorageView:
@@ -175,12 +175,12 @@ class SlabLinear(nn.Module):
 
 
 class LiveRankOneProjection(nn.Module):
-    """First-class mid-generation rank-1 LoRA projection with live CUDA graph support.
+    """Live rank-r LoRA projection; the historical rank-one class name stays compatible.
 
     Wraps a base linear projection (e.g. an MLP down_proj) and applies rank-1 weight
     corrections:
-        delta = (hidden @ a^T) * b
-    where rank-1 factors `a` [1, in_features] and `b` [out_features] are fixed-address
+        delta = (hidden @ a^T) @ b^T
+    Factors `a` [rank, in_features] and `b` [out_features, rank] are fixed-address
     views into slab page memory (e.g. allocated via StaticSlabAllocator).
 
     Key architectural capabilities:
@@ -204,6 +204,7 @@ class LiveRankOneProjection(nn.Module):
         offset: int = 0,
         scaling: float = 1.0,
         pages: Optional[Union[Dict[int, Any], Sequence[Any]]] = None,
+        rank: int = 1,
     ):
         super().__init__()
         self.base = base
@@ -212,6 +213,9 @@ class LiveRankOneProjection(nn.Module):
         self.trigger_mode = trigger_mode
         self.offset = offset
         self.scaling = scaling
+        if type(rank) is not int or rank < 1:
+            raise ValueError("Adapter rank must be a positive integer")
+        self.rank = rank
 
         self.in_features = getattr(base, "in_features", None)
         self.out_features = getattr(base, "out_features", None)
@@ -222,7 +226,7 @@ class LiveRankOneProjection(nn.Module):
             else:
                 raise ValueError("Base module must expose in_features and out_features")
 
-        self.marker_index = (self.in_features + self.out_features) if marker_index is None else marker_index
+        self.marker_index = rank * (self.in_features + self.out_features) if marker_index is None else marker_index
         self.pages = pages
         self._page_tensor: Optional[torch.Tensor] = None
         self.a: Optional[torch.Tensor] = None
@@ -238,7 +242,7 @@ class LiveRankOneProjection(nn.Module):
     @property
     def numel_required(self) -> int:
         """Total slab elements required for rank-1 factors a, b, and the version marker."""
-        return self.in_features + self.out_features + 1
+        return self.rank * (self.in_features + self.out_features) + 1
 
     def set_page(self, page: Union[torch.Tensor, Any]):
         """Bind a live fixed-slab page memory buffer to this projection."""
@@ -251,15 +255,18 @@ class LiveRankOneProjection(nn.Module):
                 raise ValueError(f"Offset {self.offset} exceeds tensor size {tensor.numel()}")
             tensor = tensor[self.offset:]
 
-        min_elements = self.in_features + self.out_features
+        min_elements = self.rank * (self.in_features + self.out_features)
         if tensor.numel() < min_elements:
             raise ValueError(
                 f"Page slab tensor must contain at least {min_elements} elements, got {tensor.numel()}"
             )
 
         self._page_tensor = tensor
-        self.a = tensor[:self.in_features].view(1, -1)
-        self.b = tensor[self.in_features:self.in_features + self.out_features]
+        split = self.rank * self.in_features
+        self.a = tensor[:split].view(self.rank, self.in_features)
+        self.b = tensor[split:min_elements]
+        if self.rank != 1:
+            self.b = self.b.view(self.out_features, self.rank)
 
         if tensor.numel() > self.marker_index:
             self.marker_tensor = tensor[self.marker_index:self.marker_index + 1]
@@ -308,8 +315,12 @@ class LiveRankOneProjection(nn.Module):
         """Copy factors a and b directly into the bound slab page."""
         if self._page_tensor is None or self.a is None or self.b is None:
             raise RuntimeError("Cannot load factors: No slab page bound to LiveRankOneProjection")
-        self.a.copy_(a.reshape(1, -1))
-        self.b.copy_(b.reshape(-1))
+        a_view, b_view = a.reshape_as(self.a), b.reshape_as(self.b)
+        payload = format_rank_one_payload(a_view, b_view, version=marker,
+                                          device=self.page.device, dtype=self.page.dtype)
+        split = self.a.numel()
+        self.a.copy_(payload[:split].view_as(self.a))
+        self.b.copy_(payload[split:split + self.b.numel()].view_as(self.b))
         if marker is not None and self.marker_tensor is not None:
             self.marker_tensor.fill_(marker)
 
@@ -329,7 +340,8 @@ class LiveRankOneProjection(nn.Module):
         if self.trigger_mode != "always" and (self.trigger is None or position is None):
             return base_out
 
-        delta = F.linear(hidden, self.a) * self.b
+        low_rank = F.linear(hidden, self.a)
+        delta = low_rank * self.b if self.rank == 1 else F.linear(low_rank, self.b)
         if self.scaling != 1.0:
             delta = delta * self.scaling
 
@@ -424,6 +436,12 @@ class RegionalQwenKernel:
         self._used = False
         self.allow_reentry = False
         self.decode_graphs = None
+        self.intent_ring = None
+        self._intent_decode_graph = None
+        self._intent_decode_pages = []
+        self._decode_logits = []
+        self._intent_decode_logits = None
+        self.last_decode_logits = None
         self._pointers = self.pointers()
 
     def managers(self):
@@ -445,6 +463,7 @@ class RegionalQwenKernel:
         offset: int = 0,
         scaling: float = 1.0,
         pages: Optional[Union[Dict[int, Any], Sequence[Any]]] = None,
+        rank: int = 1,
     ) -> LiveRankOneProjection:
         """Attach a LiveRankOneProjection adapter to target_module.<attr_name>.
 
@@ -473,6 +492,7 @@ class RegionalQwenKernel:
             offset=offset,
             scaling=scaling,
             pages=pages,
+            rank=rank,
         )
         self.live_replacements.append((target_module, attr_name, original, adapter))
         if self._used and self._hook is not None:
@@ -485,6 +505,13 @@ class RegionalQwenKernel:
         if self.cache._graph_position is not None:
             return self.cache._native.graph_context(output, self.cache._graph_position)
         self.position = self.cache.get_seq_length()
+        if self.intent_ring is not None:
+            self._record_handoff(self.position, self.intent_ring, "intent_selection")
+            for _, _, _, adapter in self.live_replacements:
+                adapter.set_ring(self.intent_ring)
+        else:
+            for page, _, local, _ in chunks(self.position, output.shape[1], self.page_size):
+                self._record_handoff(self.position + local, page % self.regions, "token_page_boundary")
         if self.cache._native is not None:
             return self.cache._native.append_context(output, self.position)
         length = output.shape[1]
@@ -492,18 +519,30 @@ class RegionalQwenKernel:
             raise ValueError("Context page capacity exceeded")
         flat = output.view(length, -1)
         for page, offset, local, count in chunks(self.position, length, self.page_size):
-            ring = page % self.regions
             self.context.activate(page)
             self.context.write_rows(page, offset, flat[local:local + count])
-            if ring != self.active_ring:
-                manifest = HandoffManifest(self.position + local, self.active_ring, ring, page)
-                self.handoffs.append(asdict(manifest))
-                self.active_ring = ring
-                if self.on_handoff is not None:
-                    self.on_handoff(asdict(manifest))
         # Decoder layers consume the actual native context slab view.
         return self.context.storage().view(1, -1, flat.shape[-1])[
             :, self.position:self.position + length]
+
+    def select_intent(self, ring_id):
+        """Select adapter ownership independently of the chronological KV pages."""
+        if ring_id is not None:
+            for _, _, _, adapter in self.live_replacements:
+                if adapter.pages is None or ring_id not in adapter.pages:
+                    raise ValueError(f"No adapter slab for intent ring {ring_id}")
+        self.intent_ring = ring_id
+        for _, _, _, adapter in self.live_replacements:
+            adapter.set_ring(0 if ring_id is None else ring_id)
+
+    def _record_handoff(self, position, ring, reason):
+        if self.active_ring != ring:
+            manifest = asdict(HandoffManifest(position, self.active_ring, ring,
+                                             position // self.page_size, reason))
+            self.handoffs.append(manifest)
+            self.active_ring = ring
+            if self.on_handoff is not None:
+                self.on_handoff(manifest)
 
     def __enter__(self):
         if self._used and not self.allow_reentry:
@@ -550,9 +589,11 @@ class RegionalQwenKernel:
         def forward():
             mask = (self.cache.positions > self._graph_pos).to(self.context.dtype)
             mask = mask.view(1, 1, 1, -1) * torch.finfo(self.context.dtype).min
-            return self.model(input_ids=self._graph_input, cache_position=self._graph_pos,
-                              attention_mask=mask, past_key_values=self.cache,
-                              use_cache=True, num_logits_to_keep=1).logits[:, -1].argmax(-1)
+            self.last_decode_logits = self.model(
+                input_ids=self._graph_input, cache_position=self._graph_pos,
+                attention_mask=mask, past_key_values=self.cache,
+                use_cache=True, num_logits_to_keep=1).logits[:, -1]
+            return self.last_decode_logits.argmax(-1)
 
         self.cache._graph_position = self._graph_pos
         try:
@@ -568,6 +609,27 @@ class RegionalQwenKernel:
                     with torch.cuda.graph(graph, stream=stream):
                         token = forward()
                     self.decode_graphs.append((graph, token))
+                    self._decode_logits.append(self.last_decode_logits)
+                # One fixed staging address supports even rings admitted after capture.
+                # Refresh it on the compute stream before every replay to see live NREM.
+                if self.live_replacements and all(adapter.pages is not None
+                                                 for _, _, _, adapter in self.live_replacements):
+                    self._intent_decode_pages = []
+                    for _, _, _, adapter in self.live_replacements:
+                        page = torch.zeros_like(adapter.page[:adapter.numel_required])
+                        self._intent_decode_pages.append(page)
+                        offset = adapter.offset
+                        adapter.offset = 0
+                        adapter.set_page(page)
+                        adapter.offset = offset
+                    native.graph_ring(0)
+                    for _ in range(2):
+                        forward()
+                    graph = torch.cuda.CUDAGraph()
+                    with torch.cuda.graph(graph, stream=stream):
+                        token = forward()
+                    self._intent_decode_graph = (graph, token)
+                    self._intent_decode_logits = self.last_decode_logits
             torch.cuda.synchronize(device)
         except Exception:
             self.decode_graphs = None
@@ -575,7 +637,7 @@ class RegionalQwenKernel:
         finally:
             self.current_ring = None
             for _, _, _, adapter in self.live_replacements:
-                adapter.set_ring(0)
+                adapter.set_ring(0 if self.intent_ring is None else self.intent_ring)
             self.cache._graph_position = None
             native.graph_restore(before)
             native.graph_ring(0)
@@ -587,8 +649,17 @@ class RegionalQwenKernel:
         self._graph_input.copy_(current)
         self._graph_pos.fill_(position)
         ring = (position // self.page_size) % self.regions
-        self.active_ring = ring
-        graph, token = self.decode_graphs[ring]
+        if self.intent_ring is None:
+            self._record_handoff(position, ring, "token_page_boundary")
+            graph, token = self.decode_graphs[ring]
+            self.last_decode_logits = self._decode_logits[ring]
+        else:
+            self._record_handoff(position, self.intent_ring, "intent_selection")
+            for (_, _, _, adapter), target in zip(self.live_replacements, self._intent_decode_pages):
+                source = getattr(adapter.pages[self.intent_ring], "tensor_view", adapter.pages[self.intent_ring])
+                target.copy_(source[adapter.offset:adapter.offset + adapter.numel_required])
+            graph, token = self._intent_decode_graph
+            self.last_decode_logits = self._intent_decode_logits
         graph.replay()
         self.cache._native.graph_commit(position)
         self.cache.lengths = [position + 1] * len(self.cache.lengths)
@@ -615,16 +686,9 @@ class RegionalQwenKernel:
             if self.cache._native is not None:
                 if self.cache._native.update_count() != self.cache.update_calls:
                     raise RuntimeError("Compiled KV update count disagrees with the cache")
-                records = self.cache._native.handoffs()
-                for position, previous, ring, page in records[len(self.handoffs):]:
-                    manifest = asdict(HandoffManifest(position, None if previous < 0 else previous, ring, page))
-                    self.handoffs.append(manifest)
-                    self.active_ring = ring
-                    if self.on_handoff is not None:
-                        self.on_handoff(manifest)
             return dict(backend=self.backend, projection_kernel_calls=self.projection_calls, kv_update_calls=self.cache.update_calls,
                         processed_input_tokens=self.cache.get_seq_length(), static_storage_stable=True,
-                        slab_dtype=str(self.context.dtype), routing_policy="round_robin_token_pages",
+                        slab_dtype=str(self.context.dtype), routing_policy=("intent_selection" if self.intent_ring is not None else "round_robin_token_pages"),
                         projection_engine="aten_linear_cublas_fused_bias" if self.backend == "native" else "torch_linear",
                         kv_engine=("compiled_append_and_graph_index_copy" if self.decode_graphs is not None
                                    else "compiled_strided_append" if self.backend == "native" else "reference"),
@@ -662,6 +726,7 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
         scaling: float = 1.0,
         marker_index: Optional[int] = None,
         adapters: Optional[Sequence[Dict[str, Any]]] = None,
+        rank: int = 1,
     ):
         super().__init__(
             model,
@@ -702,6 +767,7 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
                     trigger_mode=spec.get("trigger_mode", trigger_mode),
                     marker_index=spec.get("marker_index", marker_index),
                     offset=spec.get("offset", 0),
+                    rank=spec.get("rank", rank),
                     scaling=spec.get("scaling", scaling),
                 )
                 self._adapters_by_key[(layer_idx, proj_name)] = ad
@@ -727,7 +793,7 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
                     orig = getattr(parent, proj_name)
                     in_feat = getattr(orig, "in_features", orig.weight.shape[1] if hasattr(orig, "weight") else 0)
                     out_feat = getattr(orig, "out_features", orig.weight.shape[0] if hasattr(orig, "weight") else 0)
-                    needed = in_feat + out_feat + 1
+                    needed = rank * (in_feat + out_feat) + 1
 
                     cur_offset = running_offset if auto_offset else 0
                     ad = self.attach_live_rank_one(
@@ -739,6 +805,7 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
                         trigger_mode=trigger_mode,
                         marker_index=marker_index,
                         offset=cur_offset,
+                        rank=rank,
                         scaling=scaling,
                     )
                     self._adapters_by_key[(layer_idx, proj_name)] = ad

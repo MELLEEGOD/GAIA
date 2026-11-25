@@ -1,0 +1,322 @@
+"""Real localhost HTTP/SSE contracts; real weights and CUDA remain explicit opt-ins."""
+
+import gc
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+from threading import Event, Thread
+import time
+import unittest
+from unittest.mock import patch
+
+import torch
+
+from examples.serve_council import MockTokenizer, make_tiny_qwen
+from moe2council import CouncilEngine, CouncilEngineConfig
+from moe2council.http_server import CouncilHTTPServer
+
+
+class HTTPServerTest(unittest.TestCase):
+    def setUp(self):
+        torch.set_num_threads(1)
+        self.model = make_tiny_qwen("cpu")
+        self.engine = CouncilEngine(self.model, MockTokenizer(), CouncilEngineConfig(
+            capacity=128, regions=2, device="cpu", backend="torch", rank=4,
+            target_layers=(-2, -1), trigger_mode="always"))
+        self.start_server()
+
+    def start_server(self):
+        self.server = CouncilHTTPServer(("127.0.0.1", 0), self.engine, model_id="test-qwen")
+        self.thread = Thread(target=self.server.serve_forever, kwargs=dict(poll_interval=.01), daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.thread.join(10)
+        self.server.server_close()
+        self.assertFalse(self.thread.is_alive())
+        self.assertEqual(self.engine._sessions, {})
+        for ring in tuple(self.engine._ring_pages):
+            self.engine.evict_ring(ring)
+        gc.collect()
+
+    def connect(self):
+        return HTTPConnection(*self.server.server_address, timeout=30)
+
+    def request(self, method, path, body=None, headers=None):
+        connection = self.connect()
+        try:
+            connection.request(method, path, None if body is None else json.dumps(body),
+                               dict({"Content-Type": "application/json"}, **(headers or {})))
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), json.loads(response.read())
+        finally:
+            connection.close()
+
+    def completion(self, **kwargs):
+        return dict(model="test-qwen", messages=[dict(role="user", content="Say hello")], max_tokens=3, **kwargs)
+
+    def idle(self):
+        self.assertTrue(self.server.generation_lock.acquire(timeout=10))
+        self.server.generation_lock.release()
+
+    def test_health_models_status_and_json_completion(self):
+        status, _, health = self.request("GET", "/healthz")
+        self.assertEqual(status, 200)
+        self.assertEqual(health, dict(status="ready", backend="torch", device="cpu"))
+        self.assertEqual(self.request("GET", "/v1/models")[2]["data"][0]["id"], "test-qwen")
+        status, _, result = self.request("POST", "/v1/chat/completions", self.completion())
+        self.assertEqual(status, 200)
+        self.assertEqual(result["object"], "chat.completion")
+        self.assertTrue(result["choices"][0]["message"]["content"])
+        self.assertEqual(result["usage"]["completion_tokens"], 3)
+        self.idle()
+        telemetry = self.request("GET", "/v1/council/status")[2]
+        self.assertEqual(telemetry["active_sessions"], [])
+        self.assertEqual(telemetry["resident_rings"], [0, 1])
+        self.assertEqual(telemetry["vram_bytes"], dict(allocated=0, reserved=0, device_used=0))
+
+    def test_sse_matches_batch_and_ends_done_with_usage(self):
+        expected = self.request("POST", "/v1/chat/completions", self.completion())[2]
+        self.idle()
+        connection = self.connect()
+        try:
+            connection.request("POST", "/v1/chat/completions", json.dumps(self.completion(
+                stream=True, stream_options=dict(include_usage=True))), {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertIn("text/event-stream", response.getheader("Content-Type"))
+            frames = [line[6:] for line in response.read().decode().splitlines() if line.startswith("data: ")]
+            self.assertEqual(frames[-1], "[DONE]")
+            rows = [json.loads(frame) for frame in frames[:-1]]
+            self.assertEqual(rows[0]["choices"][0]["delta"]["role"], "assistant")
+            text = "".join(choice["delta"].get("content", "") for row in rows for choice in row["choices"])
+            self.assertEqual(text, expected["choices"][0]["message"]["content"])
+            self.assertEqual(rows[-1]["usage"]["completion_tokens"], 3)
+            self.assertEqual(rows[-2]["choices"][0]["finish_reason"], "length")
+        finally:
+            connection.close()
+        self.idle()
+        self.assertEqual(self.engine._sessions, {})
+
+    def test_persistent_prefix_reuse_reset_and_label_zero(self):
+        self.engine.register_intent("zero", 0, [1., 0.])
+        headers = {"X-Council-Session": "conversation", "X-Council-Intent": "zero"}
+        body = self.completion()
+        first = self.request("POST", "/v1/chat/completions", body, headers)[2]
+        self.idle()
+        kernel = self.engine._sessions["conversation"]["kernel"]
+        length = kernel.cache.get_seq_length()
+        second = dict(body, messages=body["messages"] + [first["choices"][0]["message"],
+                                                        dict(role="user", content="Continue")])
+        result = self.request("POST", "/v1/chat/completions", second, headers)[2]
+        self.idle()
+        self.assertIs(self.engine._sessions["conversation"]["kernel"], kernel)
+        self.assertEqual(result["usage"]["prompt_tokens_details"]["cached_tokens"], length)
+        self.assertGreater(kernel.cache.get_seq_length(), length)
+        self.assertEqual(kernel.intent_ring, 0)
+        self.request("POST", "/v1/chat/completions", self.completion(), headers)
+        self.idle()
+        self.assertIsNot(self.engine._sessions["conversation"]["kernel"], kernel)
+
+    def test_async_bundle_endpoint_between_turns_and_invalid_rejection(self):
+        headers = {"X-Council-Session": "patch-turns"}
+        first = self.request("POST", "/v1/chat/completions", self.completion(), headers)[2]
+        self.idle()
+        adapters = [dict(layer=layer, rank=4, a=[[.1] * 32] * 4, b=[[.2] * 4] * 16) for layer in (-2, -1)]
+        status, _, job = self.request("POST", "/v1/council/hot-patch",
+                                      dict(ring_id=0, adapters=adapters, version=7))
+        self.assertEqual(status, 202)
+        self.engine.hot_patch_bridge.worker.submit_and_wait(lambda: None, timeout=10)
+        telemetry = self.request("GET", "/v1/council/status")[2]
+        self.assertEqual(telemetry["recent_hot_patches"][-1]["id"], job["id"])
+        self.assertEqual(telemetry["recent_hot_patches"][-1]["status"], "published")
+        self.assertEqual([row["marker"] for row in telemetry["adapter_versions"]], [7, 7])
+        before = self.engine._ring_pages[0].clone()
+        invalid = [adapters[0], dict(adapters[1], a=[[float("nan")]])]
+        self.assertEqual(self.request("POST", "/v1/council/hot-patch", dict(ring_id=0, adapters=invalid))[0], 400)
+        torch.testing.assert_close(self.engine._ring_pages[0], before, rtol=0, atol=0)
+        body = dict(self.completion(), messages=self.completion()["messages"] + [first["choices"][0]["message"],
+                                                                               dict(role="user", content="Continue")])
+        self.assertEqual(self.request("POST", "/v1/chat/completions", body, headers)[0], 200)
+
+    def test_overlapping_socket_requests_get_429_retry_after(self):
+        original = self.engine.generate_stream
+        entered, release = Event(), Event()
+
+        def slow(request):
+            iterator = original(request)
+            try:
+                yield next(iterator)
+                entered.set()
+                if not release.wait(10):
+                    raise TimeoutError("Test stream was not released")
+                yield from iterator
+            finally:
+                iterator.close()
+
+        connection = self.connect()
+        with patch.object(self.engine, "generate_stream", slow):
+            try:
+                connection.request("POST", "/v1/chat/completions", json.dumps(self.completion(stream=True)),
+                                   {"Content-Type": "application/json"})
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertTrue(entered.wait(5))
+                status, headers, _ = self.request("POST", "/v1/chat/completions", self.completion())
+                self.assertEqual(status, 429)
+                self.assertEqual(headers["Retry-After"], "1")
+            finally:
+                release.set()
+                connection.close()
+            self.idle()
+
+    def test_abort_closes_retained_generator_and_session(self):
+        original = self.engine.generate_stream
+        closed = Event()
+
+        def slow(request):
+            iterator = original(request)
+            try:
+                for token in iterator:
+                    yield token
+                    time.sleep(.01)
+            finally:
+                iterator.close()
+                closed.set()
+
+        connection = self.connect()
+        with patch.object(self.engine, "generate_stream", slow):
+            try:
+                body = dict(self.completion(stream=True), max_tokens=64)
+                connection.request("POST", "/v1/chat/completions", json.dumps(body),
+                                   {"Content-Type": "application/json", "X-Council-Session": "abort"})
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertTrue(response.readline().startswith(b"data: "))
+                response.close()
+            finally:
+                connection.close()
+            self.assertTrue(closed.wait(5))
+            self.idle()
+        self.assertNotIn("abort", self.engine._sessions)
+        self.assertIsNone(self.engine._active_kernel)
+        self.assertFalse(self.engine._generation_lock.locked())
+        self.assertEqual(len(self.model.model.embed_tokens._forward_hooks), 0)
+
+    def test_invalid_requests_do_not_open_sessions(self):
+        cases = [dict(messages=[]), dict(messages=[dict(role="user", content=[])]),
+                 dict(max_tokens=0), dict(max_tokens=True), dict(stream="yes"),
+                 dict(temperature=1), dict(intent="unknown")]
+        for change in cases:
+            with self.subTest(change=change):
+                self.assertEqual(self.request("POST", "/v1/chat/completions", dict(self.completion(), **change))[0], 400)
+                self.idle()
+                self.assertEqual(self.engine._sessions, {})
+        self.assertEqual(self.request("GET", "/missing")[0], 404)
+
+    def test_shutdown_finishes_active_sse_and_releases_sessions(self):
+        original = self.engine.generate_stream
+
+        def slow(request):
+            iterator = original(request)
+            try:
+                for token in iterator:
+                    yield token
+                    time.sleep(.01)
+            finally:
+                iterator.close()
+
+        connection = self.connect()
+        with patch.object(self.engine, "generate_stream", slow):
+            try:
+                connection.request("POST", "/v1/chat/completions", json.dumps(dict(self.completion(stream=True), max_tokens=64)),
+                                   {"Content-Type": "application/json", "X-Council-Session": "shutdown"})
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.server.shutdown()
+                self.thread.join(10)
+                self.server.server_close()
+                self.assertIn("[DONE]", response.read().decode())
+            finally:
+                connection.close()
+        self.assertEqual(self.engine._sessions, {})
+        self.assertIsNone(self.engine._active_kernel)
+        self.assertFalse(self.server.worker._thread.is_alive())
+
+
+@unittest.skipUnless(os.getenv("MOE2COUNCIL_TEST_REAL_WEIGHTS") == "1"
+                     and os.getenv("MOE2COUNCIL_TEST_NATIVE") == "1" and torch.cuda.is_available(),
+                     "Opt in to native cached real-weight HTTP tests")
+class RealWeightHTTPTest(unittest.TestCase):
+    @torch.inference_mode()
+    def test_real_json_sse_abort_and_zero_drift(self):
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        from benchmarks.benchmark_streaming_sessions import memory, drift
+        model_id = "Qwen/Qwen2.5-1.5B-Instruct"
+        cache = Path(__file__).resolve().parents[1] / ".model-cache/hub"
+        tokenizer = AutoTokenizer.from_pretrained(model_id, cache_dir=cache, local_files_only=True)
+        model = AutoModelForCausalLM.from_pretrained(model_id, cache_dir=cache, local_files_only=True,
+                                                   torch_dtype=torch.float16, device_map="cuda", attn_implementation="sdpa").eval()
+        engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(
+            capacity=128, regions=1, device="cuda", backend="native", rank=4,
+            target_layers=(-2, -1), trigger_mode="always"))
+        self.assertEqual(engine.backend, "native")
+        server = CouncilHTTPServer(("127.0.0.1", 0), engine, model_id=model_id)
+        thread = Thread(target=server.serve_forever, kwargs=dict(poll_interval=.01), daemon=True)
+        thread.start()
+        body = dict(model=model_id, messages=[dict(role="user", content="Say hello briefly")], max_tokens=8)
+
+        def request(streaming, abort=False, session=None, messages=None):
+            connection = HTTPConnection(*server.server_address, timeout=120)
+            data = None
+            try:
+                payload = dict(body, stream=streaming)
+                if messages is not None:
+                    payload["messages"] = messages
+                connection.request("POST", "/v1/chat/completions", json.dumps(payload),
+                                   {"Content-Type": "application/json",
+                                    **({"X-Council-Session": "abort" if abort else session} if abort or session else {})})
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                if abort:
+                    self.assertTrue(response.readline().startswith(b"data: "))
+                    response.close()
+                else:
+                    result = response.read().decode()
+                    self.assertIn("[DONE]" if streaming else "chat.completion", result)
+                    if not streaming:
+                        data = json.loads(result)
+            finally:
+                connection.close()
+            self.assertTrue(server.generation_lock.acquire(timeout=30))
+            server.generation_lock.release()
+            if session is None:
+                self.assertEqual(engine._sessions, {})
+            return data
+
+        try:
+            first = request(False, session="dialogue")
+            kernel_id = id(engine._sessions["dialogue"]["kernel"])
+            second = request(False, session="dialogue", messages=body["messages"] + [first["choices"][0]["message"],
+                                                                                   dict(role="user", content="Continue")])
+            self.assertGreater(second["usage"]["prompt_tokens_details"]["cached_tokens"], 0)
+            self.assertEqual(id(engine._sessions["dialogue"]["kernel"]), kernel_id)
+            server.inference_worker.submit(server.close_session, "dialogue").result(timeout=30)
+            for streaming, abort in ((False, False), (True, False), (True, True)):
+                request(streaming, abort)
+                before = memory()
+                request(streaming, abort)
+                self.assertEqual(drift(before, memory()), dict(allocated=0, reserved=0, device_used=0))
+        finally:
+            server.shutdown()
+            thread.join(10)
+            server.server_close()
+            for ring in tuple(engine._ring_pages):
+                engine.evict_ring(ring)
+            gc.collect()
+
+
+if __name__ == "__main__":
+    unittest.main()

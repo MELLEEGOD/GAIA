@@ -2,8 +2,12 @@
 
 #include <c10/cuda/CUDAGuard.h>
 #include <c10/cuda/CUDAException.h>
+#include <c10/cuda/CUDAStream.h>
 
 #include <stdexcept>
+#include <cmath>
+
+void write_slab_scalar_cuda(void* target, float value, cudaStream_t stream);
 
 namespace {
 constexpr std::int32_t free_page = -1;
@@ -35,7 +39,8 @@ StaticSlabAllocator::StaticSlabAllocator(std::size_t page_bytes) : page_bytes_(p
 
     C10_CUDA_CHECK(cudaGetDevice(&device_));
     try {
-        C10_CUDA_CHECK(cudaStreamCreateWithFlags(&compute_stream_, cudaStreamNonBlocking));
+        // Cached PyTorch tensors can outlive this allocator and still name its stream.
+        compute_stream_ = c10::cuda::getStreamFromPool(false, device_).stream();
         C10_CUDA_CHECK(cudaStreamCreateWithFlags(&transfer_stream_, cudaStreamNonBlocking));
         C10_CUDA_CHECK(cudaEventCreateWithFlags(&compute_ready_, cudaEventDisableTiming));
         C10_CUDA_CHECK(cudaEventCreateWithFlags(&transfer_done_, cudaEventDisableTiming));
@@ -73,7 +78,6 @@ void StaticSlabAllocator::destroy_resources() noexcept {
     if (transfer_done_) C10_CUDA_CHECK_WARN(cudaEventDestroy(transfer_done_));
     if (compute_ready_) C10_CUDA_CHECK_WARN(cudaEventDestroy(compute_ready_));
     if (transfer_stream_) C10_CUDA_CHECK_WARN(cudaStreamDestroy(transfer_stream_));
-    if (compute_stream_) C10_CUDA_CHECK_WARN(cudaStreamDestroy(compute_stream_));
 }
 
 void StaticSlabAllocator::check_patch_state() const {
@@ -122,24 +126,48 @@ void StaticSlabAllocator::check_live_page(std::int32_t page) const {
 }
 
 void StaticSlabAllocator::release_slab(std::int32_t page_id) {
-    auto* page = static_cast<char*>(pool_) + static_cast<std::size_t>(page_id) * page_bytes_;
-    {
-        std::lock_guard<std::mutex> lock(pages_mutex_);
-        check_live_page(page_id);
-    }
     const c10::cuda::CUDAGuard device_guard(static_cast<c10::DeviceIndex>(device_));
     require_uncaptured(compute_stream_);
     // The owning stream orders the scrub after the previous lease's reads and
     // before any later use. No host wait is needed to recycle the lease.
-    {
-        auto submission_lock = lock_compute_stream();
-        C10_CUDA_CHECK(cudaMemsetAsync(page, 0, page_bytes_, compute_stream_));
+    auto submission_lock = lock_compute_stream();
+    std::lock_guard<std::mutex> lock(pages_mutex_);
+    check_live_page(page_id);
+    auto* page = static_cast<char*>(pool_) + static_cast<std::size_t>(page_id) * page_bytes_;
+    C10_CUDA_CHECK(cudaMemsetAsync(page, 0, page_bytes_, compute_stream_));
+    owners_[page_id] = free_page;
+    free_pages_.push_back(page_id);
+}
+
+void StaticSlabAllocator::write_scalar(std::int32_t page_id, std::int64_t offset, double value,
+                                      std::optional<std::int32_t> expected_ring_id) {
+    if (offset < 0 || static_cast<std::uint64_t>(offset) >= page_bytes_ / fp16_bytes ||
+        !std::isfinite(value) || std::abs(value) > 65504.0) {
+        throw std::invalid_argument("Use an in-bounds scalar offset and finite FP16 value");
     }
+    auto submission_lock = lock_compute_stream();
     {
         std::lock_guard<std::mutex> lock(pages_mutex_);
-        owners_[page_id] = free_page;
-        free_pages_.push_back(page_id);
+        check_live_page(page_id);
+        if (expected_ring_id && owners_[page_id] != *expected_ring_id) {
+            throw std::invalid_argument("Slab page is no longer owned by the scalar target ring");
+        }
     }
+    const c10::cuda::CUDAGuard device_guard(static_cast<c10::DeviceIndex>(device_));
+    require_uncaptured(compute_stream_);
+    auto* target = static_cast<char*>(pool_) + static_cast<std::size_t>(page_id) * page_bytes_
+                   + static_cast<std::size_t>(offset) * fp16_bytes;
+    write_slab_scalar_cuda(target, static_cast<float>(value), compute_stream_);
+}
+
+void* StaticSlabAllocator::checked_slab(std::int32_t page_id,
+                                       std::optional<std::int32_t> expected_ring_id) {
+    std::lock_guard<std::mutex> lock(pages_mutex_);
+    check_live_page(page_id);
+    if (expected_ring_id && owners_[page_id] != *expected_ring_id) {
+        throw std::invalid_argument("Slab page is no longer owned by the projection target ring");
+    }
+    return static_cast<char*>(pool_) + static_cast<std::size_t>(page_id) * page_bytes_;
 }
 
 void StaticSlabAllocator::atomic_hot_patch_slab(

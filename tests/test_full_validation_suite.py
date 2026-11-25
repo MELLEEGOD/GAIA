@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from benchmarks import run_full_validation_suite as driver
+from tests.test_full_model_sessions_benchmark import case
 
 
 def streaming_report():
@@ -24,6 +25,20 @@ def local_report():
              for rings in (8, 16)]
     return dict(results=dict(serving=dict(status="PASS", cases=cases), cold=dict(status="PASS", cases=deepcopy(cases)),
                              decode=dict(status="PASS", summary={})))
+
+
+def bundle_report():
+    rows = [dict(mode=mode, strict_zero_drift=True, drift_after_close=dict(allocated=0, reserved=0, device_used=0),
+                 same_graph=True, final_logits_repeat_exact=True, alternative_logits_delta_l2=1.) for mode in ("graph", "nrem")]
+    timing = dict(tokens_per_second=60., p99_ms=17.)
+    return dict(status="PASS", ranks={str(rank): dict(runs=deepcopy(rows), summary=dict(passed=True, graph=timing, nrem=timing)) for rank in (1, 4, 8)})
+
+
+def http_report():
+    timing = dict(fresh_session_ttft_ms=100., reused_session_ttft_ms=20., server_token_latency_ms=dict(p50=16., p99=20.),
+                  client_chunk_latency_ms=dict(p99=40.), median_turn_tokens_per_second=55., passed=True)
+    trial = dict(case(), device_used_saturated=True)
+    return dict(status="PASS", ranks={str(rank): dict(trials=[deepcopy(trial)], summary=timing) for rank in (4, 8)})
 
 
 class FullValidationDriverTest(unittest.TestCase):
@@ -56,6 +71,21 @@ class FullValidationDriverTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             driver.benchmark_passes("local", dict(results={}))
 
+    def test_pytest_summary_and_live_artifact_gates(self):
+        self.assertTrue(driver.pytest_counts("========== 2 passed, 1 skipped in 1.2s ==========\n")["successful"])
+        self.assertFalse(driver.pytest_counts("========== 1 failed, 2 passed in 1.2s ==========\n")["successful"])
+        with self.assertRaises(ValueError):
+            driver.pytest_counts("interrupted")
+        for name, fixture in (("bundles", bundle_report), ("full_model", http_report)):
+            data = fixture()
+            self.assertTrue(driver.benchmark_passes(name, data))
+            field = "runs" if name == "bundles" else "trials"
+            data["ranks"]["4"][field][0]["drift_after_close"]["reserved"] = 1
+            self.assertFalse(driver.benchmark_passes(name, data))
+        data = http_report()
+        data["ranks"]["8"]["trials"][0]["turns"][1]["consumed_markers"] = [3., 2.]
+        self.assertFalse(driver.benchmark_passes("full_model", data))
+
     def test_quick_runs_full_discovery_and_continues_after_failure(self):
         calls = []
 
@@ -64,9 +94,22 @@ class FullValidationDriverTest(unittest.TestCase):
             if "unittest" in command:
                 kwargs["stdout"].write("Ran 3 tests in 0.1s\n\nFAILED (failures=1, skipped=1)\n")
                 return subprocess.CompletedProcess(command, 1)
+            if "--help" in command:
+                kwargs["stdout"].write("usage: server")
+                return subprocess.CompletedProcess(command, 0)
+            if "pytest" in command:
+                kwargs["stdout"].write("================ 2 passed, 1 skipped in 1.0s ================\n")
+                return subprocess.CompletedProcess(command, 0)
             destination = Path(command[command.index("--output-dir") + 1])
             destination.mkdir()
-            data = streaming_report() if "streaming_sessions" in command[1] else local_report()
+            if "streaming_sessions" in command[1]:
+                data = streaming_report()
+            elif "adapter_bundles" in command[1]:
+                data = bundle_report()
+            elif "full_model_sessions" in command[1]:
+                data = http_report()
+            else:
+                data = local_report()
             (destination / "summary.json").write_text(json.dumps(data), encoding="utf-8")
             return subprocess.CompletedProcess(command, 0)
 
@@ -78,18 +121,23 @@ class FullValidationDriverTest(unittest.TestCase):
             self.assertEqual(result["stages"]["tests"]["counts"]["passed"], 1)
             self.assertEqual(result["stages"]["streaming"]["status"], "PASS")
             self.assertEqual(result["stages"]["local"]["status"], "PASS")
-            self.assertEqual(calls[0][0][-3:], ["unittest", "discover", "tests"])
-            self.assertEqual(len(calls), 3)
-            for _, kwargs in calls:
+            self.assertEqual(len(calls), 13)
+            cpu = calls[0][1]["env"]
+            self.assertEqual(cpu["CUDA_VISIBLE_DEVICES"], "")
+            self.assertNotIn("MOE2COUNCIL_TEST_NATIVE", cpu)
+            for command, kwargs in calls[1:]:
                 self.assertEqual(kwargs["env"]["MOE2COUNCIL_TEST_NATIVE"], "1")
                 self.assertEqual(kwargs["env"]["CUDA_VISIBLE_DEVICES"], "0")
-            self.assertIn("--windows", calls[2][0])
-            self.assertIn("--tokens", calls[1][0])
+                self.assertEqual(kwargs["env"].get("MOE2COUNCIL_TEST_REAL_WEIGHTS"), "1" if "::test_real" in " ".join(command) else None)
+            self.assertIn("--windows", calls[4][0])
+            self.assertIn("--tokens", calls[3][0])
             self.assertTrue((Path(temporary) / "final_hardware_signoff.md").exists())
             result["stages"]["local"]["data"]["results"]["decode"] = dict(status="ERROR", error="late patch")
             rendered = driver.markdown(result)
             self.assertIn("local/decode: ERROR", rendered)
             self.assertIn("late patch", rendered)
+            result["stages"]["local"]["previous_attempts"] = [dict(status="FAIL", returncode=1, retry_reason="eight-ring cold p99 instability")]
+            self.assertIn("eight-ring cold p99 instability", driver.markdown(result))
 
 
 if __name__ == "__main__":

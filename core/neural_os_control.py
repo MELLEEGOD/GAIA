@@ -1112,7 +1112,9 @@ class GAIAControlPlane:
                 new_manifests.append(manifest)
 
             # 3. ADDF step (once per route call, using the last active ring).
-            weights = self.graph.step_decay(active_ring)
+            # Dynamic adapter rings have telemetry IDs but no static ADDF slot.
+            decay_ring = active_ring if active_ring < self.graph.num_rings else RING_NONE
+            weights = self.graph.step_decay(decay_ring)
 
             # 4. Novelty check on the global context.
             novelty_fired, novelty_scores = self.graph.novelty_trigger.check_any()
@@ -1732,8 +1734,8 @@ class SlabBackedGAIAControlPlane(GAIAControlPlane):
         evicted: List[int] = []
         for ring_id, w in enumerate(weights):
             if w <= self.eviction_threshold and ring_id in self._slab_registry:
-                self.evict_ring_slab(ring_id)
-                evicted.append(ring_id)
+                if self.evict_ring_slab(ring_id):
+                    evicted.append(ring_id)
 
         # Also evict dynamically allocated rings beyond the base ring count.
         dynamic_ids = [

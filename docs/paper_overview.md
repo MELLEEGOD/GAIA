@@ -1,50 +1,47 @@
 # System overview and claim boundaries
 
-moe2council is an inference proof of concept combining fixed-address page leases,
-regional Qwen2 KV storage, position-gated rank-1 adaptation, captured decode graphs,
-and a slab-backed intent catalog with background NREM publication.
+moe2council is an inference proof of concept combining fixed-address slab leases,
+intent-selected low-rank adapters, Qwen2 KV storage, captured decode graphs,
+background NREM publication and a local OpenAI-compatible HTTP/SSE server.
 
-The implementation separates three useful mechanisms:
+## Mechanisms
 
-1. **Stable storage.** A native 2,000,000,000-byte pool supplies page leases whose
-   addresses remain stable. Release scrubs a page before reuse. Captured graphs
-   still depend on correct lease lifetime and stream ordering.
-2. **Small adaptation payloads.** Rank-1 factors and an FP16 marker occupy
-   `2 * (d_in + d_out + 1)` bytes. For the Qwen final MLP dimensions 8960/1536,
-   that is 20,994 bytes. The model retains its base projection; the adapter adds
-   a factored delta and selects unchanged base output at closed gate positions.
-3. **Ordered live publication.** Native producer/transfer/compute ordering makes
-   patches visible to subsequent reads of the same page. An optional NREM worker
-   publishes background work. Explicit waits and submission locks still exist;
-   this is not a universal lock-free or wait-free system.
+1. A native 2,000,000,000-byte device pool supplies stable page addresses. Release
+   orders a complete scrub and ownership transition against compute submissions.
+   Correct lease lifetimes remain necessary for captured graphs.
+2. Rank-r factors and a marker use `2 * (r*(d_in+d_out) + 1)` bytes per target.
+   Rank 1/4/8 and multiple layers are tested. Base model weights remain resident;
+   the adapter adds `scaling * ((x @ A.T) @ B.T)` at configured gate positions.
+3. Intent selection owns adapter data independently of chronological KV routing.
+   One graph captured against fixed adapter buffers can consume a different
+   ring's live slab contents without recapture or switch-time VRAM allocation.
+4. Full bundles validate before mutation and publish in one stream-ordered slab
+   prefix copy. Producer/transfer/compute fences prevent partial-layer visibility.
+   Explicit waits and submission locks still exist; this is not a universal
+   lock-free or wait-free implementation.
+5. HTTP handlers remain concurrent while one persistent inference thread owns
+   generation and CUDA workspaces. Session-prefix checks reuse exact cached input;
+   incompatible transcripts reset rather than mixing histories. Disconnect and
+   shutdown close retained generators on the consuming thread.
 
-`CouncilEngine` unifies their APIs, with batch/streaming generation, sequential
-persistent sessions, adapter rollback, and explicit cleanup. One active generation
-owns the model hooks at a time. Paused streaming releases the compute guard so
-background publication can proceed. Retained iterators require explicit close.
+## Implemented and measured
 
-## What is implemented and measured
-
-| Capability | Code and evidence | Boundary |
+| Capability | Evidence | Boundary |
 | --- | --- | --- |
-| Intent catalog matching/genesis | `core/neural_os_control.py`; pytest integration and native allocator tests | Caller supplies embeddings; catalog routing does not choose full-model decode graphs |
-| Regional full-model decode | `moe2council/generation_kernel.py`; stock parity and graph/NREM benchmark | Single unpadded batch, greedy decode; base regions selected by token position |
-| Live rank-1 adaptation | `LiveRankOneProjection`, `NREMHotPatchBridge`; native parity/isolation tests | Engine validates factor dimensions and FP16 finiteness; lower-level raw operations have narrower contracts |
-| Session reuse and streaming | `CouncilEngine`; real-weight CLI opt-in and streaming benchmark | Explicit new prompt deltas; no automatic transcript handling or dialogue-quality evaluation |
-| Failure recovery | Runtime tests for invalid publication, slab exhaustion, exceptions and overlap | Persistent sessions must close; native stream use must follow construction-thread/stream rules |
-| Sustained hardware gates | [Latest signoff](../benchmarks/final_hardware_signoff.md) | Inspect profile/status; quick smoke is insufficient for sustained signoff |
+| Embedding/label intent decode | Tiny/real full-logit and token parity; post-capture ring admission | Caller supplies embeddings; this is adapter selection, not a learned semantic encoder |
+| Regional full-model decode | Qwen eager/native/graph tests and sustained decode | One unpadded batch, greedy; causal KV remains visible across page handoffs |
+| Multi-layer rank-r NREM | Atomic rejection tests; live real-weight rank-4/8 streams and AB/BA benchmark | Synthetic nonzero factors prove mechanism, not improved model quality |
+| HTTP JSON/SSE and control | Localhost integration and opt-in cached-weight server tests | Text-only greedy API, 429 overlap guard, no batched scheduler or authentication |
+| Persistent multi-session reuse | Interleaved HTTP benchmark, prefix bytes, graph/KV identities and close drift | Multiple retained caches share one serialized generation lane |
+| Native dispatch optimization | Profiled 8/16-ring/cold probes, scalar/projection/event parity | Projection req/s is separate from language-model or HTTP throughput |
+| Hardware qualification | [Latest signoff](../benchmarks/final_hardware_signoff.md) | Profile/status and all three raw counters matter; quick smoke is insufficient |
 
-The historical measurements and current qualification procedures are in
-[empirical evaluation](empirical_evaluation.md). The ownership, layout and teardown
-contracts are in [runtime architecture](runtime_architecture.md). Reproduction,
-CLI flags and a library example are in [README](../README.md).
+[Runtime architecture](runtime_architecture.md) defines layout, ownership, gates,
+publication and teardown. [Evaluation](empirical_evaluation.md) defines measurement
+boundaries and recorded rates. [README](../README.md) gives CLI/API usage.
 
-Projection-serving req/s and full-model generation tok/s measure different
-workloads. Fixed storage is a mechanism for controlling memory use; exact-zero
-post-close drift is an experimentally checked invariant, not a consequence that
-can be asserted without measurement. Recorded behavior on one RTX 2060 does not
-establish a performance bound for other hardware or task quality.
-
-The [overnight log](../OVERNIGHT_LOG.md) records the baseline, prioritized backlog,
-changes, test counts, signoff results and remaining limitations. No benchmark gates
-were weakened to obtain those results.
+Fixed storage controls memory ownership; exact-zero drift is an experimentally
+checked invariant, not an automatic consequence of fixed addresses. The reported
+scope is one RTX 2060 6 GB under Windows WDDM and one cached pretrained checkpoint.
+It establishes mechanisms and observed limits, not task quality, a universal
+throughput guarantee, or general scaling to other hardware.

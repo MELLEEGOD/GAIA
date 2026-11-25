@@ -1,0 +1,394 @@
+"""Local, greedy OpenAI-compatible chat serving using only stdlib HTTP/SSE."""
+
+from __future__ import annotations
+
+import argparse
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import chain
+import json
+import logging
+import socket
+from threading import Event, Lock
+import time
+from typing import Any
+from uuid import uuid4
+
+import torch
+from transformers import TextStreamer
+
+from core.wake_sleep import NREMKnowledgeSeedingWorker
+from .council_runtime import CouncilEngine, CouncilEngineConfig, GenerationRequest
+
+logger = logging.getLogger(__name__)
+MAX_BODY_BYTES = 8 * 1024 * 1024
+
+
+class CouncilHTTPServer(ThreadingHTTPServer):
+    """Own HTTP workers and session lifetimes; the injected model/engine stays caller-owned."""
+
+    daemon_threads = False
+
+    def __init__(self, address, engine: CouncilEngine, *, model_id="local-qwen"):
+        if engine.tokenizer is None:
+            raise ValueError("HTTP serving requires a tokenizer")
+        self.engine, self.model_id = engine, model_id
+        self.generation_lock = Lock()
+        self.closing = Event()
+        self._close_lock = Lock()
+        self._closed = False
+        self._prefixes: dict[str, list[int]] = {}
+        self._jobs = deque(maxlen=128)
+        self.inference_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="council_inference")
+        self._owns_worker = engine.hot_patch_bridge.worker is None
+        self.worker = engine.hot_patch_bridge.worker or NREMKnowledgeSeedingWorker(name="http_nrem")
+        engine.hot_patch_bridge.worker = self.worker
+        try:
+            super().__init__(address, CouncilRequestHandler)
+        except BaseException:
+            self.inference_worker.shutdown(wait=True)
+            if self._owns_worker:
+                self.worker.shutdown(wait=True)
+                engine.hot_patch_bridge.worker = None
+            raise
+
+    def close_session(self, session_id):
+        self.engine.close_session(session_id)
+        self._prefixes.pop(session_id, None)
+
+    def shutdown(self):
+        self.closing.set()
+        super().shutdown()
+
+    def server_close(self):
+        with self._close_lock:
+            if self._closed:
+                return
+            self._closed = True
+            self.closing.set()
+            super().server_close()
+            self.inference_worker.shutdown(wait=True)
+            if self._owns_worker:
+                self.worker.shutdown(wait=True)
+                self.engine.hot_patch_bridge.worker = None
+            self._jobs.clear()
+            for session in tuple(self.engine._sessions):
+                self.close_session(session)
+
+    def status(self):
+        engine = self.engine
+        counters = dict(allocated=0, reserved=0, device_used=0)
+        if engine.device.type == "cuda":
+            free, total = torch.cuda.mem_get_info(engine.device)
+            counters = dict(allocated=torch.cuda.memory_allocated(engine.device),
+                            reserved=torch.cuda.memory_reserved(engine.device), device_used=total - free)
+        with engine._patch_lock:
+            rings = list(engine._ring_pages)
+            versions = [dict(ring_id=ring, layer=layer, projection=projection, version=version,
+                             marker=engine.get_marker(ring, projection, layer))
+                        for (ring, layer, projection), version in engine._adapter_versions.items()
+                        if ring in engine._ring_pages]
+        jobs = [dict(job) for job in list(self._jobs)]
+        page_bytes = getattr(engine.allocator, "page_bytes", 0)
+        return dict(backend=engine.backend, device=str(engine.device), model=self.model_id,
+                    active_sessions=list(engine._sessions), generating=self.generation_lock.locked(),
+                    resident_rings=rings, leased_rings=engine.control_plane._slab_registry.live_ring_ids(),
+                    slab_utilization=dict(leased_pages=len(engine.control_plane._slab_registry),
+                                          page_bytes=page_bytes, leased_bytes=len(engine.control_plane._slab_registry) * page_bytes,
+                                          pool_bytes=getattr(engine.allocator, "pool_bytes", 0),
+                                          adapter_bytes=len(rings) * engine._total_adapter_numel * 2),
+                    adapter_versions=versions, recent_hot_patches=jobs, vram_bytes=counters)
+
+
+class CouncilRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "moe2council"
+    sys_version = ""
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(15)
+
+    def log_message(self, message, *args):
+        logger.info(message, *args)
+
+    def _json(self, status, data, *, retry=False):
+        payload = json.dumps(data, allow_nan=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Connection", "close")
+        if retry:
+            self.send_header("Retry-After", "1")
+        self.end_headers()
+        self.close_connection = True
+        self.wfile.write(payload)
+
+    def _error(self, status, message):
+        error_type = "rate_limit_error" if status == 429 else "invalid_request_error" if status < 500 else "server_error"
+        self._json(status, {"error": {"message": message, "type": error_type, "param": None, "code": None}},
+                   retry=status == 429)
+
+    def _body(self):
+        if self.headers.get("Transfer-Encoding") is not None:
+            raise ValueError("Chunked request bodies are not supported")
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 < length <= MAX_BODY_BYTES:
+            raise ValueError("Use a JSON body between 1 byte and 8 MiB")
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            raise ValueError("Incomplete request body")
+
+        def invalid_constant(value):
+            raise ValueError(f"Non-finite JSON number: {value}")
+
+        body = json.loads(raw, parse_constant=invalid_constant)
+        if not isinstance(body, dict):
+            raise ValueError("Use a JSON object")
+        return body
+
+    def do_GET(self):
+        try:
+            if self.path == "/healthz":
+                self._json(503 if self.server.closing.is_set() else 200,
+                           dict(status="stopping" if self.server.closing.is_set() else "ready",
+                                backend=self.server.engine.backend, device=str(self.server.engine.device)))
+            elif self.path == "/v1/models":
+                self._json(200, dict(object="list", data=[dict(id=self.server.model_id, object="model",
+                                                              created=0, owned_by="local")]))
+            elif self.path == "/v1/council/status":
+                self._json(200, self.server.status())
+            else:
+                self._error(404, "Unknown endpoint")
+        except (BrokenPipeError, ConnectionError, socket.timeout):
+            self.close_connection = True
+
+    def do_POST(self):
+        try:
+            body = self._body()
+            if self.server.closing.is_set():
+                self._error(503, "Server is shutting down")
+            elif self.path == "/v1/chat/completions":
+                self._chat(body)
+            elif self.path == "/v1/council/hot-patch":
+                ring = body.get("ring_id")
+                if type(ring) is not int or ring < 0:
+                    raise ValueError("Use a nonnegative integer ring_id")
+                patches = body.get("adapters", [body])
+                if not isinstance(patches, list) or not patches or any(not isinstance(patch, dict) for patch in patches):
+                    raise ValueError("Use a nonempty list of adapter objects")
+                patches = [dict(patch, target_layer=patch.get("target_layer", patch.get("layer", -1))) for patch in patches]
+                future = self.server.engine.patch_bundle(ring, patches, version=body.get("version"))
+                job_id = uuid4().hex
+                job = dict(id=job_id, ring_id=ring, status="queued")
+                self.server._jobs.append(job)
+
+                def completed(done):
+                    if done.cancelled():
+                        job.update(status="cancelled")
+                    else:
+                        error = done.exception()
+                        job.update(status="failed" if error is not None else "published",
+                                   **({"error": str(error)} if error is not None else {}))
+
+                # Retain CPU status, not a completed Future's CUDA event or error traceback.
+                future.add_done_callback(completed)
+                self._json(202, dict(id=job_id, status="queued", ring_id=ring, marker_status="pending",
+                                     requested_version=body.get("version")))
+            else:
+                self._error(404, "Unknown endpoint")
+        except (ValueError, TypeError, KeyError, OverflowError) as error:
+            self._error(400, str(error))
+        except (BrokenPipeError, ConnectionError, socket.timeout):
+            self.close_connection = True
+        except (RuntimeError, BufferError) as error:
+            self._error(429 if "active generation" in str(error) or isinstance(error, BufferError) else 503, str(error))
+
+    def _chat(self, body):
+        engine = self.server.engine
+        messages = body.get("messages")
+        if (not isinstance(messages, list) or not messages
+                or any(not isinstance(message, dict) or message.get("role") not in ("system", "developer", "user", "assistant")
+                       or not isinstance(message.get("content"), str) for message in messages)):
+            raise ValueError("Use nonempty messages with text content and supported roles")
+        count = body.get("max_completion_tokens", body.get("max_tokens", engine.config.max_new_tokens))
+        if type(count) is not int or count < 1 or type(body.get("stream", False)) is not bool:
+            raise ValueError("Use a positive integer max_tokens and boolean stream")
+        if body.get("temperature", 0) != 0 or type(body.get("n", 1)) is not int or body.get("n", 1) != 1 or body.get("stop"):
+            raise ValueError("This server supports greedy decoding (temperature=0), n=1, and configured EOS only")
+        if "stream_options" in body and not isinstance(body["stream_options"], dict):
+            raise ValueError("stream_options must be an object")
+        if body.get("model", self.server.model_id) != self.server.model_id:
+            self._error(404, "Unknown model")
+            return
+        extra = body.get("extra_body", {})
+        if not isinstance(extra, dict):
+            raise ValueError("extra_body must be an object")
+        intent = self.headers.get("X-Council-Intent", body.get("intent", extra.get("intent")))
+        intent_args = {}
+        if isinstance(intent, str):
+            intent_args["intent_label"] = intent
+        elif isinstance(intent, list):
+            intent_args["query_embedding"] = intent
+        elif isinstance(intent, dict):
+            label, embedding = intent.get("label"), intent.get("embedding")
+            if not isinstance(label, str) or not label or not isinstance(embedding, list):
+                raise ValueError("Intent objects require a label and embedding list")
+            intent_args = dict(intent_label=label, query_embedding=embedding)
+        elif intent is not None:
+            raise ValueError("Intent must be a label, embedding list, or label/embedding object")
+        persistent = self.headers.get("X-Council-Session")
+        if persistent is not None and (not persistent or len(persistent) > 128):
+            raise ValueError("Use a nonempty session ID of at most 128 characters")
+        if not self.server.generation_lock.acquire(blocking=False):
+            self._error(429, "Another generation is active")
+            return
+        try:
+            future = self.server.inference_worker.submit(self._generate_chat, body, messages, count, intent_args, persistent)
+        except BaseException:
+            self.server.generation_lock.release()
+            raise
+        future.result()
+
+    def _generate_chat(self, body, messages, count, intent_args, persistent):
+        # A stable inference thread also owns reusable CUDA/cuBLAS workspaces.
+        engine = self.server.engine
+        session_id = persistent or "http-" + uuid4().hex
+        iterator, succeeded = None, False
+        started_sse = False
+        try:
+            full_ids = engine.tokenizer.apply_chat_template(messages, add_generation_prompt=True, return_tensors="pt")
+            full = full_ids[0].tolist()
+            previous = self.server._prefixes.get(session_id, [])
+            if session_id not in engine._sessions or full[:len(previous)] != previous or len(full) <= len(previous):
+                self.server.close_session(session_id)
+                previous = []
+            delta = full_ids[:, len(previous):]
+            request = GenerationRequest(input_ids=delta, max_new_tokens=count, session_id=session_id, **intent_args)
+            completion_id, created = "chatcmpl-" + uuid4().hex, int(time.time())
+            tokens = []
+
+            def envelope(choices, **kwargs):
+                return dict(id=completion_id, object="chat.completion.chunk" if body.get("stream") else "chat.completion",
+                            created=created, model=self.server.model_id, choices=choices, **kwargs)
+
+            def usage():
+                return dict(prompt_tokens=len(full), completion_tokens=len(tokens), total_tokens=len(full) + len(tokens),
+                            prompt_tokens_details=dict(cached_tokens=len(previous)))
+
+            if body.get("stream"):
+                iterator = engine.generate_stream(request)
+                first = next(iterator)  # Report validation/capacity errors before sending SSE headers.
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                started_sse = True
+
+                def chunk(delta, finish=None):
+                    self._sse(envelope([dict(index=0, delta=delta, finish_reason=finish)]))
+
+                chunk(dict(role="assistant", content=""))
+                text_chunks = []
+                decoder = TextStreamer(engine.tokenizer, skip_prompt=False, skip_special_tokens=True,
+                                       clean_up_tokenization_spaces=False)
+                decoder.on_finalized_text = lambda text, stream_end=False: text_chunks.append(text)
+                for token in chain((first,), iterator):
+                    if self.server.closing.is_set():
+                        raise RuntimeError("Server is shutting down")
+                    tokens.append(token)
+                    decoder.put(torch.tensor([token]))
+                    if not any(text_chunks):
+                        # SSE comments detect disconnects even while a word/UTF-8 sequence is buffered.
+                        self.wfile.write(b": keep-alive\n\n")
+                        self.wfile.flush()
+                    for text in text_chunks:
+                        if text:
+                            chunk(dict(content=text))
+                    text_chunks.clear()
+                decoder.end()
+                for text in text_chunks:
+                    if text:
+                        chunk(dict(content=text))
+                if not persistent:
+                    self.server.close_session(session_id)
+                chunk({}, "length" if len(tokens) == count else "stop")
+                options = body.get("stream_options") or {}
+                if isinstance(options, dict) and options.get("include_usage"):
+                    self._sse(envelope([], usage=usage()))
+                self._sse("[DONE]")
+            else:
+                result = engine.generate(request)
+                tokens = result.tokens
+                text = engine.tokenizer.decode(tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
+                if not persistent:
+                    self.server.close_session(session_id)
+                self._json(200, envelope([dict(index=0, message=dict(role="assistant", content=text),
+                                              finish_reason="length" if len(tokens) == count else "stop")], usage=usage()))
+            succeeded = True
+            if persistent is not None:
+                self.server._prefixes[session_id] = full + tokens[:-1]
+        except (BrokenPipeError, ConnectionError, socket.timeout):
+            pass
+        except (ValueError, TypeError, KeyError, OverflowError, RuntimeError) as error:
+            if started_sse:
+                try:
+                    self._sse(dict(error=dict(message=str(error), type="server_error")))
+                    self._sse("[DONE]")
+                except (BrokenPipeError, ConnectionError, socket.timeout):
+                    pass
+            else:
+                status = (400 if isinstance(error, (ValueError, TypeError, KeyError, OverflowError))
+                          else 429 if "active generation" in str(error) else 503)
+                self._error(status, str(error))
+        finally:
+            if iterator is not None:
+                iterator.close()
+            if not persistent or not succeeded:
+                self.server.close_session(session_id)
+            self.server.generation_lock.release()
+
+    def _sse(self, value: Any):
+        data = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, allow_nan=False)
+        self.wfile.write(("data: " + data + "\n\n").encode("utf-8"))
+        self.wfile.flush()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--mock", action="store_true")
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--backend", choices=("torch", "native"), default="native")
+    parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
+    parser.add_argument("--rank", type=int, choices=(1, 4, 8), default=1)
+    parser.add_argument("--target-layers", type=int, nargs="+", default=[-1])
+    args = parser.parse_args(argv)
+    if not 0 <= args.port <= 65535:
+        parser.error("Port must be between 0 and 65535")
+    from examples.serve_council import load_model_and_tokenizer
+    if args.mock:
+        torch.set_num_threads(1)
+    model, tokenizer, _ = load_model_and_tokenizer(args)
+    eos = getattr(model.generation_config, "eos_token_id", None)
+    if eos is None:
+        eos = getattr(tokenizer, "eos_token_id", None)
+    engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(
+        capacity=512, regions=1, rank=args.rank, target_layers=args.target_layers,
+        device=args.device, backend=args.backend, trigger_mode="always",
+        eos_token_ids=() if eos is None else tuple(eos) if isinstance(eos, list) else (eos,)))
+    with CouncilHTTPServer((args.host, args.port), engine, model_id="mock-qwen" if args.mock else args.model) as server:
+        print(f"Listening on http://{server.server_address[0]}:{server.server_address[1]}", flush=True)
+        try:
+            server.serve_forever(poll_interval=.1)
+        except KeyboardInterrupt:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

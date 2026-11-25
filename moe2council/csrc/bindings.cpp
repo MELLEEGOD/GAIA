@@ -23,6 +23,69 @@ struct PythonSlabAllocator {
 
 using Allocator = std::shared_ptr<PythonSlabAllocator>;
 
+class ComputeEvent {
+public:
+    ComputeEvent(Allocator owner, bool timing) : owner_(std::move(owner)), timing_(timing) {}
+    ~ComputeEvent() noexcept {
+        if (!event_) return;
+        try {
+            const c10::cuda::CUDAGuard guard(owner_->slab.device());
+            C10_CUDA_CHECK_WARN(cudaEventDestroy(event_));
+        } catch (...) {}
+    }
+
+    void record() {
+        auto submission = owner_->slab.lock_compute_stream();
+        std::lock_guard<std::mutex> lock(mutex_);
+        const c10::cuda::CUDAGuard guard(owner_->slab.device());
+        if (!event_) C10_CUDA_CHECK(cudaEventCreateWithFlags(
+            &event_, timing_ ? cudaEventDefault : cudaEventDisableTiming));
+        C10_CUDA_CHECK(cudaEventRecord(event_, owner_->slab.compute_stream()));
+    }
+
+    bool query() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!event_) return true;
+        const auto status = cudaEventQuery(event_);
+        if (status == cudaErrorNotReady) {
+            cudaGetLastError();
+            return false;
+        }
+        C10_CUDA_CHECK(status);
+        return true;
+    }
+
+    void synchronize() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (event_) C10_CUDA_CHECK(cudaEventSynchronize(event_));
+    }
+
+    float elapsed_time(ComputeEvent& other) {
+        if (this == &other) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            return elapsed_unlocked(other);
+        }
+        std::scoped_lock lock(mutex_, other.mutex_);
+        return elapsed_unlocked(other);
+    }
+
+private:
+    float elapsed_unlocked(const ComputeEvent& other) const {
+        TORCH_CHECK(event_ && other.event_ && timing_ && other.timing_,
+                    "Both timing events must be recorded before measuring elapsed time");
+        TORCH_CHECK(owner_->slab.device() == other.owner_->slab.device(), "Event devices must match");
+        const c10::cuda::CUDAGuard guard(owner_->slab.device());
+        float milliseconds;
+        C10_CUDA_CHECK(cudaEventElapsedTime(&milliseconds, event_, other.event_));
+        return milliseconds;
+    }
+
+    Allocator owner_;
+    const bool timing_;
+    cudaEvent_t event_ = nullptr;
+    std::mutex mutex_;
+};
+
 py::tuple acquire_slab(const Allocator& owner, std::int32_t ring_id) {
     auto& slab = owner->slab;
     void* page;
@@ -113,6 +176,12 @@ py::object run_on_compute_stream(PythonSlabAllocator& owner, const py::function&
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, module) {
     bind_ring_pages(module);
+    py::class_<ComputeEvent, std::shared_ptr<ComputeEvent>>(module, "ComputeEvent")
+        .def("record", &ComputeEvent::record, py::call_guard<py::gil_scoped_release>())
+        .def("query", &ComputeEvent::query, py::call_guard<py::gil_scoped_release>())
+        .def("synchronize", &ComputeEvent::synchronize, py::call_guard<py::gil_scoped_release>())
+        .def("elapsed_time", &ComputeEvent::elapsed_time, py::arg("other"),
+             py::call_guard<py::gil_scoped_release>());
     py::class_<ComputeStreamContext>(module, "ComputeStreamContext")
         .def("__enter__", [](ComputeStreamContext& self) -> ComputeStreamContext& {
             self.enter();
@@ -137,6 +206,40 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, module) {
             owner.slab.release_slab(page_id);
         }, py::arg("page_id"), py::call_guard<py::gil_scoped_release>(),
              "Queue a page clear after its final submission and recycle the lease.")
+        .def("write_scalar", [](PythonSlabAllocator& owner, std::int32_t page_id, std::int64_t offset,
+                                 double value, std::optional<std::int32_t> expected_ring_id) {
+            owner.slab.write_scalar(page_id, offset, value, expected_ring_id);
+        }, py::arg("page_id"), py::arg("offset"), py::arg("value"), py::arg("expected_ring_id") = py::none(),
+             py::call_guard<py::gil_scoped_release>(), "Queue one checked FP16 scalar write on the compute stream.")
+        .def("matvec", [](PythonSlabAllocator& owner, std::int32_t page_id, torch::Tensor input,
+                           torch::Tensor output, std::optional<std::int32_t> expected_ring_id) {
+            TORCH_CHECK(input.is_cuda() && output.is_cuda() && input.get_device() == owner.slab.device() &&
+                        output.device() == input.device() && input.scalar_type() == torch::kFloat16 &&
+                        output.scalar_type() == torch::kFloat16 && input.dim() == 1 && output.dim() == 1 &&
+                        input.is_contiguous() && output.is_contiguous() && !input.requires_grad() &&
+                        !output.requires_grad(), "Use contiguous same-device FP16 inference vectors");
+            const auto rows = output.numel(), width = input.numel();
+            TORCH_CHECK(rows > 0 && width > 0 && rows <= owner.slab.page_bytes() / 2 / width,
+                        "Projection dimensions must fit the slab page");
+            const auto stream = c10::cuda::getStreamFromExternal(owner.slab.compute_stream(), owner.slab.device());
+            TORCH_CHECK(c10::cuda::getCurrentCUDAStream(owner.slab.device()).stream() == stream.stream(),
+                        "Submit projections inside the allocator compute stream context");
+            auto lock = owner.slab.lock_compute_stream();
+            auto* source = owner.slab.checked_slab(page_id, expected_ring_id);
+            const auto overlap = [](std::uintptr_t a, std::size_t an, std::uintptr_t b, std::size_t bn) {
+                return a <= b ? b - a < an : a - b < bn;
+            };
+            const auto out = reinterpret_cast<std::uintptr_t>(output.data_ptr());
+            TORCH_CHECK(!overlap(out, rows * 2, reinterpret_cast<std::uintptr_t>(source), rows * width * 2) &&
+                        !overlap(out, rows * 2, reinterpret_cast<std::uintptr_t>(input.data_ptr()), width * 2),
+                        "Projection output must not overlap its weights or input");
+            const c10::cuda::CUDAGuard guard(owner.slab.device());
+            c10::cuda::CUDACachingAllocator::recordStream(input.storage().data_ptr(), stream);
+            c10::cuda::CUDACachingAllocator::recordStream(output.storage().data_ptr(), stream);
+            const auto weight = torch::from_blob(source, {rows, width}, input.options());
+            at::mv_out(output, weight, input);
+        }, py::arg("page_id"), py::arg("input"), py::arg("output"), py::arg("expected_ring_id") = py::none(),
+             py::call_guard<py::gil_scoped_release>(), "Project a live FP16 slab matrix into a caller-owned output vector.")
         .def("atomic_hot_patch_slab", &hot_patch, py::arg("target_page_id"),
              py::arg("staging"), py::arg("copy_bytes") = py::none(),
              py::arg("expected_ring_id") = py::none(),
@@ -146,5 +249,9 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, module) {
             return std::make_unique<ComputeStreamContext>(owner);
         }, "Context manager acquiring the compute stream lock and CUDA stream guard.")
         .def("run_on_compute_stream", &run_on_compute_stream, py::arg("submit"),
-             "Submit all slab accesses in this callback. Order other streams with normal PyTorch events.");
+             "Submit all slab accesses in this callback. Order other streams with normal PyTorch events.")
+        .def("event", [](const Allocator& owner, bool timing) {
+            return std::make_shared<ComputeEvent>(owner, timing);
+        }, py::arg("enable_timing") = false,
+             "Create a completion event bound to this allocator's compute stream; record/query/synchronize/elapsed_time.");
 }

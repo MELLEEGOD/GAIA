@@ -4,6 +4,15 @@
 #include <cuda_fp16.h>
 #include <algorithm>
 
+__global__ void write_slab_scalar_kernel(__half* target, float value) {
+    *target = __float2half_rn(value);
+}
+
+void write_slab_scalar_cuda(void* target, float value, cudaStream_t stream) {
+    write_slab_scalar_kernel<<<1, 1, 0, stream>>>(static_cast<__half*>(target), value);
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
 // Prototype GEMM: inputs and active weights are read directly from their pointers.
 // shortcut: scalar dot products favor clarity; use tiled GEMM for production throughput.
 template<typename T> __device__ float as_float(T value) { return value; }

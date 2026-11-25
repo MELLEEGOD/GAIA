@@ -95,12 +95,13 @@ class ProjectionTiming:
     names = ("queue_wait", "gpu_projection", "host_completion_tail")
     tail_names = ("end_to_host_completion_check", "completion_after_check_or_end")
 
-    def __init__(self, allocator, rings):
+    def __init__(self, allocator, rings, event_factory=None):
         self.allocator = allocator
-        self.starts = [torch.cuda.Event(enable_timing=True) for _ in range(rings)]
-        self.ends = [torch.cuda.Event(enable_timing=True) for _ in range(rings)]
-        self.origin = torch.cuda.Event(enable_timing=True)
-        self.anchor = torch.cuda.Event(enable_timing=True)
+        event_factory = event_factory or torch.cuda.Event
+        self.starts = [event_factory(enable_timing=True) for _ in range(rings)]
+        self.ends = [event_factory(enable_timing=True) for _ in range(rings)]
+        self.origin = event_factory(enable_timing=True)
+        self.anchor = event_factory(enable_timing=True)
         self.submitted = [0.0] * rings
         self.checked = [0.0] * rings
         self.completed = [0.0] * rings
@@ -145,7 +146,7 @@ class Workload:
     rows, width = 4096, 8192
 
     def __init__(self, allocator, worker, rings, profile, max_in_flight, stage_timing, completion_mode,
-                 intent_cache, novel_intents):
+                 intent_cache, novel_intents, native_dispatch=True):
         if self.rows * self.width * 2 != allocator.page_bytes:
             raise ValueError("The projection must fill one FP16 page")
         self.allocator, self.worker, self.rings = allocator, worker, rings
@@ -172,12 +173,16 @@ class Workload:
         self.victim = 0
         self.evictions = self.shifts = 0
         self.addresses = {}
+        self.native_dispatch = native_dispatch
         self.entries = [self.admit(intent) for intent in self.slots]
         self.producer = torch.cuda.Stream()
         self.x = torch.ones(self.width, device="cuda", dtype=torch.float16)
         self.outputs = torch.empty(rings, self.rows, device="cuda", dtype=torch.float16)
-        self.timing = ProjectionTiming(allocator, rings) if stage_timing else None
-        self.completions = self.timing.ends if self.timing else [torch.cuda.Event() for _ in self.slots]
+        self.output_rows = list(self.outputs.unbind(0))
+        self.native_events = native_dispatch and hasattr(allocator, "event")
+        event_factory = allocator.event if self.native_events else torch.cuda.Event
+        self.timing = ProjectionTiming(allocator, rings, event_factory) if stage_timing else None
+        self.completions = self.timing.ends if self.timing else [event_factory() for _ in self.slots]
         self.base = torch.zeros((2, self.width), dtype=torch.float32, device="cuda")
         self.base[0, 0] = 1
         self.a = self.x.float() / self.width
@@ -207,7 +212,11 @@ class Workload:
             page[0] = 1
             page[2 * self.width] = intent % 1024 + 1
 
-        self.allocator.run_on_compute_stream(initialize)
+        if self.native_dispatch and hasattr(self.allocator, "write_scalar"):
+            self.allocator.write_scalar(entry.page_id, 0, 1, expected_ring_id=ring)
+            self.allocator.write_scalar(entry.page_id, 2 * self.width, intent % 1024 + 1, expected_ring_id=ring)
+        else:
+            self.allocator.run_on_compute_stream(initialize)
         return ring, entry
 
     def start_patch(self, slot):
@@ -283,10 +292,13 @@ class Workload:
             if self.lock_times is not None:
                 self.lock_times["native_callback_entry"].append((perf_counter() - callback_requested) * 1000)
             page = self.entries[slot][1].tensor_view
-            weight, output = page.view(self.rows, self.width), self.outputs[slot]
             if self.timing is not None:
                 self.timing.starts[slot].record()
-            torch.mv(weight, self.x, out=output)
+            if self.native_dispatch and hasattr(self.allocator, "matvec"):
+                ring, entry = self.entries[slot]
+                self.allocator.matvec(entry.page_id, self.x, self.output_rows[slot], expected_ring_id=ring)
+            else:
+                torch.mv(page.view(self.rows, self.width), self.x, out=self.outputs[slot])
             self.completions[slot].record()
 
         def complete(slot, *, poll=False):
@@ -348,11 +360,13 @@ class Workload:
 
 
 def run_case(allocator, worker, rings, windows, window_seconds, telemetry=None, *,
-             max_in_flight=None, stage_timing=False, completion_mode="poll", intent_cache=True, novel_intents=False):
+             max_in_flight=None, stage_timing=False, completion_mode="poll", intent_cache=True, novel_intents=False,
+             native_dispatch=True):
     with torch.no_grad():
         session = Workload(allocator, worker, rings, profile=telemetry is not None,
                            max_in_flight=max_in_flight, stage_timing=stage_timing,
-                           completion_mode=completion_mode, intent_cache=intent_cache, novel_intents=novel_intents)
+                           completion_mode=completion_mode, intent_cache=intent_cache, novel_intents=novel_intents,
+                           native_dispatch=native_dispatch)
         patch_cursor = count()
         wave = 0
         patch_deadline = 0.0
@@ -442,11 +456,12 @@ def run_case(allocator, worker, rings, windows, window_seconds, telemetry=None, 
             session.pending[1].result(timeout=20)
             session.wave(list(range(rings)), None)
         torch.cuda.synchronize()
-        end_memory = memory()
         session.plane.end_request()
         if any(session.plane.slab_entry(ring) is not None for ring, _ in session.entries):
             raise RuntimeError("Request teardown retained a live Dynamic Ring")
         session.entries.clear()
+        torch.cuda.synchronize()
+        end_memory = memory()
         if end_evictions == start_evictions or len(session.addresses) != rings or bool(patches) != (worker is not None):
             raise RuntimeError("Stress run did not exercise the configured eviction, reuse, and patch paths")
 
@@ -461,7 +476,10 @@ def run_case(allocator, worker, rings, windows, window_seconds, telemetry=None, 
             raise RuntimeError("The routing catalog must contain only live rings")
         if novel_intents and end_evictions - start_evictions != end_shifts - start_shifts:
             raise RuntimeError("Every measured novel intent must replace one live ring")
-        result = dict(rings=rings, max_in_flight=max_in_flight, peak_in_flight=session.peak_in_flight,
+        result = dict(rings=rings, native_events=session.native_events,
+                    native_scalar_writes=session.native_dispatch and hasattr(allocator, "write_scalar"),
+                    native_projection_dispatch=session.native_dispatch and hasattr(allocator, "matvec"),
+                    max_in_flight=max_in_flight, peak_in_flight=session.peak_in_flight,
                     completion_mode=completion_mode, polled_completions=end_polled - start_polled,
                     intent_cache_enabled=intent_cache, novel_intents=novel_intents,
                     start_intent_prototypes=start_prototypes, end_intent_prototypes=end_prototypes,
@@ -474,6 +492,7 @@ def run_case(allocator, worker, rings, windows, window_seconds, telemetry=None, 
                     start_memory_bytes=start_memory, end_memory_bytes=end_memory, drift_bytes=drift,
                     memory_range_bytes=spread, stable_p99=max(p99s) <= 1.5 * median(p99s)
                     and p99s[-1] <= 1.25 * p99s[0], zero_end_drift=all(value == 0 for value in drift.values()))
+        result["cleanup_scope"] = "After all ring leases are released; allocator pool and common workload buffers stay resident"
         result["intent_match_cache"] = dict(hits=end_hits - start_hits, misses=end_misses - start_misses,
                                             retained=retained)
         if stage_timing:
@@ -495,6 +514,7 @@ def main():
     parser.add_argument("--novel-intents", action="store_true", help="Admit a new intent on every request with a fixed resident count")
     parser.add_argument("--telemetry", action="store_true", help="Sample GPU clocks and host lock acquisition times")
     parser.add_argument("--stage-timing", action="store_true", help="Measure calibrated queue, projection and completion intervals")
+    parser.add_argument("--python-dispatch", action="store_true", help="Compare Python event/stream lookup and scalar initialization with native dispatch")
     parser.add_argument("--max-in-flight", type=int, help="Limit submitted requests awaiting completion per wave")
     parser.add_argument("--completion-mode", choices=("poll", "fifo"), default="poll",
                         help="Poll completed events between submissions, or use the original FIFO drain")
@@ -519,7 +539,7 @@ def main():
         cases = [run_case(allocator, worker, rings, args.windows, args.window_seconds, telemetry,
                           max_in_flight=cap, stage_timing=args.stage_timing,
                           completion_mode=args.completion_mode, intent_cache=not args.no_intent_cache,
-                          novel_intents=args.novel_intents) for rings, cap in configs]
+                          novel_intents=args.novel_intents, native_dispatch=not args.python_dispatch) for rings, cap in configs]
     # Exhaust the pool after teardown to prove every lease was returned.
     leases = [allocator.acquire_slab(ring) for ring in range(allocator.page_count)]
     for page, _ in leases:
