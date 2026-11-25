@@ -28,6 +28,7 @@ from core.neural_os_control import (
     SlabBackedGAIAControlPlane,
 )
 from .sampling import SamplingConfig, stopped_text, validate_stop
+from .text_intents import encode_intent_seeds, encode_intent_text, encode_intent_tokens
 from .generation_kernel import (
     LiveAdaptedQwenKernel,
     LiveRankOneProjection,
@@ -63,6 +64,7 @@ class CouncilEngineConfig:
     device: Optional[str] = None
     max_new_tokens: int = 64
     eos_token_ids: Sequence[int] = ()
+    auto_intent: bool = False
 
 
 @dataclass
@@ -84,6 +86,7 @@ class GenerationRequest:
     repetition_penalty: float = 1.0
     seed: Optional[int] = None
     stop: Optional[Union[str, Sequence[str]]] = None
+    intent_text: Optional[str] = None
     finish_reason: Optional[str] = field(default=None, init=False)
 
 
@@ -204,6 +207,7 @@ class CouncilEngine:
         # Multi-turn persistent sessions: session_id -> {"kernel": kernel, "ring_id": ring_id, "active": True}
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._intent_labels: Dict[str, int] = {}
+        self._intent_seed_texts: Dict[str, List[str]] = {}
         self._generation_lock = Lock()
 
         # Acquire initial slab leases for all base rings (0 .. regions - 1)
@@ -263,34 +267,45 @@ class CouncilEngine:
 
     def acquire_ring(self, ring_id: int) -> Optional[torch.Tensor]:
         """Bind a physical slab page to ring_id and register its tensor view."""
-        entry = self.control_plane.slab_entry(ring_id)
-        if entry is not None:
-            view = entry.tensor_view
-        else:
-            result = self.control_plane.acquire_ring_slab(ring_id)
-            if result is not None:
-                _, view = result
-            elif self.device.type == "cpu" or self.allocator is None:
-                view = torch.zeros(max(self._total_adapter_numel, 1024), dtype=torch.float16, device=self.device)
+        with self._patch_lock, self.control_plane._dynamic_ring_lock:
+            entry = self.control_plane.slab_entry(ring_id)
+            if entry is not None:
+                view = entry.tensor_view
             else:
-                return None
-        if view.numel() < self._total_adapter_numel:
-            self.control_plane.evict_ring_slab(ring_id)
-            raise ValueError("Adapter layout exceeds the physical slab page")
-        self._ring_pages[ring_id] = view
-        return view
+                result = self.control_plane.acquire_ring_slab(ring_id)
+                if result is not None:
+                    _, view = result
+                elif self.device.type == "cpu" or self.allocator is None:
+                    view = torch.zeros(max(self._total_adapter_numel, 1024), dtype=torch.float16, device=self.device)
+                else:
+                    return None
+            if view.numel() < self._total_adapter_numel:
+                self.control_plane.evict_ring_slab(ring_id)
+                raise ValueError("Adapter layout exceeds the physical slab page")
+            self._ring_pages[ring_id] = view
+            self.control_plane._next_dynamic_ring_id = max(self.control_plane._next_dynamic_ring_id, ring_id + 1)
+            return view
 
     def _install_clean_eviction_hook(self) -> None:
         """Hook into control_plane.evict_ring_slab to ensure clean factor and marker zeroing."""
         orig_evict = self.control_plane.evict_ring_slab
 
-        def _clean_evict_wrapper(ring_id: int) -> bool:
+        def _clean_evict_wrapper(ring_id: int, *, force=False) -> bool:
+            # Registered prototypes remain usable until explicitly evicted.
+            if not force and ring_id in self._intent_labels.values():
+                return False
             if self._sessions and (ring_id < self.config.regions or any(
                     ring_id in session.get("rings", set()) for session in self._sessions.values())):
                 return False
             with self._patch_lock:
                 self._clean_ring_adapters_and_markers(ring_id)
-                return orig_evict(ring_id)
+                released = orig_evict(ring_id)
+                if force:
+                    self.intent_matcher.remove_prototype(ring_id)
+                    for label in [label for label, ring in self._intent_labels.items() if ring == ring_id]:
+                        self._intent_labels.pop(label)
+                        self._intent_seed_texts.pop(label, None)
+                return released
 
         self.control_plane.evict_ring_slab = _clean_evict_wrapper
 
@@ -326,10 +341,11 @@ class CouncilEngine:
 
         # Remove from local ring pages dict
         self._ring_pages.pop(ring_id, None)
+        self.intent_matcher.remove_prototype(ring_id)
 
     def evict_ring(self, ring_id: int) -> bool:
         """Explicitly evict ring_id, zeroing its weights and resetting its version marker."""
-        return self.control_plane.evict_ring_slab(ring_id)
+        return self.control_plane.evict_ring_slab(ring_id, force=True)
 
     def recycle_ring(self, ring_id: int) -> Optional[torch.Tensor]:
         """Recycle ring_id: evict old lease (cleanly zeroing) and acquire a fresh slab lease."""
@@ -517,14 +533,88 @@ class CouncilEngine:
             raise ValueError("Use a nonempty intent label")
         if ring_id not in self._ring_pages:
             raise ValueError(f"No adapter slab for intent ring {ring_id}")
-        self.intent_matcher.register_prototype(ring_id, embedding)
-        self._intent_labels[label] = ring_id
+        with self._patch_lock:
+            self.intent_matcher.register_prototype(ring_id, embedding)
+            self._intent_labels[label] = ring_id
+            self._intent_seed_texts.pop(label, None)
+
+    def register_intent_text(self, label, seed_texts, *, ring_id=None):
+        """Register a natural-language prototype, optionally selecting its ring."""
+        return self.register_intents([dict(label=label, seed_texts=seed_texts, ring_id=ring_id)])[0]["ring_id"]
+
+    def register_intents(self, prototypes):
+        """Register a batch of text or vector prototypes after validating every entry."""
+        if not isinstance(prototypes, (list, tuple)) or not prototypes:
+            raise ValueError("Use a nonempty list of intent prototypes")
+        prepared, labels, dimensions = [], set(), set()
+        for prototype in prototypes:
+            if not isinstance(prototype, dict):
+                raise ValueError("Each intent prototype must be an object")
+            label, ring = prototype.get("label"), prototype.get("ring_id")
+            if not isinstance(label, str) or not label or label in labels:
+                raise ValueError("Use distinct nonempty intent labels")
+            if ring is not None and (type(ring) is not int or not 0 <= ring < 2**31):
+                raise ValueError("ring_id must be a nonnegative signed 32-bit integer")
+            labels.add(label)
+            seeds = prototype.get("seed_texts")
+            if (seeds is None) == (prototype.get("embedding") is None):
+                raise ValueError("Supply exactly one of seed_texts or embedding")
+            if seeds is not None:
+                vector = encode_intent_seeds(self.model, self.tokenizer, seeds)
+                seeds = [seeds] if isinstance(seeds, str) else list(seeds)
+            else:
+                embedding = prototype["embedding"]
+                if not isinstance(embedding, (list, tuple)):
+                    raise ValueError("embedding must be a nonempty numeric vector")
+                try:
+                    vector = [float(value) for value in embedding]
+                except (TypeError, ValueError, OverflowError):
+                    raise ValueError("embedding must be a nonempty finite numeric vector") from None
+            if not vector or any(not math.isfinite(value) for value in vector):
+                raise ValueError("embedding must be a nonempty finite numeric vector")
+            dimensions.add(len(vector))
+            prepared.append((label, ring, vector, seeds))
+        with self._patch_lock:
+            existing = self.intent_matcher.prototype_snapshot()
+            dimensions.update(len(vector) for vector in existing.values())
+            if len(dimensions) != 1:
+                raise ValueError("Intent embedding dimension does not match the routing catalog")
+            registered = []
+            for label, ring, vector, seeds in prepared:
+                if ring is None:
+                    ring = self._intent_labels.get(label)
+                if ring is None:
+                    ring, _, _ = self.control_plane.route_intent(vector, intent_label=label)
+                if ring not in self._ring_pages and self.acquire_ring(ring) is None:
+                    raise BufferError("No slab available for intent registration")
+                self.register_intent(label, ring, vector)
+                if seeds is not None:
+                    self._intent_seed_texts[label] = seeds
+                registered.append(dict(label=label, ring_id=ring))
+            return registered
+
+    def list_intents(self):
+        with self._patch_lock:
+            prototypes = self.intent_matcher.prototype_snapshot()
+            rows = [dict(label=label, ring_id=ring, embedding=prototypes.get(ring),
+                         seed_texts=list(self._intent_seed_texts[label]) if label in self._intent_seed_texts else None,
+                         resident=ring in self._ring_pages)
+                    for label, ring in sorted(self._intent_labels.items())]
+            named = set(self._intent_labels.values())
+            rows.extend(dict(label=None, ring_id=ring, embedding=vector, seed_texts=None,
+                             resident=ring in self._ring_pages) for ring, vector in prototypes.items() if ring not in named)
+            return rows
 
     def _request_kernel(self, request):
         routed_ring, similarity, is_new_ring = None, 0.0, False
-        if request.query_embedding is not None:
+        query = request.query_embedding
+        if query is None and request.intent_label is None and (self.config.auto_intent or request.intent_text is not None):
+            text = request.intent_text if request.intent_text is not None else request.prompt
+            query = (encode_intent_text(self.model, self.tokenizer, text) if text is not None
+                     else encode_intent_tokens(self.model, request.input_ids.detach().cpu().reshape(-1).tolist()))
+        if query is not None:
             routed_ring, similarity, is_new_ring = self.control_plane.route_intent(
-                request.query_embedding, intent_label=request.intent_label)
+                query, intent_label=request.intent_label)
             if routed_ring not in self._ring_pages:
                 self.acquire_ring(routed_ring)
             if request.intent_label is not None:
@@ -652,7 +742,7 @@ class CouncilEngine:
                     or any(ring_id in other.get("rings", set()) for other in self._sessions.values())):
                 continue
             try:
-                self.evict_ring(ring_id)
+                self.control_plane.evict_ring_slab(ring_id)
             except Exception:
                 pass
 

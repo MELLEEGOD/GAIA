@@ -1,0 +1,47 @@
+"""Mean-pooled intent vectors from the existing embedding table, computed on CPU."""
+
+from collections import Counter
+import math
+
+import torch
+
+
+@torch.inference_mode()
+def encode_intent_text(model, tokenizer, text):
+    if tokenizer is None:
+        raise ValueError("Text intents require a tokenizer")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Use nonempty intent text")
+    ids = tokenizer.encode(text, return_tensors="pt").reshape(-1).tolist()
+    return encode_intent_tokens(model, ids)
+
+
+@torch.inference_mode()
+def encode_intent_tokens(model, ids):
+    if not ids:
+        raise ValueError("Intent text must contain at least one token")
+    weight = model.get_input_embeddings().weight.detach()
+    pooled = torch.zeros(weight.shape[1], device="cpu", dtype=torch.float32)
+    for token, count in Counter(ids).items():
+        if not 0 <= token < weight.shape[0]:
+            raise ValueError("Intent token is outside the embedding vocabulary")
+        # Preserve dtype for D2H, then convert on CPU: combined device/dtype
+        # conversion can allocate a temporary float32 tensor on the GPU.
+        pooled.add_(weight[token].cpu().float(), alpha=count / len(ids))
+    norm = pooled.norm().item()
+    if not torch.isfinite(pooled).all() or not math.isfinite(norm) or norm <= 1e-12:
+        raise ValueError("Intent embedding must be finite and nonzero")
+    return pooled.div_(norm).tolist()
+
+
+def encode_intent_seeds(model, tokenizer, seed_texts):
+    if isinstance(seed_texts, str):
+        seed_texts = [seed_texts]
+    if not isinstance(seed_texts, (list, tuple)) or not seed_texts:
+        raise ValueError("Use a nonempty list of seed texts")
+    vectors = [encode_intent_text(model, tokenizer, text) for text in seed_texts]
+    pooled = torch.tensor(vectors, device="cpu", dtype=torch.float32).mean(0)
+    norm = pooled.norm().item()
+    if not torch.isfinite(pooled).all() or not math.isfinite(norm) or norm <= 1e-12:
+        raise ValueError("Intent seeds must have a finite nonzero mean")
+    return pooled.div_(norm).tolist()

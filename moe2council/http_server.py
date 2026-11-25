@@ -94,6 +94,7 @@ class CouncilHTTPServer(ThreadingHTTPServer):
         page_bytes = getattr(engine.allocator, "page_bytes", 0)
         return dict(backend=engine.backend, device=str(engine.device), model=self.model_id,
                     active_sessions=list(engine._sessions), generating=self.generation_lock.locked(),
+                    session_rings={key: value.get("ring_id") for key, value in engine._sessions.items()},
                     resident_rings=rings, leased_rings=engine.control_plane._slab_registry.live_ring_ids(),
                     slab_utilization=dict(leased_pages=len(engine.control_plane._slab_registry),
                                           page_bytes=page_bytes, leased_bytes=len(engine.control_plane._slab_registry) * page_bytes,
@@ -158,6 +159,8 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             elif self.path == "/v1/models":
                 self._json(200, dict(object="list", data=[dict(id=self.server.model_id, object="model",
                                                               created=0, owned_by="local")]))
+            elif self.path == "/v1/council/intents":
+                self._json(200, dict(object="list", data=self.server.engine.list_intents()))
             elif self.path == "/v1/council/status":
                 self._json(200, self.server.status())
             else:
@@ -172,6 +175,9 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                 self._error(503, "Server is shutting down")
             elif self.path == "/v1/chat/completions":
                 self._chat(body)
+            elif self.path == "/v1/council/intents":
+                rows = self.server.engine.register_intents(body.get("intents", [body]))
+                self._json(201, dict(object="list", data=rows))
             elif self.path == "/v1/council/hot-patch":
                 ring = body.get("ring_id")
                 if type(ring) is not int or ring < 0:
@@ -243,6 +249,9 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             intent_args = dict(intent_label=label, query_embedding=embedding)
         elif intent is not None:
             raise ValueError("Intent must be a label, embedding list, or label/embedding object")
+        if intent is None and engine.config.auto_intent:
+            intent_args["intent_text"] = next((message["content"] for message in reversed(messages)
+                                                if message["role"] == "user"), messages[-1]["content"])
         persistent = self.headers.get("X-Council-Session")
         if persistent is not None and (not persistent or len(persistent) > 128):
             raise ValueError("Use a nonempty session ID of at most 128 characters")
@@ -379,6 +388,7 @@ def main(argv=None):
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--backend", choices=("torch", "native"), default="native")
     parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
+    parser.add_argument("--auto-intent", action="store_true", help="Route the latest user text using the model embedding table")
     parser.add_argument("--rank", type=int, choices=(1, 4, 8), default=1)
     parser.add_argument("--target-layers", type=int, nargs="+", default=[-1])
     args = parser.parse_args(argv)
@@ -392,7 +402,7 @@ def main(argv=None):
     if eos is None:
         eos = getattr(tokenizer, "eos_token_id", None)
     engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(
-        capacity=512, regions=1, rank=args.rank, target_layers=args.target_layers,
+        capacity=512, regions=1, rank=args.rank, auto_intent=args.auto_intent, target_layers=args.target_layers,
         device=args.device, backend=args.backend, trigger_mode="always",
         eos_token_ids=() if eos is None else tuple(eos) if isinstance(eos, list) else (eos,)))
     with CouncilHTTPServer((args.host, args.port), engine, model_id="mock-qwen" if args.mock else args.model) as server:

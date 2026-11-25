@@ -132,6 +132,35 @@ class HTTPServerTest(unittest.TestCase):
                 self.assertEqual(self.request("POST", "/v1/chat/completions", dict(body, **change))[0], 400)
         self.assertEqual(self.engine._sessions, {})
 
+    def test_live_text_vector_intents_and_automatic_prompt_routing(self):
+        from moe2council.text_intents import encode_intent_text
+        self.engine.config.auto_intent = True
+        prototypes = [dict(label="one", ring_id=0, seed_texts=["tok_1"]),
+                      dict(label="two", ring_id=1, seed_texts=["tok_2"]),
+                      dict(label="three", ring_id=2, embedding=encode_intent_text(self.model, self.engine.tokenizer, "tok_3"))]
+        status, _, registered = self.request("POST", "/v1/council/intents", dict(intents=prototypes))
+        self.assertEqual(status, 201)
+        self.assertEqual([row["ring_id"] for row in registered["data"]], [0, 1, 2])
+        listed = self.request("GET", "/v1/council/intents")[2]["data"]
+        self.assertEqual({row["label"] for row in listed}, {"one", "two", "three"})
+        body = dict(self.completion(), messages=[dict(role="system", content="tok_1"), dict(role="user", content="tok_2")])
+        self.assertEqual(self.request("POST", "/v1/chat/completions", body, {"X-Council-Session": "automatic"})[0], 200)
+        self.idle()
+        self.assertEqual(self.engine._sessions["automatic"]["kernel"].intent_ring, 1)
+        headers = {"X-Council-Session": "explicit", "X-Council-Intent": "one"}
+        self.assertEqual(self.request("POST", "/v1/chat/completions", dict(body, extra_body=dict(intent="two")), headers)[0], 200)
+        self.idle()
+        self.assertEqual(self.engine._sessions["explicit"]["kernel"].intent_ring, 0)
+        body["messages"][-1]["content"] = "tok_4"
+        self.assertEqual(self.request("POST", "/v1/chat/completions", body, {"X-Council-Session": "novel"})[0], 200)
+        self.idle()
+        self.assertEqual(self.engine._sessions["novel"]["kernel"].intent_ring, 3)
+        before = self.request("GET", "/v1/council/intents")[2]
+        invalid = dict(intents=[dict(label="new", seed_texts=["tok_7"], ring_id=9), dict(label="bad", seed_texts=[""])])
+        self.assertEqual(self.request("POST", "/v1/council/intents", invalid)[0], 400)
+        self.assertEqual(self.request("GET", "/v1/council/intents")[2], before)
+        self.assertNotIn(9, self.engine._ring_pages)
+
     def test_persistent_prefix_reuse_reset_and_label_zero(self):
         self.engine.register_intent("zero", 0, [1., 0.])
         headers = {"X-Council-Session": "conversation", "X-Council-Intent": "zero"}

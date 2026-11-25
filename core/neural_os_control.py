@@ -1445,6 +1445,11 @@ class IntentMatcher:
         best = int(scores.argmax())
         return self._ring_ids[best], max(-1.0, min(1.0, float(scores[best])))
 
+    def prototype_snapshot(self) -> Dict[int, List[float]]:
+        """Copy normalized prototypes for telemetry and state persistence."""
+        with self._lock:
+            return {ring: vector.tolist() for ring, vector in self._prototypes.items()}
+
     def prototype_count(self) -> int:
         with self._lock:
             return len(self._prototypes)
@@ -1685,6 +1690,8 @@ class SlabBackedGAIAControlPlane(GAIAControlPlane):
             best_ring, best_sim = self.intent_matcher.match(query_embedding)
             if best_ring is None or best_sim < self.intent_matcher.match_threshold:
                 new_ring_id = self._next_dynamic_ring_id
+                if new_ring_id >= 2**31:
+                    raise BufferError("The signed 32-bit ring ID space is exhausted")
                 self.acquire_ring_slab(new_ring_id)
                 self.intent_matcher.register_prototype(new_ring_id, query_embedding)
                 self._next_dynamic_ring_id += 1
