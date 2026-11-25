@@ -14,6 +14,7 @@ Demonstrates:
 from __future__ import annotations
 
 import argparse
+import zlib
 from contextlib import closing
 import gc
 import os
@@ -48,7 +49,7 @@ class MockTokenizer:
             tokens = [1]
         else:
             tokens = [int(w[4:]) if w.startswith("tok_") and w[4:].isdigit() and int(w[4:]) < self.vocab_size
-                      else (abs(hash(w)) % (self.vocab_size - 2)) + 1 for w in words]
+                      else (zlib.crc32(w.encode("utf-8")) % (self.vocab_size - 2)) + 1 for w in words]
         tensor = torch.tensor([tokens], dtype=torch.long)
         return tensor
 

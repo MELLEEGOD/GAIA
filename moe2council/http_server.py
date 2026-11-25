@@ -1,4 +1,4 @@
-"""Local, greedy OpenAI-compatible chat serving using only stdlib HTTP/SSE."""
+"""Local OpenAI-compatible chat serving using only stdlib HTTP/SSE."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ import torch
 from transformers import TextStreamer
 
 from core.wake_sleep import NREMKnowledgeSeedingWorker
+from .sampling import SamplingConfig, StopBuffer, validate_stop
 from .council_runtime import CouncilEngine, CouncilEngineConfig, GenerationRequest
 
 logger = logging.getLogger(__name__)
@@ -215,10 +216,14 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
         count = body.get("max_completion_tokens", body.get("max_tokens", engine.config.max_new_tokens))
         if type(count) is not int or count < 1 or type(body.get("stream", False)) is not bool:
             raise ValueError("Use a positive integer max_tokens and boolean stream")
-        if body.get("temperature", 0) != 0 or type(body.get("n", 1)) is not int or body.get("n", 1) != 1 or body.get("stop"):
-            raise ValueError("This server supports greedy decoding (temperature=0), n=1, and configured EOS only")
+        if type(body.get("n", 1)) is not int or body.get("n", 1) != 1:
+            raise ValueError("Only n=1 is supported")
+        SamplingConfig(**{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body})
+        validate_stop(body.get("stop"))
         if "stream_options" in body and not isinstance(body["stream_options"], dict):
             raise ValueError("stream_options must be an object")
+        if type(body.get("stream_options", {}).get("include_usage", False)) is not bool:
+            raise ValueError("include_usage must be boolean")
         if body.get("model", self.server.model_id) != self.server.model_id:
             self._error(404, "Unknown model")
             return
@@ -265,7 +270,9 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                 self.server.close_session(session_id)
                 previous = []
             delta = full_ids[:, len(previous):]
-            request = GenerationRequest(input_ids=delta, max_new_tokens=count, session_id=session_id, **intent_args)
+            request = GenerationRequest(input_ids=delta, max_new_tokens=count, session_id=session_id,
+                                        **intent_args, **{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body},
+                                        stop=body.get("stop"))
             completion_id, created = "chatcmpl-" + uuid4().hex, int(time.time())
             tokens = []
 
@@ -293,6 +300,7 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
 
                 chunk(dict(role="assistant", content=""))
                 text_chunks = []
+                stop_buffer = StopBuffer(validate_stop(body.get("stop")))
                 decoder = TextStreamer(engine.tokenizer, skip_prompt=False, skip_special_tokens=True,
                                        clean_up_tokenization_spaces=False)
                 decoder.on_finalized_text = lambda text, stream_end=False: text_chunks.append(text)
@@ -306,16 +314,21 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                         self.wfile.write(b": keep-alive\n\n")
                         self.wfile.flush()
                     for text in text_chunks:
-                        if text:
-                            chunk(dict(content=text))
+                        visible = stop_buffer.feed(text)
+                        if visible:
+                            chunk(dict(content=visible))
                     text_chunks.clear()
                 decoder.end()
                 for text in text_chunks:
-                    if text:
-                        chunk(dict(content=text))
+                    visible = stop_buffer.feed(text)
+                    if visible:
+                        chunk(dict(content=visible))
+                remaining = stop_buffer.finish()
+                if remaining:
+                    chunk(dict(content=remaining))
                 if not persistent:
                     self.server.close_session(session_id)
-                chunk({}, "length" if len(tokens) == count else "stop")
+                chunk({}, request.finish_reason or ("length" if len(tokens) == count else "stop"))
                 options = body.get("stream_options") or {}
                 if isinstance(options, dict) and options.get("include_usage"):
                     self._sse(envelope([], usage=usage()))
@@ -323,11 +336,12 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             else:
                 result = engine.generate(request)
                 tokens = result.tokens
-                text = engine.tokenizer.decode(tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
+                text = (result.text or "") if request.stop else engine.tokenizer.decode(
+                    tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
                 if not persistent:
                     self.server.close_session(session_id)
                 self._json(200, envelope([dict(index=0, message=dict(role="assistant", content=text),
-                                              finish_reason="length" if len(tokens) == count else "stop")], usage=usage()))
+                                              finish_reason=result.finish_reason)], usage=usage()))
             succeeded = True
             if persistent is not None:
                 self.server._prefixes[session_id] = full + tokens[:-1]

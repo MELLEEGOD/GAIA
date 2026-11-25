@@ -27,6 +27,7 @@ from core.neural_os_control import (
     ObsidianRingGraph,
     SlabBackedGAIAControlPlane,
 )
+from .sampling import SamplingConfig, stopped_text, validate_stop
 from .generation_kernel import (
     LiveAdaptedQwenKernel,
     LiveRankOneProjection,
@@ -77,6 +78,13 @@ class GenerationRequest:
     eos_token_ids: Optional[Sequence[int]] = None
     stream: bool = False
     session_id: Optional[str] = None
+    temperature: float = 0.0
+    top_p: float = 1.0
+    top_k: int = 0
+    repetition_penalty: float = 1.0
+    seed: Optional[int] = None
+    stop: Optional[Union[str, Sequence[str]]] = None
+    finish_reason: Optional[str] = field(default=None, init=False)
 
 
 @dataclass
@@ -91,6 +99,7 @@ class GenerationResult:
     is_new_ring: bool = False
     handoffs: List[Dict[str, Any]] = field(default_factory=list)
     metrics: Dict[str, Any] = field(default_factory=dict)
+    finish_reason: str = "length"
 
 
 class CouncilEngine:
@@ -538,7 +547,7 @@ class CouncilEngine:
         if request.session_id is not None:
             if session is None:
                 kernel.allow_reentry = True
-                session = {"kernel": kernel, "active": True, "rings": set()}
+                session = {"kernel": kernel, "active": True, "rings": set(), "token_history": []}
                 self._sessions[request.session_id] = session
             session["ring_id"] = routed_ring
             if routed_ring is not None:
@@ -650,6 +659,11 @@ class CouncilEngine:
         gc.collect()
 
     def _prepare_request(self, request):
+        SamplingConfig.from_request(request)
+        stops = validate_stop(request.stop)
+        if stops and self.tokenizer is None:
+            raise ValueError("Tokenizer required for text stop sequences")
+        request.finish_reason = None
         if request.input_ids is not None:
             input_ids = request.input_ids
         elif request.prompt is not None:
@@ -682,9 +696,12 @@ class CouncilEngine:
                 if is_persistent:
                     self._sessions[request.session_id]["stream"] = stream_ref()
                     self._sessions[request.session_id]["stream_thread"] = get_ident()
+                history = self._sessions[request.session_id].get("token_history", []) if is_persistent else []
                 handoff_start = len(kernel.handoffs)
                 self.control_plane.begin_request()
                 self._active_kernel = kernel
+                generated = []
+                tokens = None
                 try:
                     with kernel:
                         with self.compute_stream_context():
@@ -694,15 +711,23 @@ class CouncilEngine:
 
                         tokens = greedy_generate_stream(
                             self.model, input_ids, kernel=kernel,
-                            max_new_tokens=max_new_tokens, eos_token_ids=eos,
+                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=history,
                         )
+                        request.finish_reason = "length"
                         while True:
                             with self.compute_stream_context():
                                 try:
                                     token = next(tokens)
                                 except StopIteration:
                                     break
+                            generated.append(token)
+                            stop_hit = bool(request.stop) and stopped_text(self.tokenizer, generated, validate_stop(request.stop))[1]
+                            if token in eos or stop_hit:
+                                request.finish_reason = "stop"
                             yield token
+                            if stop_hit:
+                                tokens.close()
+                                break
 
                         with self.compute_stream_context():
                             kernel.verify()
@@ -714,10 +739,14 @@ class CouncilEngine:
                             region_probs = [1.0 / self.config.regions] * self.config.regions
                             self.control_plane.route(transitions, region_probabilities=region_probs)
                 finally:
+                    if tokens is not None:
+                        tokens.close()
                     self._active_kernel = None
                     self.control_plane.end_request()
                     if is_persistent and request.session_id in self._sessions:
                         self._sessions[request.session_id].pop("stream", None)
+                        if generated:
+                            self._sessions[request.session_id]["token_history"] = history + input_ids[0].tolist() + generated
 
         stream = _stream_generator()
         stream_ref = weakref.ref(stream)
@@ -728,7 +757,6 @@ class CouncilEngine:
         """Execute a full council generation request with live adapter graph replay."""
         if request.stream:
             return self.generate_stream(request)
-
         with self._generation_context():
             return self._generate(request)
 
@@ -750,6 +778,8 @@ class CouncilEngine:
 
             handoff_start = len(kernel.handoffs)
 
+            history = self._sessions[request.session_id].get("token_history", []) if is_persistent else []
+
             # 3. Create kernel & execute generation
             def _run_generation():
                 self._active_kernel = kernel
@@ -758,13 +788,27 @@ class CouncilEngine:
                         if kernel.decode_graphs is None and kernel.cache.get_seq_length() == 0:
                             kernel.prepare_decode_graphs()
 
-                    gen_tokens = greedy_generate(
-                        self.model,
-                        input_ids,
-                        kernel=kernel,
-                        max_new_tokens=max_new_tokens,
-                        eos_token_ids=eos,
-                    )
+                    if request.stop:
+                        gen_tokens = []
+                        iterator = greedy_generate_stream(self.model, input_ids, kernel=kernel,
+                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=history)
+                        try:
+                            for token in iterator:
+                                gen_tokens.append(token)
+                                if stopped_text(self.tokenizer, gen_tokens, validate_stop(request.stop))[1]:
+                                    break
+                        finally:
+                            iterator.close()
+                    else:
+                        gen_tokens = greedy_generate(
+                            self.model,
+                            input_ids,
+                            kernel=kernel,
+                            max_new_tokens=max_new_tokens,
+                            eos_token_ids=eos,
+                            sampling=SamplingConfig.from_request(request),
+                            sampling_history=history,
+                        )
                     try:
                         ver_metrics = kernel.verify()
                     except Exception as e:
@@ -785,6 +829,8 @@ class CouncilEngine:
                         tokens, metrics, handoffs, act_ring = _run_generation()
 
                 active_ring = act_ring if act_ring is not None else (routed_ring or 0)
+                if is_persistent:
+                    self._sessions[request.session_id]["token_history"] = history + input_ids[0].tolist() + tokens
             finally:
                 self._active_kernel = None
 
@@ -804,8 +850,13 @@ class CouncilEngine:
         if self.tokenizer is not None and tokens:
             text = self.tokenizer.decode(tokens, skip_special_tokens=True)
 
+        stop_hit = False
+        if self.tokenizer is not None and request.stop:
+            text, stop_hit = stopped_text(self.tokenizer, tokens, validate_stop(request.stop))
+        request.finish_reason = "stop" if stop_hit or tokens and tokens[-1] in eos else "length"
         return GenerationResult(
             tokens=tokens,
+            finish_reason=request.finish_reason,
             text=text,
             active_ring=active_ring,
             routed_ring=routed_ring,

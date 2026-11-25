@@ -29,6 +29,7 @@ from .native_slab import (
     format_rank_one_payload,
     load_native,
 )
+from .sampling import SamplingConfig
 from .rings import MetaRing, ObservationRing
 from .slab_allocator import ExpertWeightPool, SlabExhausted, TensorSlab
 from .training_guardrails import expert_orthogonality_loss, squared_cosine_penalty
@@ -43,7 +44,7 @@ __all__ = [
     "format_rank_one_payload", "load_native",
     "RegionalQwenKernel", "LiveRankOneProjection", "LiveAdaptedQwenKernel", "greedy_generate", "greedy_generate_stream",
     "CouncilEngine", "CouncilServingRuntime", "CouncilEngineConfig", "GenerationRequest", "GenerationResult",
-    "IntentMatcher", "SlabBackedGAIAControlPlane",
+    "IntentMatcher", "SlabBackedGAIAControlPlane", "SamplingConfig",
     "ManifestRegistry", "RingManifest", "TensorSignature",
     "MetaRing", "ObservationRing",
     "expert_orthogonality_loss", "squared_cosine_penalty",

@@ -100,6 +100,38 @@ class HTTPServerTest(unittest.TestCase):
         self.idle()
         self.assertEqual(self.engine._sessions, {})
 
+    def test_seeded_sampling_stop_holdback_usage_and_validation(self):
+        params = dict(temperature=.7, top_p=.9, top_k=10, repetition_penalty=1.1, seed=17)
+        body = dict(self.completion(**params), max_tokens=10)
+        expected = self.request("POST", "/v1/chat/completions", body)[2]
+        self.idle()
+        stop = expected["choices"][0]["message"]["content"][:9]
+        stopped = dict(body, stop=[stop], stream=True, stream_options=dict(include_usage=True))
+        connection = self.connect()
+        try:
+            connection.request("POST", "/v1/chat/completions", json.dumps(stopped), {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            frames = [line[6:] for line in response.read().decode().splitlines() if line.startswith("data: ")]
+            self.assertEqual(frames[-1], "[DONE]")
+            rows = [json.loads(frame) for frame in frames[:-1]]
+            self.assertEqual(rows[-1]["choices"], [])
+            self.assertEqual(rows[-2]["choices"][0]["finish_reason"], "stop")
+            self.assertGreater(rows[-1]["usage"]["completion_tokens"], 0)
+            self.assertEqual("".join(c["delta"].get("content", "") for row in rows for c in row["choices"]), "")
+        finally:
+            connection.close()
+        self.idle()
+        batch = self.request("POST", "/v1/chat/completions", dict(body, stop=stop))[2]
+        self.assertEqual(batch["choices"][0]["message"]["content"], "")
+        self.assertEqual(batch["choices"][0]["finish_reason"], "stop")
+        self.idle()
+        for change in (dict(top_p=0), dict(top_k=-1), dict(seed=True), dict(repetition_penalty=float("inf")),
+                       dict(stop=[""]), dict(stop=123), dict(max_completion_tokens=0), dict(stream_options=dict(include_usage=1))):
+            with self.subTest(change=change):
+                self.assertEqual(self.request("POST", "/v1/chat/completions", dict(body, **change))[0], 400)
+        self.assertEqual(self.engine._sessions, {})
+
     def test_persistent_prefix_reuse_reset_and_label_zero(self):
         self.engine.register_intent("zero", 0, [1., 0.])
         headers = {"X-Council-Session": "conversation", "X-Council-Intent": "zero"}
@@ -208,7 +240,7 @@ class HTTPServerTest(unittest.TestCase):
     def test_invalid_requests_do_not_open_sessions(self):
         cases = [dict(messages=[]), dict(messages=[dict(role="user", content=[])]),
                  dict(max_tokens=0), dict(max_tokens=True), dict(stream="yes"),
-                 dict(temperature=1), dict(intent="unknown")]
+                 dict(temperature=-1), dict(intent="unknown")]
         for change in cases:
             with self.subTest(change=change):
                 self.assertEqual(self.request("POST", "/v1/chat/completions", dict(self.completion(), **change))[0], 400)

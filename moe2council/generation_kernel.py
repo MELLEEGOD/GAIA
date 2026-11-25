@@ -15,6 +15,7 @@ from torch import nn
 from torch.nn import functional as F
 from transformers.cache_utils import Cache
 
+from .sampling import SamplingConfig, TokenSampler
 from .native_slab import RingPageManager, format_rank_one_payload, load_native
 
 
@@ -834,7 +835,7 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
 
 
 @torch.inference_mode()
-def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=()):
+def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=(), sampling=None, sampling_history=()):
     """Full prefill followed by one-token autoregressive forwards using slab KV."""
     if (input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1
             or input_ids.dtype != torch.long or type(max_new_tokens) is not int or max_new_tokens < 1):
@@ -842,6 +843,8 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
     start_pos = kernel.cache.get_seq_length() if kernel is not None else 0
     if kernel is not None and start_pos + input_ids.shape[1] + max_new_tokens > kernel.cache.capacity:
         raise ValueError("Prompt plus generation exceeds the cache capacity")
+    sampling = sampling or SamplingConfig()
+    sampler = TokenSampler(sampling, input_ids, model.config.vocab_size, sampling_history) if sampling.needs_sampler else None
     tokens, current = [], input_ids
     past = None
     graph_decode = kernel is not None and kernel.decode_graphs is not None
@@ -850,6 +853,8 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
     for step in range(max_new_tokens):
         if kernel is not None and kernel.decode_graphs is not None and step > 0:
             token = kernel.replay_decode(current)
+            if sampler is not None:
+                token = sampler(kernel.last_decode_logits)
         else:
             kwargs = (dict(past_key_values=kernel.cache,
                            cache_position=kernel.cache.step_positions(current.shape[1]))
@@ -858,13 +863,13 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
                            num_logits_to_keep=1, **kwargs)
             if kernel is None:
                 past = output.past_key_values
-            token = output.logits[:, -1].argmax(-1)
+            token = output.logits[:, -1].argmax(-1) if sampler is None else sampler(output.logits[:, -1])
             del output
         if graph_decode:
             pending[step:step + 1].copy_(token)
-            # shortcut: EOS polling may execute seven extra forwards; use per-token
-            # polling when immediate cancellation matters more than WDDM throughput.
-            if (step + 1) % 8 == 0 or step + 1 == max_new_tokens:
+            # EOS must leave persistent KV aligned with the returned tokens.
+            # Fixed-count runs retain grouped host transfers.
+            if eos_token_ids or (step + 1) % 8 == 0 or step + 1 == max_new_tokens:
                 for value in pending[checked:step + 1].tolist():
                     tokens.append(value)
                     if value in eos_token_ids:
@@ -880,7 +885,7 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
 
 
 @torch.inference_mode()
-def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=()):
+def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=(), sampling=None, sampling_history=()):
     """Streaming full prefill followed by one-token autoregressive forwards yielding token IDs."""
     if (input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1
             or input_ids.dtype != torch.long or type(max_new_tokens) is not int or max_new_tokens < 1):
@@ -888,11 +893,15 @@ def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, 
     start_pos = kernel.cache.get_seq_length() if kernel is not None else 0
     if kernel is not None and start_pos + input_ids.shape[1] + max_new_tokens > kernel.cache.capacity:
         raise ValueError("Prompt plus generation exceeds the cache capacity")
+    sampling = sampling or SamplingConfig()
+    sampler = TokenSampler(sampling, input_ids, model.config.vocab_size, sampling_history) if sampling.needs_sampler else None
     current = input_ids
     past = None
     for step in range(max_new_tokens):
         if kernel is not None and kernel.decode_graphs is not None and step > 0:
             token = kernel.replay_decode(current)
+            if sampler is not None:
+                token = sampler(kernel.last_decode_logits)
         else:
             kwargs = (dict(past_key_values=kernel.cache,
                            cache_position=kernel.cache.step_positions(current.shape[1]))
@@ -901,7 +910,7 @@ def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, 
                            num_logits_to_keep=1, **kwargs)
             if kernel is None:
                 past = output.past_key_values
-            token = output.logits[:, -1].argmax(-1)
+            token = output.logits[:, -1].argmax(-1) if sampler is None else sampler(output.logits[:, -1])
             del output
         value = int(token.item())
         yield value
