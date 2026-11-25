@@ -1,117 +1,146 @@
 # Runtime architecture
 
-The public runtime is `moe2council/council_runtime.py`; `CouncilServingRuntime` is
-an alias of `CouncilEngine`. The package is `moe2council/`, not `src/`.
+`CouncilEngine` in `moe2council/council_runtime.py` owns the intent matcher, adapter
+layouts, slab views, bridge and session registry. `CouncilServingRuntime` remains
+an alias. The caller owns the model and may supply an allocator/NREM worker.
+The native pool is 2,000,000,000 device bytes; 64 MiB pages give 29 leases outside
+PyTorch's caching allocator, so qualification measures device-used memory too.
 
-## Ownership and routing
+## Intent and KV ownership
 
-`CouncilEngine` owns the intent matcher, slab control plane, adapter layouts,
-ring-page views, bridge and persistent-session registry. The caller owns the model
-and may supply an allocator or NREM worker. Worker lifecycle remains the caller's
-responsibility. The native pool is 2,000,000,000 bytes; default 64 MiB pages yield
-29 leases. This allocation is outside the PyTorch caching allocator, so hardware
-qualification also measures device-wide used memory.
-
-Two routing policies coexist:
-
-| Policy | Implementation | Effect |
-| --- | --- | --- |
-| Intent catalog | `IntentMatcher`, `SlabBackedGAIAControlPlane.route_intent` | Reuse a matching prototype, or acquire/register a novel dynamic page below the default .85 similarity threshold |
-| Full-model decode | `RegionalQwenKernel`, `LiveAdaptedQwenKernel` | Base region = `(position // page_size) % regions`; all preceding KV tokens stay visible |
-
-The intent result is request metadata, not graph selection. `regions` controls
-base graph count. Dynamic catalog pages are cleaned at control-plane request end;
-they are not persistent decode regions. The projection-serving benchmark connects
-catalog routing to full-page GEMV probes independently of full-model decode.
-
-`RegionalKVCache` supports one unpadded batch and greedy decoding. Beam reordering
-raises `NotImplementedError` by design. `capacity` bounds the total sequence, not
-each region separately. Native KV append uses the kernel's construction stream.
-
-## Adapter layout and publication
-
-For each configured layer/projection, the engine assigns a non-overlapping FP16
-slice in each ring page:
-
-| Relative offset | Contents |
+| Decision | Effect |
 | --- | --- |
-| `0 .. d_in-1` | input factor `a` |
-| `d_in .. d_in+d_out-1` | output factor `b` |
-| `d_in+d_out` | version marker |
+| Intent embedding / registered label | Selects the adapter slab on every request/turn; ring 0 is a valid selection |
+| No intent | Keeps base decode routing `(position // page_size) % regions` |
+| Chronological token position | Determines context/KV pages; all prior causal KV remains visible |
 
-The adapter computes `base(x) + scaling * (x @ a.T) * b` only at selected token
-positions (`exact`, `ge`, `le`, `always`, `disabled`). A closed gate uses
-`torch.where` to select base output directly. The base weight remains on the model;
-the factor page does not contain that full linear weight. A marker is metadata,
-not the enable switch.
+Intent-selected eager prefill reads that ring's slab views. Decode uses an
+additional graph captured once against small fixed adapter buffers. Before each
+replay, the compute stream copies the selected slab slices into those buffers.
+The copy sees ordered NREM updates and also supports pages admitted after capture;
+changing the logical ring changes neither graph identities nor GPU allocations.
+The original base-region graphs remain the no-intent decode path. Pretrained K/V
+copies retain identical dense-model weights; intent selection changes adapters.
 
-`CouncilEngine.patch_adapter` validates projection-specific shapes and formats the
-complete payload before changing weights or engine version bookkeeping. Shared
-`format_rank_one_payload` validates finiteness after dtype conversion, including
-the marker. The lower-level formatter accepts flattened arbitrary two-dimensional
-factors; projection-size validation belongs to the engine. Raw tensor writes and
-`LiveRankOneProjection.load_factors` are lower-level operations without the full
-engine publication contract.
+```mermaid
+flowchart LR
+  R[Request intent] --> M[Matcher or registered label]
+  M --> S[Selected live slab]
+  N[NREM worker] --> V[Validate complete bundle]
+  V --> S
+  S --> B[Fixed adapter buffers]
+  B --> G[Captured Qwen decode]
+  P[Token position] --> K[Session KV pages]
+  K --> G
+```
 
-Single-adapter native publication uses `NREMHotPatchBridge` and the allocator's
-producer/transfer/compute event chain. An optional worker dispatches publication
-in the background. `wait=True` waits; a producer can still wait for compute-stream
-submission ownership. Multi-adapter slices use compute-stream copies to preserve
-neighbor slices, returning `None`. Automatic host counters advance per accepted
-engine submission; explicit versions override them. FP16 markers round larger
-values and cannot be assumed to uniquely encode arbitrarily many publications.
-Rollback writes zeros. Async worker failures must be observed by draining the
-worker; accepted submission is not confirmation of completed publication.
+One unpadded batch and greedy decoding are supported. `capacity` is the total
+session sequence limit. The library takes prompt deltas; the HTTP layer constructs
+chat templates and checks transcript prefixes. A turn appends prompt length plus
+returned length minus one because the final returned token has not been evaluated.
 
-Eviction clears engine factor slices and version markers before native release
-scrubs the complete page. Captured graphs require their underlying addresses and
-leases to remain valid. Do not manually evict/recycle pages still referenced by a
-live kernel, or bypass the allocator's stream-ordering rules.
+## Rank-r layout and atomic publication
 
-## Request and session lifecycle
+For target dimensions `d_in`, `d_out`, rank `r`, each contiguous FP16 slice stores:
 
-Both generation paths share request preparation. They accept a nonempty `(1, n)`
-long-token tensor or a prompt with a tokenizer, a positive integer token count,
-and optional EOS IDs. `None` selects defaults; an empty EOS sequence overrides
-defaults. Prompt plus requested generation must fit capacity.
+| Offset | Contents |
+| --- | --- |
+| `0 .. r*d_in-1` | A, row-major `[r, d_in]` |
+| `r*d_in .. r*(d_in+d_out)-1` | B, row-major `[d_out, r]` |
+| `r*(d_in+d_out)` | FP16 version marker |
 
-A per-engine nonblocking lock rejects overlapping generations before model hooks
-are changed. Sessions can alternate sequentially on one engine. Kernel contexts
-install attention/projection replacements and an embedding hook, restoring the
-original modules on exit. Use one engine per model and do not externally run or
-mutate that model during generation.
+Slices concatenate across configured layer/projection targets. A slice uses
+`2 * (r*(d_in+d_out) + 1)` bytes. For a Qwen final MLP (8960/1536), rank 1/4/8
+uses 20,994 / 83,970 / 167,938 bytes per layer. Rank and target layout are fixed
+for a kernel. The historical `LiveRankOneProjection` name remains compatible and
+now accepts rank-r factors; rank-one vector inputs remain supported.
 
-Streaming is lazy: creating an iterator does not allocate a kernel or session.
-The generator holds model-hook ownership across yields, but the native compute
-context covers graph preparation and individual `next()` operations only. It is
-released before each client-visible yield so a worker can publish a patch while
-the client pauses. Native handoff collection runs on the construction stream after
-generation; only new turn records are routed, with source ring zero preserved.
+The projection adds `engine_scaling * ((x @ A.T) @ B.T)` at its configured gate
+(`exact`, `ge`, `le`, `always`, `disabled`). Per-patch scaling is folded into B
+before FP16 validation. Markers are metadata, not gates. Use `always` for adapters
+active throughout intent-selected turns; position/trigger configuration is part
+of capture and should remain fixed during a retained graph's lifetime.
 
-A retained iterator is not closed by a plain loop `break`. Use
-`contextlib.closing`, `iterator.close()`, or `close_session(session_id)`. Persistent
-sessions retain the current iterator; closing a session closes that iterator before
-clearing graphs, caches and cyclic references. An active iterator must be consumed
-and closed on the same thread. Cross-thread active close fails explicitly.
+`patch_bundle` validates every target, shape, rank, duplicate, finite FP16 value,
+marker and slab bound before queueing work or changing version state. Queued work
+owns its CPU payloads, so caller mutation cannot change a pending publication.
+Full bundles assemble on CPU and upload once from pinned host memory. Partial
+updates take an ordered snapshot to preserve other configured slices. Native
+publication copies the complete prefix once through the producer/transfer/compute
+event chain; a generation forward cannot observe a partially published bundle.
+CPU fallback publication and forwards share a lock.
 
-Session kernels reuse KV pointers and graph captures across turns. Each turn
-caches `prompt_length + returned_length - 1` additional tokens; the last output
-has not been evaluated. Callers construct prompt deltas and chat templates.
-Closing a session is idempotent. Exceptions unwind hooks, request state and the
-generation guard; callers close persistent sessions in `finally` to release their
-retained caches. Explicit `close_session` performs garbage collection; zero-drift
-benchmarks measure immediately after that public close operation, with no extra
-post-measurement collection used to determine pass/fail.
+Published host counters update after successful submission; automatic versions
+advance from published state. Explicit versions override them, and FP16 markers
+round large values. With an NREM worker, asynchronous calls return a Future;
+`wait=True` waits for its task and returns the CUDA event. Synchronize that event
+when explicit host completion is needed. `get_marker` uses the compute stream.
+Rollback goes through the same transaction path and preserves neighboring targets.
+Raw external writes are outside this engine transaction/ownership contract.
+
+## Lifetimes and native dispatch
+
+A per-engine nonblocking generation lock owns model hooks. Kernel contexts restore
+original modules on every exit. Streaming retains hooks across yields but releases
+the compute submission guard before yielding to the consumer, allowing NREM
+publication between tokens. Handoffs are recorded at actual adapter/base selection
+points, including transitions from ring 0; only the current turn's records route.
+
+Retained sessions pin base graph pages and all intent pages they have used.
+Shared dynamic pages are released only after the last owning session closes.
+Unused/unleased dynamic catalog pages can be evicted at request boundaries;
+registered labels require a live resident page. Manual eviction of a leased ring
+returns false. Close sessions before recycling captured storage.
+
+A plain `break` does not close a retained iterator. Use `contextlib.closing`,
+`iterator.close()`, or `close_session(id)` on the consuming thread. Active
+cross-thread close fails explicitly. Close clears graphs, KV, adapter views and
+cycles and is idempotent. Scrubbing runs in inference mode even when a different
+thread originally created the page. The native compute stream comes from the
+runtime-owned pool so cached tensors can outlive an allocator without naming a
+destroyed stream.
+
+Native slab dispatch also provides compute-bound completion events, checked
+FP16 scalar initialization, and checked ATen/cuBLAS projection submission.
+Events retain their allocator and record/query/wait in C++; scalar writes check
+bounds, finiteness and optional ring ownership before enqueueing. Projection calls
+require the compute context, validate dtype/device/shape/aliasing/lease ownership,
+and retain PyTorch storage through its stream. Release atomically orders the full
+page scrub and free-list transition against submissions. The sustained workload's
+`--python-dispatch` retains the former Python path for comparison; absent native
+methods fall back to the existing Torch path. CPU serving does not load the extension.
+
+## HTTP/SSE ownership
+
+`moe2council/http_server.py` uses `ThreadingHTTPServer`. Request handlers serve
+health/status/control concurrently, while one persistent inference worker owns
+GPU generation and its reusable CUDA/cuBLAS workspaces. A nonblocking guard returns
+429 with `Retry-After` instead of queueing overlapping generations.
+
+The API supports text-only JSON/SSE chat, model listing, health, telemetry and
+asynchronous bundle jobs. It validates JSON/body size and request types before
+inference. `X-Council-Session` retains KV. The server encodes the full transcript
+and appends only a matching uncached suffix; incompatible prefixes close/reset
+the session. It accounts for the last unevaluated output token automatically.
+`X-Council-Intent` overrides body `intent` / `extra_body.intent`; labels, vectors,
+and label/embedding objects map to the same engine route.
+
+The installed tokenizer streamer buffers incomplete words/UTF-8; SSE comments keep
+writes active while text is buffered. Disconnects close generators and sessions
+on their consuming inference thread. Ephemeral sessions close before the terminal
+response. Persistent successful sessions stay resident until explicit Python close
+or shutdown. Shutdown stops handlers, joins inference, drains the owned NREM worker
+and closes retained sessions. An injected engine/model remains caller-owned.
+Recent HTTP patch jobs retain bounded CPU status, not CUDA events or tracebacks.
 
 ## Evidence
 
-- `tests/test_council_runtime.py`: reference/native API parity, versions,
-  malformed publication, multi-adapter slices, streaming, retained cancellation,
-  failure cleanup, overlap rejection, exhaustion recovery and handoff deltas.
-- `tests/test_live_lora_and_nrem.py`: projection math, position gates, bridge
-  ownership, native capture and live publication.
-- `tests/test_static_slab_allocator.py`: pytest-only native reuse/stream test.
-- `tests/test_e2e_integration.py`, `tests/test_gaia_control_plane.py`: pytest-style
-  control-plane, worker and integration contracts.
-- [Current hardware signoff](../benchmarks/final_hardware_signoff.md) and
-  [evaluation scope](empirical_evaluation.md).
+- `test_intent_decode.py`: full-logit/token parity, post-capture admission,
+  graph identity and three-counter multi-intent close drift, including cached Qwen.
+- `test_adapter_bundles.py`: rank 1/4/8 math, all-or-nothing rejection, queued-input
+  ownership, cancellation and live two-layer real-weight publication.
+- `test_http_server.py`: localhost JSON/SSE, prefix reuse, ring 0, 429, control,
+  abort, shutdown, and opt-in real-weight three-counter checks.
+- `test_static_slab_allocator.py`: native stream events, scalar/projection parity,
+  aliases, bounds, stale ownership, recycling and complete scrub.
+- [Evaluation](empirical_evaluation.md) and [hardware signoff](../benchmarks/final_hardware_signoff.md).

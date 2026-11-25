@@ -409,6 +409,15 @@ class EngineContracts:
 
 
 class ReferenceCouncilEngineTest(EngineContracts, unittest.TestCase):
+    def test_cross_thread_eviction_scrubs_inference_mode_pages(self):
+        with torch.inference_mode():
+            page = self.engine.acquire_ring(10)
+            page[:self.engine._total_adapter_numel].fill_(1)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            executor.submit(self.engine.evict_ring, 10).result(timeout=10)
+        self.assertNotIn(10, self.engine._ring_pages)
+        self.assertEqual(page[:self.engine._total_adapter_numel].count_nonzero().item(), 0)
+
     @torch.inference_mode()
     def test_multi_layer_projection_layouts_are_independent(self):
         config = CouncilEngineConfig(capacity=16, regions=2, backend="torch", device="cpu",

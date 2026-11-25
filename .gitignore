@@ -10,5 +10,7 @@ dist/
 .agents/
 benchmarks/hardware_signoff_*/
 benchmarks/streaming_sessions_*/
+benchmarks/bundle_sessions_*/
+benchmarks/full_model_sessions_*/
 benchmarks/native_test_extensions/
 tests/tmp*/

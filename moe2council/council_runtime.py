@@ -289,6 +289,7 @@ class CouncilEngine:
         """Zero out all adapter factor slices and reset version markers for ring_id."""
         page_tensor = self._ring_pages.get(ring_id)
         if page_tensor is not None:
+            @torch.inference_mode()
             def _zero_all():
                 for layout in self._adapter_layouts.values():
                     off = layout["offset"]

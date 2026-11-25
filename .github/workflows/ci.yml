@@ -14,6 +14,9 @@ jobs:
   test:
     name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      PYTORCH_NVML_BASED_CUDA_CHECK: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -35,12 +38,14 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[test]"
 
-      - name: Run CPU test suite
+      - name: Run CPU tests including localhost HTTP and SSE
         run: |
           python -m pytest tests
 
       - name: Check serving CLI help
-        run: moe2council-serve --help
+        run: |
+          moe2council-serve --help
+          moe2council-server --help
 
       - name: Run moe2council-serve mock smoke test
         run: |
