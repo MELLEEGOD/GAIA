@@ -61,6 +61,32 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(buffer.feed("plain ab"), "plain ")
         self.assertEqual(buffer.finish(), "ab")
 
+    def test_bias_frequency_presence_and_logprobs_match_effective_scores(self):
+        from moe2council.structured_output import TokenVocabulary
+        from tests.test_structured_output import ByteTokenizer
+        config = SamplingConfig(logit_bias={'1': 2.}, frequency_penalty=.5, presence_penalty=.25,
+                                logprobs=True, top_logprobs=20)
+        records = []
+        sampler = TokenSampler(config, torch.tensor([[0, 0, 1]]), 4,
+                               vocabulary=TokenVocabulary(ByteTokenizer(), 4), records=records)
+        logits = torch.tensor([[3., 2., 1., 0.]])
+        token = sampler(logits)
+        self.assertEqual(token.item(), 1)
+        sampler.finish_step(1)
+        expected = torch.tensor([[1.75, 3.25, 1., 0.]]).log_softmax(-1)[0, 1].item()
+        self.assertAlmostEqual(records[0]['logprob'], expected, places=6)
+        self.assertEqual(records[0]['bytes'], [1])
+        self.assertEqual(len(records[0]['top_logprobs']), 4)
+        self.assertEqual(sampler.counts.tolist(), [[2., 2., 0., 0.]])
+        for values in (dict(logit_bias={'1': 101}), dict(logit_bias={True: 1}),
+                       dict(logit_bias={'1': 1, '01': 2}), dict(logit_bias={'-1': 0}),
+                       dict(frequency_penalty=float('nan')), dict(presence_penalty=2.1),
+                       dict(logprobs=1), dict(top_logprobs=21), dict(top_logprobs=1)):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                SamplingConfig(**values)
+        with self.assertRaisesRegex(ValueError, 'vocabulary'):
+            TokenSampler(SamplingConfig(logit_bias={'4': 1}), torch.tensor([[0]]), 4)
+
     @torch.inference_mode()
     def test_cpu_batch_stream_seed_greedy_stop_and_eos_last_token(self):
         torch.set_num_threads(1)

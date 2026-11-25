@@ -906,7 +906,8 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
 
 
 @torch.inference_mode()
-def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=(), sampling=None, sampling_history=()):
+def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=(), sampling=None, sampling_history=(),
+                    constraint=None, vocabulary=None, logprob_records=None):
     """Full prefill followed by one-token autoregressive forwards using slab KV."""
     if (input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1
             or input_ids.dtype != torch.long or type(max_new_tokens) is not int or max_new_tokens < 1):
@@ -915,6 +916,10 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
     if kernel is not None and start_pos + input_ids.shape[1] + max_new_tokens > kernel.cache.capacity:
         raise ValueError("Prompt plus generation exceeds the cache capacity")
     sampling = sampling or SamplingConfig()
+    if constraint is not None or sampling.logprobs:
+        return list(greedy_generate_stream(model, input_ids, kernel=kernel, max_new_tokens=max_new_tokens,
+            eos_token_ids=eos_token_ids, sampling=sampling, sampling_history=sampling_history,
+            constraint=constraint, vocabulary=vocabulary, logprob_records=logprob_records))
     sampler = TokenSampler(sampling, input_ids, model.config.vocab_size, sampling_history) if sampling.needs_sampler else None
     tokens, current = [], input_ids
     past = None
@@ -959,7 +964,8 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
 
 
 @torch.inference_mode()
-def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=(), sampling=None, sampling_history=()):
+def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=(), sampling=None, sampling_history=(),
+                           constraint=None, vocabulary=None, logprob_records=None):
     """Streaming full prefill followed by one-token autoregressive forwards yielding token IDs."""
     if (input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1
             or input_ids.dtype != torch.long or type(max_new_tokens) is not int or max_new_tokens < 1):
@@ -968,14 +974,16 @@ def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, 
     if kernel is not None and start_pos + input_ids.shape[1] + max_new_tokens > kernel.cache.capacity:
         raise ValueError("Prompt plus generation exceeds the cache capacity")
     sampling = sampling or SamplingConfig()
-    sampler = TokenSampler(sampling, input_ids, model.config.vocab_size, sampling_history) if sampling.needs_sampler else None
+    sampler = (TokenSampler(sampling, input_ids, model.config.vocab_size, sampling_history,
+        constraint=constraint, vocabulary=vocabulary, records=logprob_records)
+        if sampling.needs_sampler or constraint is not None else None)
     current = input_ids
     past = None
     for step in range(max_new_tokens):
         if kernel is not None and kernel.decode_graphs is not None and step > 0:
             token = kernel.replay_decode(current)
             if sampler is not None:
-                token = sampler(kernel.last_decode_logits)
+                token = sampler(kernel.last_decode_logits, remaining=max_new_tokens - step)
         else:
             kwargs = (dict(past_key_values=kernel.cache,
                            cache_position=kernel.cache.step_positions(current.shape[1]))
@@ -987,10 +995,12 @@ def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, 
             else:
                 kernel.last_decode_logits = output.logits[:, -1]
                 kernel.last_was_graph = False
-            token = output.logits[:, -1].argmax(-1) if sampler is None else sampler(output.logits[:, -1])
+            token = output.logits[:, -1].argmax(-1) if sampler is None else sampler(output.logits[:, -1], remaining=max_new_tokens - step)
             del output
         value = int(token.item())
+        if sampler is not None:
+            sampler.finish_step(value)
         yield value
-        if value in eos_token_ids:
+        if (constraint is None and value in eos_token_ids) or constraint is not None and constraint.complete:
             break
         current = token.view(1, 1)

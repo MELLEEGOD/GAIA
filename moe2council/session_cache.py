@@ -80,12 +80,10 @@ class HostStatePool:
             logits = frame[self.logit_offset:self.logit_offset + self.vocab * logit_bytes].view(self.logit_dtype).view(1, self.vocab)
             self.views.append((kv, context, logits))
         self.codec = None
-        self.native_bank = None
         if self.quantized and self.frames:
             if self.pinned and cache._native is not None:
                 from .native_slab import load_native
                 self.codec = load_native()
-                self.native_bank = cache._native.kv_storage().view(self.layers * 2 * self.heads, self.capacity, self.dim)
             if self.dim % 2:
                 raise ValueError("INT8 offload requires an even head dimension for aligned FP16 scales")
             self.packed = torch.empty((self.layers * 2 * self.heads if self.codec else self.heads, self.capacity, self.dim + 2),
@@ -136,7 +134,8 @@ class HostStatePool:
             length = cache.get_seq_length()
             kv, context, logits = self.views[slot]
             if self.codec:
-                self.codec.kv_host_quantize(self.native_bank, self.packed, length)
+                bank = cache._native.kv_storage().view(self.layers * 2 * self.heads, self.capacity, self.dim)
+                self.codec.kv_host_quantize(bank, self.packed, length)
                 size = self.layers * 2 * self.heads * length * (self.dim + 2)
                 kv.view(-1)[:size].copy_(self.packed.view(-1)[:size], non_blocking=True)
             else:
@@ -177,7 +176,8 @@ class HostStatePool:
         if self.codec:
             size = self.layers * 2 * self.heads * length * (self.dim + 2)
             self.packed.view(-1)[:size].copy_(kv.view(-1)[:size], non_blocking=True)
-            self.codec.kv_host_restore(self.packed, self.native_bank, length)
+            bank = cache._native.kv_storage().view(self.layers * 2 * self.heads, self.capacity, self.dim)
+            self.codec.kv_host_restore(self.packed, bank, length)
         else:
             for layer in range(self.layers):
                 for kind in (0, 1):

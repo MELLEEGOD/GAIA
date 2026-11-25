@@ -60,7 +60,8 @@ with urlopen(request) as response:
 ```
 
 Chat supports one text choice, EOS, `temperature`, `top_p`, `top_k`,
-`repetition_penalty`, `seed`, string/list `stop`, and `max_completion_tokens`
+`repetition_penalty`, `seed`, `logit_bias`, `frequency_penalty`, `presence_penalty`,
+`logprobs`, `top_logprobs`, string/list `stop`, and `max_completion_tokens`
 (preferred over `max_tokens` when both appear). Defaults preserve greedy output.
 Sampling runs outside the captured forward; fixed seeds reproduce identical
 requests without recapture. Stop-prefix holdback prevents partial stop strings
@@ -68,6 +69,36 @@ from escaping SSE. `finish_reason` is `stop` or `length`.
 With `stream_options: {"include_usage": true}`, SSE sends the terminal finish
 chunk, then a usage chunk with `choices: []`, then `[DONE]`.
 Tools, beam search, continuous batching and authentication are not implemented.
+
+`response_format={"type":"json_object"}` constrains generation to a JSON object.
+For typed fields, use a strict schema, for example:
+
+```python
+body.update(max_completion_tokens=64, response_format={
+    "type": "json_schema", "json_schema": {"name": "answer", "strict": True,
+        "schema": {"type": "object", "properties": {"ok": {"type": "boolean"}},
+                   "required": ["ok"], "additionalProperties": False}}})
+```
+
+The supported subset includes objects, properties/required, boolean
+`additionalProperties`, strings, enums, integers/numbers, booleans, null, arrays
+and nullable type lists. Unsupported keywords are rejected. Masking uses exact
+token bytes after the graph forward and reserves enough tokens to complete the
+JSON value. Impossible budgets and text `stop` combined with JSON constraints
+return 400; successful constrained completions finish with `stop` and valid JSON.
+These constraints guarantee structure, not factual correctness or useful values.
+
+Biases are added before temperature/filtering; frequency and presence penalties
+are in [-2, 2], biases in [-100, 100]. With `logprobs=true`, choices carry per-token
+UTF-8 bytes and effective post-control log probabilities; `top_logprobs` accepts
+0..20. A selected token outside the top 20 has the -9999 sentinel. SSE attaches
+records to token events even while visible text is buffered. Field shapes follow
+the [Chat Completions reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create).
+
+The HTTP CLI's random `--mock` model now uses 256 byte tokens so JSON can be tested
+without a GPU. The word-token demo/library mock remains unchanged. Old 32-token
+HTTP mock checkpoints must be regenerated for this mock architecture; real Qwen
+checkpoint format and vocabulary are unchanged.
 
 `X-Council-Session` retains a session between requests. Send the complete messages
 on each HTTP turn: the server reuses KV only when the encoded prefix matches the

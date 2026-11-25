@@ -241,7 +241,8 @@ class CheckpointTest(unittest.TestCase):
         self.assertEqual(self.state(engine), before)
 
     def test_mock_cli_preloads_checkpoint_before_listening(self):
-        engine = CouncilEngine(make_tiny_qwen("cpu"), MockTokenizer(), CouncilEngineConfig(
+        from examples.serve_council import MockByteTokenizer
+        engine = CouncilEngine(make_tiny_qwen("cpu", vocab_size=256), MockByteTokenizer(), CouncilEngineConfig(
             device="cpu", backend="torch", regions=1, rank=4, target_layers=(-2, -1), trigger_mode="always"))
         self.engines.append(engine)
         engine.register_intent_text("known", "tok_1", ring_id=0)
@@ -287,6 +288,13 @@ class CheckpointTest(unittest.TestCase):
             self.assertEqual([row["marker"] for row in status["adapter_versions"]], [7, 7])
             result = request("POST", "/v1/chat/completions", dict(model="mock-qwen", messages=[dict(role="user", content="tok_1")], max_tokens=2))
             self.assertTrue(result["choices"][0]["message"]["content"])
+            structured = request('POST', '/v1/chat/completions', dict(model='mock-qwen',
+                messages=[dict(role='user', content='Return JSON')], max_tokens=32,
+                response_format=dict(type='json_object'), logprobs=True, top_logprobs=2))
+            choice = structured['choices'][0]
+            self.assertIsInstance(json.loads(choice['message']['content']), dict)
+            self.assertEqual(choice['finish_reason'], 'stop')
+            self.assertEqual(len(choice['logprobs']['content']), structured['usage']['completion_tokens'])
         finally:
             if child.poll() is None:
                 child.terminate()

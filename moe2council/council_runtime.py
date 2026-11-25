@@ -89,6 +89,14 @@ class GenerationRequest:
     top_k: int = 0
     repetition_penalty: float = 1.0
     seed: Optional[int] = None
+    logit_bias: Optional[dict] = None
+    frequency_penalty: float = 0.0
+    presence_penalty: float = 0.0
+    logprobs: bool = False
+    top_logprobs: int = 0
+    response_format: Optional[dict] = None
+    logprob_records: List[dict] = field(default_factory=list, init=False)
+    _constraint: Any = field(default=None, init=False, repr=False)
     stop: Optional[Union[str, Sequence[str]]] = None
     intent_text: Optional[str] = None
     finish_reason: Optional[str] = field(default=None, init=False)
@@ -110,6 +118,7 @@ class GenerationResult:
     handoffs: List[Dict[str, Any]] = field(default_factory=list)
     metrics: Dict[str, Any] = field(default_factory=dict)
     finish_reason: str = "length"
+    logprobs: Optional[List[dict]] = None
 
 
 class CouncilEngine:
@@ -149,6 +158,7 @@ class CouncilEngine:
         self._publication_epoch = 0
         self._weights_revision = 0
         self._patch_count = 0
+        self._token_vocabulary = None
         if self.config.kv_offload_dtype not in ("fp16", "int8"):
             raise ValueError("kv_offload_dtype must be fp16 or int8")
         for name in ("max_active_sessions", "max_offloaded_sessions", "max_host_bytes"):
@@ -812,7 +822,9 @@ class CouncilEngine:
             gc.collect()
 
     def _prepare_request(self, request):
-        SamplingConfig.from_request(request)
+        sampling = SamplingConfig.from_request(request)
+        if any(token >= self.model.config.vocab_size for token in sampling.logit_bias or {}):
+            raise ValueError('logit_bias token ID is outside the model vocabulary')
         stops = validate_stop(request.stop)
         if stops and self.tokenizer is None:
             raise ValueError("Tokenizer required for text stop sequences")
@@ -828,7 +840,6 @@ class CouncilEngine:
         else:
             raise ValueError("GenerationRequest must supply either input_ids or prompt")
 
-        input_ids = input_ids.to(self.device)
         max_new_tokens = self.config.max_new_tokens if request.max_new_tokens is None else request.max_new_tokens
         eos = self.config.eos_token_ids if request.eos_token_ids is None else request.eos_token_ids
 
@@ -852,8 +863,21 @@ class CouncilEngine:
             raise ValueError("Prompt plus generation exceeds the cache capacity")
         if prefix and length:
             raise ValueError("Shared prefixes require a fresh session")
+        from .structured_output import JSONConstraint, TokenVocabulary, response_schema
+        schema = response_schema(request.response_format)
+        request._constraint = None
+        request.logprob_records.clear()
+        if schema is not None or request.logprobs:
+            if self.tokenizer is None:
+                raise ValueError('Tokenizer required for structured outputs or logprobs')
+            if self._token_vocabulary is None:
+                self._token_vocabulary = TokenVocabulary(self.tokenizer, self.model.config.vocab_size)
+            if schema is not None:
+                if request.stop:
+                    raise ValueError('stop cannot truncate structured output; omit stop for JSON response formats')
+                request._constraint = JSONConstraint(schema, self._token_vocabulary, max_new_tokens)
         request.cached_tokens = 0
-        return input_ids, max_new_tokens, eos
+        return input_ids.to(self.device), max_new_tokens, eos
 
     def generate_stream(self, request: GenerationRequest) -> Iterator[int]:
         """Execute a streaming council generation request yielding token IDs."""
@@ -891,6 +915,7 @@ class CouncilEngine:
                         tokens = greedy_generate_stream(
                             self.model, input_ids, kernel=kernel,
                             max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history,
+                            constraint=request._constraint, vocabulary=self._token_vocabulary, logprob_records=request.logprob_records,
                         )
                         request.finish_reason = "length"
                         while True:
@@ -901,7 +926,7 @@ class CouncilEngine:
                                     break
                             generated.append(token)
                             stop_hit = bool(request.stop) and stopped_text(self.tokenizer, generated, validate_stop(request.stop))[1]
-                            if token in eos or stop_hit:
+                            if token in eos or stop_hit or request._constraint is not None and request._constraint.complete:
                                 request.finish_reason = "stop"
                             yield token
                             if stop_hit:
@@ -925,7 +950,7 @@ class CouncilEngine:
                     if is_persistent and request.session_id in self._sessions:
                         self._sessions[request.session_id].pop("stream", None)
                         if generated:
-                            self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + generated
+                            self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + generated[:-1]
                     if not is_persistent:
                         with self.compute_stream_context():
                             self.session_cache.release(None)
@@ -981,7 +1006,8 @@ class CouncilEngine:
                     if request.stop:
                         gen_tokens = []
                         iterator = greedy_generate_stream(self.model, input_ids, kernel=kernel,
-                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history)
+                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history,
+                            constraint=request._constraint, vocabulary=self._token_vocabulary, logprob_records=request.logprob_records)
                         try:
                             for token in iterator:
                                 gen_tokens.append(token)
@@ -998,6 +1024,7 @@ class CouncilEngine:
                             eos_token_ids=eos,
                             sampling=SamplingConfig.from_request(request),
                             sampling_history=sampling_history,
+                            constraint=request._constraint, vocabulary=self._token_vocabulary, logprob_records=request.logprob_records,
                         )
                     try:
                         ver_metrics = kernel.verify()
@@ -1020,7 +1047,7 @@ class CouncilEngine:
 
                 active_ring = act_ring if act_ring is not None else (routed_ring or 0)
                 if is_persistent:
-                    self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + tokens
+                    self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + tokens[:-1]
             finally:
                 self._active_kernel = None
 
@@ -1041,12 +1068,13 @@ class CouncilEngine:
         # 5. Decode text if tokenizer is present
         text = None
         if self.tokenizer is not None and tokens:
-            text = self.tokenizer.decode(tokens, skip_special_tokens=True)
+            text = self.tokenizer.decode(tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
 
         stop_hit = False
         if self.tokenizer is not None and request.stop:
             text, stop_hit = stopped_text(self.tokenizer, tokens, validate_stop(request.stop))
-        request.finish_reason = "stop" if stop_hit or tokens and tokens[-1] in eos else "length"
+        request.finish_reason = "stop" if (stop_hit or tokens and tokens[-1] in eos
+            or request._constraint is not None and request._constraint.complete) else "length"
         return GenerationResult(
             tokens=tokens,
             finish_reason=request.finish_reason,
@@ -1057,6 +1085,7 @@ class CouncilEngine:
             is_new_ring=is_new_ring,
             handoffs=handoffs,
             metrics=metrics,
+            logprobs=request.logprob_records if request.logprobs else None,
         )
 
 

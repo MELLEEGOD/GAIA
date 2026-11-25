@@ -8,6 +8,25 @@ Qwen2.5-1.5B-Instruct, plus explicitly identified synthetic projection probes.
 
 ## Workloads and proof
 
+### v4 structured-output qualification
+
+The schema masker was checked with byte-level syntax/UTF-8 boundary cases and 60
+random, budget-limited completions. CPU localhost tests assemble both JSON and SSE
+logprobs and compare batch/stream seeded tokens. The actual byte-mock CLI also
+preloads a matching checkpoint and returns constrained JSON with logprobs.
+Known-score tests verify exact bias/frequency/presence adjustments and logprobs.
+
+The isolated real Qwen test completed eight JSON-object/schema requests, including
+two warmup cycles and two measured cycles, with 100% valid supported-schema output,
+deterministic repeated tokens, unchanged graph identity/pointers and zero raw
+allocated/reserved/device-used drift. It passed in 51.26 seconds; this duration
+includes model loading, CPU vocabulary/grammar work and checks, not a decode-rate
+measurement. Structured-output overhead is measured separately in the pending v4
+benchmark. CPU pytest passed 253 tests (89 skipped), native pytest 330 (12 skipped); the existing sustained
+serving, cold-admission and Graph/NREM decode gates passed. Default unconstrained
+forward/capture behavior is unchanged. These are milestone checks, not full v4
+completion or a guarantee about factual content.
+
 ### v4 INT8 host tier qualification
 
 Milestone-one tests retain one FP16 GPU attention slot. Four warmed snapshot/restore

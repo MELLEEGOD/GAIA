@@ -328,7 +328,15 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             raise ValueError("Use a positive integer max_tokens and boolean stream")
         if type(body.get("n", 1)) is not int or body.get("n", 1) != 1:
             raise ValueError("Only n=1 is supported")
-        SamplingConfig(**{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body})
+        sampling = SamplingConfig(**{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body})
+        if any(token >= engine.model.config.vocab_size for token in sampling.logit_bias or {}):
+            raise ValueError('logit_bias token ID is outside the model vocabulary')
+        from .structured_output import Schema, response_schema
+        schema = response_schema(body.get('response_format'))
+        if schema is not None:
+            Schema(schema)
+            if body.get('stop'):
+                raise ValueError('stop cannot truncate structured output')
         validate_stop(body.get("stop"))
         cache_key = body.get("prompt_cache_key")
         if cache_key is not None and (not isinstance(cache_key, str) or not 1 <= len(cache_key) <= 128):
@@ -403,6 +411,7 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             request = GenerationRequest(input_ids=delta, max_new_tokens=count, session_id=session_id,
                                         **intent_args, **{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body},
                                         stop=body.get("stop"), shared_prefix=shared,
+                                        response_format=body.get('response_format'),
                                         prompt_cache_key=body.get("prompt_cache_key"))
             completion_id, created = "chatcmpl-" + uuid4().hex, int(time.time())
             tokens = []
@@ -451,8 +460,11 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 started_sse = True
 
-                def chunk(delta, finish=None):
-                    self._sse(envelope([dict(index=0, delta=delta, finish_reason=finish)]))
+                def chunk(delta, finish=None, records=None):
+                    choice = dict(index=0, delta=delta, finish_reason=finish)
+                    if request.logprobs:
+                        choice['logprobs'] = dict(content=records, refusal=None) if records is not None else None
+                    self._sse(envelope([choice]))
 
                 chunk(dict(role="assistant", content=""))
                 text_chunks = []
@@ -469,10 +481,10 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                         # SSE comments detect disconnects even while a word/UTF-8 sequence is buffered.
                         self.wfile.write(b": keep-alive\n\n")
                         self.wfile.flush()
-                    for text in text_chunks:
-                        visible = stop_buffer.feed(text)
-                        if visible:
-                            chunk(dict(content=visible))
+                    visible = ''.join(stop_buffer.feed(text) for text in text_chunks)
+                    if visible or request.logprobs:
+                        chunk(dict(content=visible) if visible else {},
+                              records=[request.logprob_records[-1]] if request.logprobs else None)
                     text_chunks.clear()
                 decoder.end()
                 for text in text_chunks:
@@ -495,8 +507,10 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                     tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
                 if not persistent:
                     self.server.close_session(session_id)
-                self._json(200, envelope([dict(index=0, message=dict(role="assistant", content=text),
-                                              finish_reason=request.finish_reason)], usage=usage()))
+                choice = dict(index=0, message=dict(role="assistant", content=text), finish_reason=request.finish_reason)
+                if request.logprobs:
+                    choice['logprobs'] = dict(content=request.logprob_records, refusal=None)
+                self._json(200, envelope([choice], usage=usage()))
             succeeded = True
             outcome = "requests_completed"
             if persistent is not None:
@@ -559,7 +573,11 @@ def main(argv=None):
     from examples.serve_council import load_model_and_tokenizer
     if args.mock:
         torch.set_num_threads(1)
-    model, tokenizer, _ = load_model_and_tokenizer(args)
+    if args.mock:
+        from examples.serve_council import make_tiny_qwen, MockByteTokenizer
+        model, tokenizer = make_tiny_qwen(args.device, vocab_size=256), MockByteTokenizer()
+    else:
+        model, tokenizer, _ = load_model_and_tokenizer(args)
     eos = getattr(model.generation_config, "eos_token_id", None)
     if eos is None:
         eos = getattr(tokenizer, "eos_token_id", None)

@@ -157,12 +157,49 @@ Temperature, top-k, shifted-nucleus filtering and repetition masks use device
 tensor operations outside capture. Temperature zero with default penalty bypasses
 sampling and preserves existing greedy bits. Token delivery still requires host
 polling; this is not a claim that the entire generation call is synchronization-free.
-Persistent CPU token history contributes to repetition masking after slot swaps.
+Persistent CPU token history mirrors processed KV tokens. The next prompt delta
+supplies any previous unevaluated output token once, avoiding double frequency
+counts. The HTTP transcript path handles this automatically.
+
+Bias, frequency and presence adjustments run on FP32 post-forward scores. Optional
+logprobs describe that effective distribution after temperature, filtering and
+constraints (temperature zero retains the pre-argmax distribution). A selected
+token outside the top 20 uses -9999; top alternatives may be fewer than requested
+when the grammar/filter allows fewer tokens. Metadata reads occur only after token
+delivery already synchronizes, never inside graph capture. SSE emits one logprob
+record per generated token, including events where word/stop buffering withholds
+visible text. Usage counts generated tokens; text stops may hide their text.
 
 `StopBuffer` withholds the longest text suffix that could begin any stop string.
 Full matches terminate text at the earliest stop. A partial suffix flushes only at
 normal end. Engine/HTTP finish reasons distinguish EOS/text stop from length.
 Optional SSE usage follows the finish chunk, precedes `[DONE]`, and has no choices.
+
+## Constrained JSON
+
+`structured_output.py` compiles a supported schema into an incremental byte-level
+pushdown grammar. A CPU vocabulary trie covers Qwen ByteLevel BPE and the byte mock;
+UTF-8 continuation state survives token boundaries. Token masks are copied into a
+fixed request-local GPU buffer after the forward. Captured graph identity and KV
+addresses are unchanged. Output property order follows the schema; optional fields
+may be omitted, and declared-object schemas generate only declared properties.
+Free JSON objects permit arbitrary keys and nested values. Integer/number syntax
+excludes NaN/Infinity and conservatively bounds floating exponents/digits so ordinary
+client parsers produce finite floats; finite enum literals retain their values.
+
+Every admitted token leaves a grammar prefix with an encodable completion within
+the remaining budget. A minimum-completion plan closes the value when necessary;
+it samples constrained model tokens rather than appending text after generation.
+Budgets too small for the schema fail before slot admission. Structured requests
+cannot use text stops that would truncate JSON, and terminate once the value is
+complete. Unsupported schema keywords fail rather than being silently ignored.
+Limits are depth <16 for schemas, 256 schema nodes, 64 properties/required keys,
+128 enum alternatives and 64 KiB encoded enums. Per-request transition/plan caches
+are bounded at 4096 entries and token-state tables at four entries. The engine
+retains one CPU vocabulary trie; no extra model or attention slot is created.
+The HTTP mock uses a byte vocabulary; its checkpoint architecture differs from
+the legacy word mock. Default real-model decoding and checkpoints retain their
+existing architecture.
 
 ## Text routing and checkpoint transactions
 
