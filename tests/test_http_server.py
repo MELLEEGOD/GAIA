@@ -4,6 +4,7 @@ import gc
 from http.client import HTTPConnection
 import json
 import os
+import tempfile
 from pathlib import Path
 from threading import Event, Thread
 import time
@@ -26,8 +27,8 @@ class HTTPServerTest(unittest.TestCase):
             target_layers=(-2, -1), trigger_mode="always"))
         self.start_server()
 
-    def start_server(self):
-        self.server = CouncilHTTPServer(("127.0.0.1", 0), self.engine, model_id="test-qwen")
+    def start_server(self, **options):
+        self.server = CouncilHTTPServer(("127.0.0.1", 0), self.engine, model_id="test-qwen", **options)
         self.thread = Thread(target=self.server.serve_forever, kwargs=dict(poll_interval=.01), daemon=True)
         self.thread.start()
 
@@ -160,6 +161,32 @@ class HTTPServerTest(unittest.TestCase):
         self.assertEqual(self.request("POST", "/v1/council/intents", invalid)[0], 400)
         self.assertEqual(self.request("GET", "/v1/council/intents")[2], before)
         self.assertNotIn(9, self.engine._ring_pages)
+
+    def test_checkpoint_controls_require_sandbox_and_restore_live_state(self):
+        self.assertEqual(self.request("POST", "/v1/council/checkpoints/save", dict(path="state.json"))[0], 403)
+        self.server.shutdown()
+        self.thread.join(10)
+        self.server.server_close()
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent, prefix="tmp_http_checkpoint_") as temporary:
+            self.start_server(checkpoint_dir=temporary)
+            status, _, saved = self.request("POST", "/v1/council/checkpoints/save", dict(path="state.json"))
+            self.assertEqual(status, 200)
+            self.assertEqual(saved["path"], "state.json")
+            adapters = [dict(layer=layer, rank=4, a=[[.1] * 32] * 4, b=[[.2] * 4] * 16) for layer in (-2, -1)]
+            self.assertEqual(self.request("POST", "/v1/council/hot-patch", dict(ring_id=0, adapters=adapters, version=7))[0], 202)
+            self.engine.hot_patch_bridge.worker.submit_and_wait(lambda: None, timeout=10)
+            self.assertEqual(self.engine.get_marker(0), 7)
+            self.assertEqual(self.request("POST", "/v1/council/checkpoints/load", dict(path="state.json"))[0], 200)
+            self.assertEqual(self.engine.get_marker(0), 0)
+            epoch = self.engine._publication_epoch
+            document = json.loads((Path(temporary) / "state.json").read_text(encoding="utf-8"))
+            document["sha256"] = "0" * 64
+            (Path(temporary) / "bad.json").write_text(json.dumps(document), encoding="utf-8")
+            self.assertEqual(self.request("POST", "/v1/council/checkpoints/load", dict(path="bad.json"))[0], 400)
+            self.assertEqual(self.engine._publication_epoch, epoch)
+            self.assertEqual(self.engine.get_marker(0), 0)
+            self.assertEqual(self.request("POST", "/v1/council/checkpoints/load", dict(path="missing.json"))[0], 404)
+            self.assertEqual(self.request("POST", "/v1/council/checkpoints/save", dict(path="../escape.json"))[0], 400)
 
     def test_persistent_prefix_reuse_reset_and_label_zero(self):
         self.engine.register_intent("zero", 0, [1., 0.])

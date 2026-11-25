@@ -138,6 +138,7 @@ class CouncilEngine:
         if not math.isfinite(self.config.scaling):
             raise ValueError("Adapter scaling must be finite")
         self._patch_lock = RLock()
+        self._publication_epoch = 0
 
         # Device determination
         if self.config.device is not None:
@@ -363,12 +364,14 @@ class CouncilEngine:
         """
         if not patches:
             raise ValueError("Use a nonempty adapter bundle")
-        page = self._ring_pages.get(ring_id)
-        if page is None:
-            raise RuntimeError(f"Ring {ring_id} has no live slab entry")
-        if self._total_adapter_numel > page.numel():
-            raise ValueError("Adapter bundle exceeds slab bounds")
-        entry = self.control_plane.slab_entry(ring_id)
+        with self._patch_lock:
+            page = self._ring_pages.get(ring_id)
+            if page is None:
+                raise RuntimeError(f"Ring {ring_id} has no live slab entry")
+            if self._total_adapter_numel > page.numel():
+                raise ValueError("Adapter bundle exceeds slab bounds")
+            entry = self.control_plane.slab_entry(ring_id)
+            epoch = self._publication_epoch
         prepared, seen = [], set()
         for patch in patches:
             key = (patch.get("target_layer", -1), patch.get("target_proj", "down_proj"))
@@ -404,6 +407,8 @@ class CouncilEngine:
         @torch.inference_mode()
         def publish():
             with self._patch_lock:
+                if self._publication_epoch != epoch:
+                    raise RuntimeError("Council state changed before NREM publication")
                 if self._ring_pages.get(ring_id) is not page:
                     raise RuntimeError("Adapter slab lease changed before publication")
                 next_version = (max(self._adapter_versions.get((ring_id, *key), 0.0)
@@ -654,6 +659,21 @@ class CouncilEngine:
         ):
             return self.allocator.compute_stream_context()
         return self._patch_lock
+
+    @contextmanager
+    def _checkpoint_context(self):
+        with self._generation_context(), self._patch_lock, self.control_plane._dynamic_ring_lock, self.compute_stream_context():
+            yield
+
+    def save_checkpoint(self, path, *, ring_id=None, directory=None):
+        """Save committed adapter/catalog state with atomic file replacement."""
+        from .checkpoints import save_engine_checkpoint
+        return save_engine_checkpoint(self, path, ring_id=ring_id, directory=directory)
+
+    def load_checkpoint(self, path, *, directory=None):
+        """Validate the complete checkpoint before changing live state."""
+        from .checkpoints import load_engine_checkpoint
+        return load_engine_checkpoint(self, path, directory=directory)
 
     @contextmanager
     def _generation_context(self):

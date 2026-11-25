@@ -11,6 +11,8 @@ import sys
 import tempfile
 from time import perf_counter
 
+from core.atomic_io import atomic_write
+
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCHMARKS = ROOT / "benchmarks"
@@ -171,10 +173,7 @@ def markdown(report):
 
 
 def atomic_text(path, value):
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, prefix=path.name, suffix=".tmp", delete=False) as temporary:
-        temporary.write(value)
-        temporary_path = Path(temporary.name)
-    temporary_path.replace(path)
+    atomic_write(path, value.encode("utf-8"))
 
 
 def save_report(report, run_directory):

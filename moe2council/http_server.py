@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import chain
 import json
 import logging
+from pathlib import Path
 import socket
 from threading import Event, Lock
 import time
@@ -31,10 +32,13 @@ class CouncilHTTPServer(ThreadingHTTPServer):
 
     daemon_threads = False
 
-    def __init__(self, address, engine: CouncilEngine, *, model_id="local-qwen"):
+    def __init__(self, address, engine: CouncilEngine, *, model_id="local-qwen", checkpoint_dir=None):
         if engine.tokenizer is None:
             raise ValueError("HTTP serving requires a tokenizer")
         self.engine, self.model_id = engine, model_id
+        self.checkpoint_dir = Path(checkpoint_dir).resolve() if checkpoint_dir is not None else None
+        if self.checkpoint_dir is not None:
+            self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
         self.generation_lock = Lock()
         self.closing = Event()
         self._close_lock = Lock()
@@ -175,6 +179,16 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                 self._error(503, "Server is shutting down")
             elif self.path == "/v1/chat/completions":
                 self._chat(body)
+            elif self.path in ("/v1/council/checkpoints/save", "/v1/council/checkpoints/load"):
+                if self.server.checkpoint_dir is None:
+                    self._error(403, "Configure --checkpoint-dir to enable checkpoint controls")
+                    return
+                arguments = dict(directory=self.server.checkpoint_dir)
+                if self.path.endswith("/save"):
+                    result = self.server.engine.save_checkpoint(body.get("path"), ring_id=body.get("ring_id"), **arguments)
+                else:
+                    result = self.server.engine.load_checkpoint(body.get("path"), **arguments)
+                self._json(200, result)
             elif self.path == "/v1/council/intents":
                 rows = self.server.engine.register_intents(body.get("intents", [body]))
                 self._json(201, dict(object="list", data=rows))
@@ -209,6 +223,12 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             self._error(400, str(error))
         except (BrokenPipeError, ConnectionError, socket.timeout):
             self.close_connection = True
+        except FileNotFoundError:
+            self._error(404, "Checkpoint file or directory was not found")
+        except PermissionError:
+            self._error(403, "Checkpoint filesystem permission denied")
+        except OSError as error:
+            self._error(503, str(error))
         except (RuntimeError, BufferError) as error:
             self._error(429 if "active generation" in str(error) or isinstance(error, BufferError) else 503, str(error))
 
@@ -389,6 +409,8 @@ def main(argv=None):
     parser.add_argument("--backend", choices=("torch", "native"), default="native")
     parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
     parser.add_argument("--auto-intent", action="store_true", help="Route the latest user text using the model embedding table")
+    parser.add_argument("--checkpoint-dir", type=Path, help="Sandbox directory for HTTP checkpoint controls")
+    parser.add_argument("--checkpoint", type=Path, help="Preload an adapter or council checkpoint before listening")
     parser.add_argument("--rank", type=int, choices=(1, 4, 8), default=1)
     parser.add_argument("--target-layers", type=int, nargs="+", default=[-1])
     args = parser.parse_args(argv)
@@ -405,7 +427,15 @@ def main(argv=None):
         capacity=512, regions=1, rank=args.rank, auto_intent=args.auto_intent, target_layers=args.target_layers,
         device=args.device, backend=args.backend, trigger_mode="always",
         eos_token_ids=() if eos is None else tuple(eos) if isinstance(eos, list) else (eos,)))
-    with CouncilHTTPServer((args.host, args.port), engine, model_id="mock-qwen" if args.mock else args.model) as server:
+    if args.checkpoint is not None:
+        preload = args.checkpoint
+        if args.checkpoint_dir is not None:
+            args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+            if preload.is_absolute():
+                preload = preload.resolve().relative_to(args.checkpoint_dir.resolve())
+        engine.load_checkpoint(preload, directory=args.checkpoint_dir)
+    with CouncilHTTPServer((args.host, args.port), engine, model_id="mock-qwen" if args.mock else args.model,
+                           checkpoint_dir=args.checkpoint_dir) as server:
         print(f"Listening on http://{server.server_address[0]}:{server.server_address[1]}", flush=True)
         try:
             server.serve_forever(poll_interval=.1)
