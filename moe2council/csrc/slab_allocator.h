@@ -20,6 +20,10 @@ public:
 
     void* acquire_slab(std::int32_t ring_id);
     void release_slab(std::int32_t page_id);
+    void write_scalar(std::int32_t page_id, std::int64_t offset, double value,
+                      std::optional<std::int32_t> expected_ring_id = std::nullopt);
+    // Caller holds lock_compute_stream through consumption of this borrowed pointer.
+    void* checked_slab(std::int32_t page_id, std::optional<std::int32_t> expected_ring_id = std::nullopt);
     std::int32_t page_id(const void* page) const;
 
     // A raw source must contain copy_bytes readable bytes in same-device VRAM
