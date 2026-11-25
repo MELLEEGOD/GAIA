@@ -27,6 +27,8 @@ from core.neural_os_control import (
     ObsidianRingGraph,
     SlabBackedGAIAControlPlane,
 )
+from .sampling import SamplingConfig, stopped_text, validate_stop
+from .text_intents import encode_intent_seeds, encode_intent_text, encode_intent_tokens
 from .generation_kernel import (
     LiveAdaptedQwenKernel,
     LiveRankOneProjection,
@@ -62,6 +64,10 @@ class CouncilEngineConfig:
     device: Optional[str] = None
     max_new_tokens: int = 64
     eos_token_ids: Sequence[int] = ()
+    auto_intent: bool = False
+    max_active_sessions: int = 1
+    max_offloaded_sessions: int = 8
+    max_host_bytes: int = 256 * 1024 * 1024
 
 
 @dataclass
@@ -77,6 +83,16 @@ class GenerationRequest:
     eos_token_ids: Optional[Sequence[int]] = None
     stream: bool = False
     session_id: Optional[str] = None
+    temperature: float = 0.0
+    top_p: float = 1.0
+    top_k: int = 0
+    repetition_penalty: float = 1.0
+    seed: Optional[int] = None
+    stop: Optional[Union[str, Sequence[str]]] = None
+    intent_text: Optional[str] = None
+    finish_reason: Optional[str] = field(default=None, init=False)
+    shared_prefix: Sequence[int] = ()
+    cached_tokens: int = field(default=0, init=False)
 
 
 @dataclass
@@ -91,6 +107,7 @@ class GenerationResult:
     is_new_ring: bool = False
     handoffs: List[Dict[str, Any]] = field(default_factory=list)
     metrics: Dict[str, Any] = field(default_factory=dict)
+    finish_reason: str = "length"
 
 
 class CouncilEngine:
@@ -126,6 +143,14 @@ class CouncilEngine:
         if not math.isfinite(self.config.scaling):
             raise ValueError("Adapter scaling must be finite")
         self._patch_lock = RLock()
+        self._request_ring = None
+        self._publication_epoch = 0
+        self._weights_revision = 0
+        self._patch_count = 0
+        for name in ("max_active_sessions", "max_offloaded_sessions", "max_host_bytes"):
+            value = getattr(self.config, name)
+            if type(value) is not int or value < (1 if name == "max_active_sessions" else 0):
+                raise ValueError(f"Invalid {name}")
 
         # Device determination
         if self.config.device is not None:
@@ -194,7 +219,10 @@ class CouncilEngine:
 
         # Multi-turn persistent sessions: session_id -> {"kernel": kernel, "ring_id": ring_id, "active": True}
         self._sessions: Dict[str, Dict[str, Any]] = {}
+        from .session_cache import SessionCacheManager
+        self.session_cache = SessionCacheManager(self)
         self._intent_labels: Dict[str, int] = {}
+        self._intent_seed_texts: Dict[str, List[str]] = {}
         self._generation_lock = Lock()
 
         # Acquire initial slab leases for all base rings (0 .. regions - 1)
@@ -254,34 +282,48 @@ class CouncilEngine:
 
     def acquire_ring(self, ring_id: int) -> Optional[torch.Tensor]:
         """Bind a physical slab page to ring_id and register its tensor view."""
-        entry = self.control_plane.slab_entry(ring_id)
-        if entry is not None:
-            view = entry.tensor_view
-        else:
-            result = self.control_plane.acquire_ring_slab(ring_id)
-            if result is not None:
-                _, view = result
-            elif self.device.type == "cpu" or self.allocator is None:
-                view = torch.zeros(max(self._total_adapter_numel, 1024), dtype=torch.float16, device=self.device)
+        with self._patch_lock, self.control_plane._dynamic_ring_lock:
+            entry = self.control_plane.slab_entry(ring_id)
+            if entry is not None:
+                view = entry.tensor_view
             else:
-                return None
-        if view.numel() < self._total_adapter_numel:
-            self.control_plane.evict_ring_slab(ring_id)
-            raise ValueError("Adapter layout exceeds the physical slab page")
-        self._ring_pages[ring_id] = view
-        return view
+                result = self.control_plane.acquire_ring_slab(ring_id)
+                if result is not None:
+                    _, view = result
+                elif self.device.type == "cpu" or self.allocator is None:
+                    view = torch.zeros(max(self._total_adapter_numel, 1024), dtype=torch.float16, device=self.device)
+                else:
+                    return None
+            if view.numel() < self._total_adapter_numel:
+                self.control_plane.evict_ring_slab(ring_id)
+                raise ValueError("Adapter layout exceeds the physical slab page")
+            self._ring_pages[ring_id] = view
+            self._weights_revision += 1
+            self.control_plane._next_dynamic_ring_id = max(self.control_plane._next_dynamic_ring_id, ring_id + 1)
+            return view
 
     def _install_clean_eviction_hook(self) -> None:
         """Hook into control_plane.evict_ring_slab to ensure clean factor and marker zeroing."""
         orig_evict = self.control_plane.evict_ring_slab
 
-        def _clean_evict_wrapper(ring_id: int) -> bool:
-            if self._sessions and (ring_id < self.config.regions or any(
-                    ring_id in session.get("rings", set()) for session in self._sessions.values())):
-                return False
+        def _clean_evict_wrapper(ring_id: int, *, force=False) -> bool:
             with self._patch_lock:
+                # Routing owns the selected page even before an incoming session is published.
+                if self._request_ring is not None and ring_id == self._request_ring:
+                    return False
+                if not force and ring_id in self._intent_labels.values():
+                    return False
+                if self._sessions and (ring_id < self.config.regions or any(
+                        ring_id in session.get("rings", set()) for session in self._sessions.values())):
+                    return False
                 self._clean_ring_adapters_and_markers(ring_id)
-                return orig_evict(ring_id)
+                released = orig_evict(ring_id)
+                if force:
+                    self.intent_matcher.remove_prototype(ring_id)
+                    for label in [label for label, ring in self._intent_labels.items() if ring == ring_id]:
+                        self._intent_labels.pop(label)
+                        self._intent_seed_texts.pop(label, None)
+                return released
 
         self.control_plane.evict_ring_slab = _clean_evict_wrapper
 
@@ -289,6 +331,7 @@ class CouncilEngine:
         """Zero out all adapter factor slices and reset version markers for ring_id."""
         page_tensor = self._ring_pages.get(ring_id)
         if page_tensor is not None:
+            self._weights_revision += 1
             @torch.inference_mode()
             def _zero_all():
                 for layout in self._adapter_layouts.values():
@@ -317,10 +360,11 @@ class CouncilEngine:
 
         # Remove from local ring pages dict
         self._ring_pages.pop(ring_id, None)
+        self.intent_matcher.remove_prototype(ring_id)
 
     def evict_ring(self, ring_id: int) -> bool:
         """Explicitly evict ring_id, zeroing its weights and resetting its version marker."""
-        return self.control_plane.evict_ring_slab(ring_id)
+        return self.control_plane.evict_ring_slab(ring_id, force=True)
 
     def recycle_ring(self, ring_id: int) -> Optional[torch.Tensor]:
         """Recycle ring_id: evict old lease (cleanly zeroing) and acquire a fresh slab lease."""
@@ -338,12 +382,14 @@ class CouncilEngine:
         """
         if not patches:
             raise ValueError("Use a nonempty adapter bundle")
-        page = self._ring_pages.get(ring_id)
-        if page is None:
-            raise RuntimeError(f"Ring {ring_id} has no live slab entry")
-        if self._total_adapter_numel > page.numel():
-            raise ValueError("Adapter bundle exceeds slab bounds")
-        entry = self.control_plane.slab_entry(ring_id)
+        with self._patch_lock:
+            page = self._ring_pages.get(ring_id)
+            if page is None:
+                raise RuntimeError(f"Ring {ring_id} has no live slab entry")
+            if self._total_adapter_numel > page.numel():
+                raise ValueError("Adapter bundle exceeds slab bounds")
+            entry = self.control_plane.slab_entry(ring_id)
+            epoch = self._publication_epoch
         prepared, seen = [], set()
         for patch in patches:
             key = (patch.get("target_layer", -1), patch.get("target_proj", "down_proj"))
@@ -379,6 +425,8 @@ class CouncilEngine:
         @torch.inference_mode()
         def publish():
             with self._patch_lock:
+                if self._publication_epoch != epoch:
+                    raise RuntimeError("Council state changed before NREM publication")
                 if self._ring_pages.get(ring_id) is not page:
                     raise RuntimeError("Adapter slab lease changed before publication")
                 next_version = (max(self._adapter_versions.get((ring_id, *key), 0.0)
@@ -418,6 +466,8 @@ class CouncilEngine:
                     torch.cuda.current_stream(self.device).wait_event(event)
                 for key, _, _, _ in prepared:
                     self._adapter_versions[(ring_id, *key)] = next_version
+                self._weights_revision += 1
+                self._patch_count += 1
                 return event
 
         worker = self.hot_patch_bridge.worker
@@ -508,14 +558,88 @@ class CouncilEngine:
             raise ValueError("Use a nonempty intent label")
         if ring_id not in self._ring_pages:
             raise ValueError(f"No adapter slab for intent ring {ring_id}")
-        self.intent_matcher.register_prototype(ring_id, embedding)
-        self._intent_labels[label] = ring_id
+        with self._patch_lock:
+            self.intent_matcher.register_prototype(ring_id, embedding)
+            self._intent_labels[label] = ring_id
+            self._intent_seed_texts.pop(label, None)
+
+    def register_intent_text(self, label, seed_texts, *, ring_id=None):
+        """Register a natural-language prototype, optionally selecting its ring."""
+        return self.register_intents([dict(label=label, seed_texts=seed_texts, ring_id=ring_id)])[0]["ring_id"]
+
+    def register_intents(self, prototypes):
+        """Register a batch of text or vector prototypes after validating every entry."""
+        if not isinstance(prototypes, (list, tuple)) or not prototypes:
+            raise ValueError("Use a nonempty list of intent prototypes")
+        prepared, labels, dimensions = [], set(), set()
+        for prototype in prototypes:
+            if not isinstance(prototype, dict):
+                raise ValueError("Each intent prototype must be an object")
+            label, ring = prototype.get("label"), prototype.get("ring_id")
+            if not isinstance(label, str) or not label or label in labels:
+                raise ValueError("Use distinct nonempty intent labels")
+            if ring is not None and (type(ring) is not int or not 0 <= ring < 2**31):
+                raise ValueError("ring_id must be a nonnegative signed 32-bit integer")
+            labels.add(label)
+            seeds = prototype.get("seed_texts")
+            if (seeds is None) == (prototype.get("embedding") is None):
+                raise ValueError("Supply exactly one of seed_texts or embedding")
+            if seeds is not None:
+                vector = encode_intent_seeds(self.model, self.tokenizer, seeds)
+                seeds = [seeds] if isinstance(seeds, str) else list(seeds)
+            else:
+                embedding = prototype["embedding"]
+                if not isinstance(embedding, (list, tuple)):
+                    raise ValueError("embedding must be a nonempty numeric vector")
+                try:
+                    vector = [float(value) for value in embedding]
+                except (TypeError, ValueError, OverflowError):
+                    raise ValueError("embedding must be a nonempty finite numeric vector") from None
+            if not vector or any(not math.isfinite(value) for value in vector):
+                raise ValueError("embedding must be a nonempty finite numeric vector")
+            dimensions.add(len(vector))
+            prepared.append((label, ring, vector, seeds))
+        with self._patch_lock:
+            existing = self.intent_matcher.prototype_snapshot()
+            dimensions.update(len(vector) for vector in existing.values())
+            if len(dimensions) != 1:
+                raise ValueError("Intent embedding dimension does not match the routing catalog")
+            registered = []
+            for label, ring, vector, seeds in prepared:
+                if ring is None:
+                    ring = self._intent_labels.get(label)
+                if ring is None:
+                    ring, _, _ = self.control_plane.route_intent(vector, intent_label=label)
+                if ring not in self._ring_pages and self.acquire_ring(ring) is None:
+                    raise BufferError("No slab available for intent registration")
+                self.register_intent(label, ring, vector)
+                if seeds is not None:
+                    self._intent_seed_texts[label] = seeds
+                registered.append(dict(label=label, ring_id=ring))
+            return registered
+
+    def list_intents(self):
+        with self._patch_lock:
+            prototypes = self.intent_matcher.prototype_snapshot()
+            rows = [dict(label=label, ring_id=ring, embedding=prototypes.get(ring),
+                         seed_texts=list(self._intent_seed_texts[label]) if label in self._intent_seed_texts else None,
+                         resident=ring in self._ring_pages)
+                    for label, ring in sorted(self._intent_labels.items())]
+            named = set(self._intent_labels.values())
+            rows.extend(dict(label=None, ring_id=ring, embedding=vector, seed_texts=None,
+                             resident=ring in self._ring_pages) for ring, vector in prototypes.items() if ring not in named)
+            return rows
 
     def _request_kernel(self, request):
         routed_ring, similarity, is_new_ring = None, 0.0, False
-        if request.query_embedding is not None:
+        query = request.query_embedding
+        if query is None and request.intent_label is None and (self.config.auto_intent or request.intent_text is not None):
+            text = request.intent_text if request.intent_text is not None else request.prompt
+            query = (encode_intent_text(self.model, self.tokenizer, text) if text is not None
+                     else encode_intent_tokens(self.model, request.input_ids.detach().cpu().reshape(-1).tolist()))
+        if query is not None:
             routed_ring, similarity, is_new_ring = self.control_plane.route_intent(
-                request.query_embedding, intent_label=request.intent_label)
+                query, intent_label=request.intent_label)
             if routed_ring not in self._ring_pages:
                 self.acquire_ring(routed_ring)
             if request.intent_label is not None:
@@ -529,17 +653,26 @@ class CouncilEngine:
                 raise ValueError(f"Intent {request.intent_label!r} has no resident adapter slab")
             similarity = 1.0
 
+        if routed_ring is None:
+            for ring in range(self.config.regions):
+                if ring not in self._ring_pages:
+                    if self.acquire_ring(ring) is None:
+                        raise BufferError("No adapter page available for base routing")
         session = self._sessions.get(request.session_id) if request.session_id is not None else None
-        kernel = session["kernel"] if session is not None else self.create_kernel(trigger=request.trigger)
-        kernel.select_intent(routed_ring)
-        if request.trigger is not None:
-            for _, _, _, adapter in kernel.live_replacements:
-                adapter.trigger = request.trigger
+        with self._patch_lock, self.compute_stream_context():
+            self._request_ring = routed_ring
+            legacy = session is not None and session.get("kernel") is not None and not self.session_cache.owns(session["kernel"])
+            kernel = session["kernel"] if legacy else self.session_cache.acquire(request.session_id)
+            kernel.select_intent(routed_ring)
+            if request.trigger is not None:
+                for adapter in kernel.adapters:
+                    adapter.set_trigger(request.trigger)
         if request.session_id is not None:
             if session is None:
                 kernel.allow_reentry = True
-                session = {"kernel": kernel, "active": True, "rings": set()}
+                session = {"kernel": kernel, "active": True, "rings": set(), "token_history": []}
                 self._sessions[request.session_id] = session
+            session["kernel"] = kernel
             session["ring_id"] = routed_ring
             if routed_ring is not None:
                 session["rings"].add(routed_ring)
@@ -557,6 +690,21 @@ class CouncilEngine:
         return self._patch_lock
 
     @contextmanager
+    def _checkpoint_context(self):
+        with self._generation_context(), self._patch_lock, self.control_plane._dynamic_ring_lock, self.compute_stream_context():
+            yield
+
+    def save_checkpoint(self, path, *, ring_id=None, directory=None):
+        """Save committed adapter/catalog state with atomic file replacement."""
+        from .checkpoints import save_engine_checkpoint
+        return save_engine_checkpoint(self, path, ring_id=ring_id, directory=directory)
+
+    def load_checkpoint(self, path, *, directory=None):
+        """Validate the complete checkpoint before changing live state."""
+        from .checkpoints import load_engine_checkpoint
+        return load_engine_checkpoint(self, path, directory=directory)
+
+    @contextmanager
     def _generation_context(self):
         # Model-wide replacement hooks cannot belong to overlapping requests.
         if not self._generation_lock.acquire(blocking=False):
@@ -564,6 +712,8 @@ class CouncilEngine:
         try:
             yield
         finally:
+            with self._patch_lock:
+                self._request_ring = None
             self._generation_lock.release()
 
     def close_session(self, session_id: str) -> None:
@@ -575,9 +725,16 @@ class CouncilEngine:
             session["stream"].close()
         session = self._sessions.pop(session_id, None)
         if session is None:
+            with self.compute_stream_context():
+                self.session_cache.release(session_id)
             return
         kernel = session.get("kernel")
         ring_id = session.get("ring_id")
+        managed = kernel is None or self.session_cache.owns(kernel)
+        if managed:
+            with self._patch_lock, self.compute_stream_context():
+                self.session_cache.release(session_id)
+            kernel = None
         if kernel is not None:
             if getattr(kernel, "_hook", None) is not None:
                 try:
@@ -643,13 +800,21 @@ class CouncilEngine:
                     or any(ring_id in other.get("rings", set()) for other in self._sessions.values())):
                 continue
             try:
-                self.evict_ring(ring_id)
+                self.control_plane.evict_ring_slab(ring_id)
             except Exception:
                 pass
 
-        gc.collect()
+        if not managed:
+            gc.collect()
 
     def _prepare_request(self, request):
+        SamplingConfig.from_request(request)
+        stops = validate_stop(request.stop)
+        if stops and self.tokenizer is None:
+            raise ValueError("Tokenizer required for text stop sequences")
+        request.finish_reason = None
+        if request.trigger is not None and (type(request.trigger) is not int or not -(2**63) <= request.trigger < 2**63):
+            raise ValueError("Use a signed 64-bit integer trigger")
         if request.input_ids is not None:
             input_ids = request.input_ids
         elif request.prompt is not None:
@@ -668,6 +833,19 @@ class CouncilEngine:
         if (input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1
                 or input_ids.dtype != torch.long):
             raise ValueError("Use a nonempty single prompt of integer token IDs")
+        prefix = request.shared_prefix
+        if not isinstance(prefix, (list, tuple)) or any(type(token) is not int for token in prefix):
+            raise ValueError("Use integer shared prefix tokens")
+        if prefix and (len(prefix) >= input_ids.shape[1] or input_ids[0, :len(prefix)].tolist() != list(prefix)):
+            raise ValueError("Shared prefix must be a proper token prefix of the input")
+        session = self._sessions.get(request.session_id)
+        length = (session["kernel"].cache.get_seq_length() if session and session.get("kernel") is not None
+                  else self.session_cache.offloaded[request.session_id].length if request.session_id in self.session_cache.offloaded else 0)
+        if length + input_ids.shape[1] + max_new_tokens > math.ceil(self.config.capacity / self.config.page_size) * self.config.page_size:
+            raise ValueError("Prompt plus generation exceeds the cache capacity")
+        if prefix and length:
+            raise ValueError("Shared prefixes require a fresh session")
+        request.cached_tokens = 0
         return input_ids, max_new_tokens, eos
 
     def generate_stream(self, request: GenerationRequest) -> Iterator[int]:
@@ -678,13 +856,24 @@ class CouncilEngine:
 
                 is_persistent = request.session_id is not None
                 kernel, _, _, _ = self._request_kernel(request)
+                full_input_ids = input_ids
+                try:
+                    with self._patch_lock, self.compute_stream_context():
+                        input_ids = self.session_cache.prepare_prefix(kernel, request, input_ids)
+                except BaseException:
+                    self.close_session(request.session_id)
+                    raise
 
                 if is_persistent:
                     self._sessions[request.session_id]["stream"] = stream_ref()
                     self._sessions[request.session_id]["stream_thread"] = get_ident()
-                handoff_start = len(kernel.handoffs)
+                history = self._sessions[request.session_id].get("token_history", []) if is_persistent else []
+                sampling_history = history + full_input_ids[0, :full_input_ids.shape[1] - input_ids.shape[1]].tolist()
+                handoff_start = 0 if request.shared_prefix else len(kernel.handoffs)
                 self.control_plane.begin_request()
                 self._active_kernel = kernel
+                generated = []
+                tokens = None
                 try:
                     with kernel:
                         with self.compute_stream_context():
@@ -694,15 +883,23 @@ class CouncilEngine:
 
                         tokens = greedy_generate_stream(
                             self.model, input_ids, kernel=kernel,
-                            max_new_tokens=max_new_tokens, eos_token_ids=eos,
+                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history,
                         )
+                        request.finish_reason = "length"
                         while True:
                             with self.compute_stream_context():
                                 try:
                                     token = next(tokens)
                                 except StopIteration:
                                     break
+                            generated.append(token)
+                            stop_hit = bool(request.stop) and stopped_text(self.tokenizer, generated, validate_stop(request.stop))[1]
+                            if token in eos or stop_hit:
+                                request.finish_reason = "stop"
                             yield token
+                            if stop_hit:
+                                tokens.close()
+                                break
 
                         with self.compute_stream_context():
                             kernel.verify()
@@ -714,10 +911,17 @@ class CouncilEngine:
                             region_probs = [1.0 / self.config.regions] * self.config.regions
                             self.control_plane.route(transitions, region_probabilities=region_probs)
                 finally:
+                    if tokens is not None:
+                        tokens.close()
                     self._active_kernel = None
                     self.control_plane.end_request()
                     if is_persistent and request.session_id in self._sessions:
                         self._sessions[request.session_id].pop("stream", None)
+                        if generated:
+                            self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + generated
+                    if not is_persistent:
+                        with self.compute_stream_context():
+                            self.session_cache.release(None)
 
         stream = _stream_generator()
         stream_ref = weakref.ref(stream)
@@ -728,7 +932,6 @@ class CouncilEngine:
         """Execute a full council generation request with live adapter graph replay."""
         if request.stream:
             return self.generate_stream(request)
-
         with self._generation_context():
             return self._generate(request)
 
@@ -747,8 +950,18 @@ class CouncilEngine:
             # 2. Session retrieval or Intent routing through Predetermined Council
             is_persistent = request.session_id is not None
             kernel, routed_ring, similarity, is_new_ring = self._request_kernel(request)
+            full_input_ids = input_ids
+            try:
+                with self._patch_lock, self.compute_stream_context():
+                    input_ids = self.session_cache.prepare_prefix(kernel, request, input_ids)
+            except BaseException:
+                self.close_session(request.session_id)
+                raise
 
-            handoff_start = len(kernel.handoffs)
+            handoff_start = 0 if request.shared_prefix else len(kernel.handoffs)
+
+            history = self._sessions[request.session_id].get("token_history", []) if is_persistent else []
+            sampling_history = history + full_input_ids[0, :full_input_ids.shape[1] - input_ids.shape[1]].tolist()
 
             # 3. Create kernel & execute generation
             def _run_generation():
@@ -758,13 +971,27 @@ class CouncilEngine:
                         if kernel.decode_graphs is None and kernel.cache.get_seq_length() == 0:
                             kernel.prepare_decode_graphs()
 
-                    gen_tokens = greedy_generate(
-                        self.model,
-                        input_ids,
-                        kernel=kernel,
-                        max_new_tokens=max_new_tokens,
-                        eos_token_ids=eos,
-                    )
+                    if request.stop:
+                        gen_tokens = []
+                        iterator = greedy_generate_stream(self.model, input_ids, kernel=kernel,
+                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history)
+                        try:
+                            for token in iterator:
+                                gen_tokens.append(token)
+                                if stopped_text(self.tokenizer, gen_tokens, validate_stop(request.stop))[1]:
+                                    break
+                        finally:
+                            iterator.close()
+                    else:
+                        gen_tokens = greedy_generate(
+                            self.model,
+                            input_ids,
+                            kernel=kernel,
+                            max_new_tokens=max_new_tokens,
+                            eos_token_ids=eos,
+                            sampling=SamplingConfig.from_request(request),
+                            sampling_history=sampling_history,
+                        )
                     try:
                         ver_metrics = kernel.verify()
                     except Exception as e:
@@ -785,6 +1012,8 @@ class CouncilEngine:
                         tokens, metrics, handoffs, act_ring = _run_generation()
 
                 active_ring = act_ring if act_ring is not None else (routed_ring or 0)
+                if is_persistent:
+                    self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + tokens
             finally:
                 self._active_kernel = None
 
@@ -798,14 +1027,22 @@ class CouncilEngine:
                 self.control_plane.route(transitions, region_probabilities=region_probs)
         finally:
             self.control_plane.end_request()
+            if request.session_id is None:
+                with self.compute_stream_context():
+                    self.session_cache.release(None)
 
         # 5. Decode text if tokenizer is present
         text = None
         if self.tokenizer is not None and tokens:
             text = self.tokenizer.decode(tokens, skip_special_tokens=True)
 
+        stop_hit = False
+        if self.tokenizer is not None and request.stop:
+            text, stop_hit = stopped_text(self.tokenizer, tokens, validate_stop(request.stop))
+        request.finish_reason = "stop" if stop_hit or tokens and tokens[-1] in eos else "length"
         return GenerationResult(
             tokens=tokens,
+            finish_reason=request.finish_reason,
             text=text,
             active_ring=active_ring,
             routed_ring=routed_ring,

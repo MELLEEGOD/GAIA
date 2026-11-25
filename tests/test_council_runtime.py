@@ -41,6 +41,9 @@ class EngineContracts:
             torch.cuda.synchronize()
         for ring in tuple(self.engine._ring_pages):
             self.engine.evict_ring(ring)
+        del self.engine
+        import gc
+        gc.collect()
 
     def ordered(self, operation):
         return self.allocator.run_on_compute_stream(operation) if self.allocator is not None else operation()

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/MELLEEGOD/GAIA/actions/workflows/ci.yml/badge.svg)](https://github.com/MELLEEGOD/GAIA/actions/workflows/ci.yml)
 
-An inference proof of concept for greedy Qwen2/2.5 serving on an RTX 2060 6 GB.
+An inference proof of concept for Qwen2/2.5 serving on an RTX 2060 6 GB.
 `CouncilEngine` connects intent-selected slab adapters, persistent KV caches,
 CUDA graph decode, and background NREM publication. The local HTTP/SSE server
 uses Python's standard library and the existing Torch/Transformers dependencies.
@@ -23,7 +23,10 @@ uses Python's standard library and the existing Torch/Transformers dependencies.
 
 The default address is `127.0.0.1:8000`. Flags include `--host`, `--port`,
 `--mock`, `--device`, `--backend`, `--model`, `--rank {1,4,8}` and
-`--target-layers`. Real mode reads `Qwen/Qwen2.5-1.5B-Instruct`, or `--model`,
+`--target-layers`, `--auto-intent`, `--max-active-sessions` (1),
+`--max-offloaded-sessions` (8), `--max-host-bytes` (268435456),
+`--max-queue` (8), `--queue-timeout` (30 seconds), `--checkpoint-dir` and
+`--checkpoint`. Real mode reads `Qwen/Qwen2.5-1.5B-Instruct`, or `--model`,
 from `.model-cache/hub` with `local_files_only=True`. Populate the cache first;
 unavailable weights fail rather than substituting a mock. Inspect `/healthz` for
 the actual backend if the requested native extension is unavailable.
@@ -35,6 +38,10 @@ the actual backend if the requested native extension is unavailable.
 | `GET /v1/council/status` | Sessions, resident/leased rings, slab utilization, versions/markers, recent patch jobs and three VRAM counters |
 | `POST /v1/chat/completions` | Complete JSON or `stream: true` SSE deltas, ending in `data: [DONE]` |
 | `POST /v1/council/hot-patch` | Validate and queue a live adapter bundle; HTTP 202 returns a job ID and pending marker status |
+| `GET /v1/council/intents` / `POST /v1/council/intents` | List/register text seeds or vector prototypes; batch registration accepts `{"intents": [...]}` |
+| `POST /v1/council/checkpoints/save` / `POST /v1/council/checkpoints/load` | Save/load `{"path":"state.json"}` within an explicitly configured checkpoint directory; save optionally accepts `ring_id` |
+| `GET /metrics` | Prometheus counters, gauges and latency summary count/sum pairs |
+| `GET /dashboard` | Self-contained live ring/session/VRAM telemetry and text-intent registration |
 
 For example, against the mock server:
 
@@ -51,23 +58,48 @@ with urlopen(request) as response:
     print(json.load(response)["choices"][0]["message"]["content"])
 ```
 
-The implemented chat subset is text, greedy decoding, one choice and configured
-EOS termination. Use `temperature=0`; sampling, tools, beam search and a batched
-scheduler are not implemented. The server has no authentication layer.
+Chat supports one text choice, EOS, `temperature`, `top_p`, `top_k`,
+`repetition_penalty`, `seed`, string/list `stop`, and `max_completion_tokens`
+(preferred over `max_tokens` when both appear). Defaults preserve greedy output.
+Sampling runs outside the captured forward; fixed seeds reproduce identical
+requests without recapture. Stop-prefix holdback prevents partial stop strings
+from escaping SSE. `finish_reason` is `stop` or `length`.
+With `stream_options: {"include_usage": true}`, SSE sends the terminal finish
+chunk, then a usage chunk with `choices: []`, then `[DONE]`.
+Tools, beam search, continuous batching and authentication are not implemented.
 
 `X-Council-Session` retains a session between requests. Send the complete messages
 on each HTTP turn: the server reuses KV only when the encoded prefix matches the
 actual cached tokens, otherwise it starts that session afresh. Usage includes
 `prompt_tokens_details.cached_tokens`. Persistent sessions remain until explicit
-Python `server.close_session(id)`, disconnect during generation, or shutdown.
-Overlapping generation returns HTTP 429 with `Retry-After: 1`; health, status and
-patch handling remain concurrent. Bodies are limited to 8 MiB.
+Python `server.close_session(id)`, disconnect during generation, LRU eviction, or
+shutdown. A bounded FIFO feeds one inference thread. HTTP 429 with
+`Retry-After: 1` indicates a full queue or queued timeout; `--max-queue 0` restores
+immediate overlap rejection. Queued disconnects are polled every 25 ms; active
+JSON/SSE requests cancel between model forwards. Health, telemetry and patch
+handling remain concurrent. Bodies are limited to 8 MiB.
 
 Intent can be a registered label in `X-Council-Intent`, or `intent` in the JSON
 body. Both a flattened OpenAI-client `extra_body` and a nested `extra_body.intent`
 are accepted. JSON intent values can be a label, an embedding list, or
 `{"label": "topic", "embedding": [1.0, 0.0]}` to register a label while routing.
-Embeddings come from the caller; there is no embedding model dependency.
+`--auto-intent` derives vectors from mean-pooled rows of the loaded model's own
+embedding table when explicit intent is absent. Register examples with
+`{"label":"math","seed_texts":["Solve an equation","Compute a sum"]}`.
+The encoder copies selected rows to CPU, adds no model weights or VRAM, and
+ignores word order. It is a prototype matcher, not a separately trained semantic
+encoder. Explicit vectors/labels take precedence.
+
+Checkpoint controls are disabled until `--checkpoint-dir` is supplied. For startup
+preload, use `--checkpoint-dir checkpoints --checkpoint council.json`. The format
+is versioned JSON with SHA-256 and FP16 payloads; save uses fsync and atomic replace.
+Load validates the complete layout/catalog before publication and rolls back a
+failed publication. Relative HTTP paths cannot escape the configured directory.
+Checkpoints contain adapters and council state, excluding pretrained model weights,
+tokenizers and session KV. Restart with matching model/tokenizer weights and layout;
+the format checks architecture, not a complete pretrained-weight fingerprint.
+Checkpoint controls require an idle generation lane; busy controls or unavailable
+slab resources return 503. HTTP 429 is reserved for queue admission failures.
 
 Hot-patch bodies use `ring_id`, optional `version`, and either one adapter's
 fields or `adapters: [...]`. Each adapter supplies `layer` (or `target_layer`),
@@ -94,6 +126,14 @@ The older scripted demo remains available as `moe2council-serve` or
   before changing any target weights or version bookkeeping.
 - One engine owns one active generation. Retained session caches can alternate
   sequentially; active streams must be consumed and closed on their owning thread.
+- One reusable GPU slot is the default. Idle sessions move to a bounded pinned
+  host arena (pageable on CPU); LRU eviction enforces both session and byte caps.
+  Shared leading system/developer token prefixes reuse snapshots across sessions.
+  Prefix entries include intent, triggers and weight revisions, so NREM publication
+  and checkpoint loads invalidate old entries. Prefixes yield to session storage.
+  The host byte cap includes scratch and allocator rounding; effective frame
+  capacity depends on model/context size and appears in `session_cache` telemetry.
+  Close scrubs logical state and retains the warmed GPU slot/graph for reuse.
 
 ```python
 from contextlib import closing
@@ -122,6 +162,12 @@ prompt length plus returned length minus one: include the last returned token in
 the next delta when constructing a complete autoregressive history. Capacity bounds
 the total session sequence, not each region. Empty `eos_token_ids=[]` disables a
 configured EOS list; explicit zero/negative/noninteger token limits reject.
+After host LRU eviction, direct delta callers must close the ID and resend the
+full prompt. HTTP clients already send full transcripts and recover automatically.
+Library callers may pass `shared_prefix` as an exact, proper token prefix on a
+fresh session. Text prototypes use `register_intent_text(label, seed_texts)` or
+`register_intents([...])`; `save_checkpoint(path)` and `load_checkpoint(path)`
+accept trusted library paths, with optional `directory=` sandboxing.
 
 Use `patch_bundle(ring_id, patches, ...)` for a multi-layer transaction, or
 `patch_adapter` for one target. Per-patch scaling is folded into B; configured
@@ -150,14 +196,16 @@ Remove-Item Env:MOE2COUNCIL_TEST_REAL_WEIGHTS -ErrorAction SilentlyContinue
 .\.venv\Scripts\python.exe benchmarks/run_full_validation_suite.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_adapter_bundles.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_full_model_sessions.py
+.\.venv\Scripts\python.exe benchmarks/benchmark_v3_runtime.py
 ```
 
 `MOE2COUNCIL_TEST_REAL_WEIGHTS=1` enables cached-weight intent, bundle, CLI and HTTP
 tests. Run real-weight tests in isolated processes when combining parent-process
 models with CLI subprocess models on a 6 GB GPU. `--quick` on the validation driver
 is a smoke profile, not sustained qualification. The driver runs CPU/native discovery,
-isolated real-weight intent/bundle/CLI/HTTP tests, both CLI help commands, the sustained
-local suite, and the bundle and HTTP multi-session benchmarks in separate processes.
+isolated real-weight intent/bundle/CLI/HTTP/sampling/text/checkpoint/session tests,
+both CLI help commands, the sustained local suite, and bundle, HTTP multi-session
+and v3 benchmarks in separate processes.
 
 Evidence and scope: [hardware signoff](benchmarks/final_hardware_signoff.md),
 [raw report](benchmarks/final_hardware_signoff.json),
@@ -168,6 +216,20 @@ Serving req/s measures full-page projection probes, not full-model HTTP requests
 The full-model benchmark measures two interleaved retained sessions, live two-layer
 rank-4/8 bundles and HTTP/SSE. It distinguishes server-token ITL from client chunk
 gaps and checks raw allocated/reserved/device-used drift immediately after close.
-Measurements retain the warmed model, allocator and server worker as the baseline;
+The v3 stage compares greedy/sampled token arrival rates and p99, fresh/prefix-hit/
+reused TTFT on the same warmed slot, three-session exact reloads, and checkpoint
+round trips. The older HTTP stress explicitly uses two GPU slots as a separate
+reference. Context sizes and timing scopes differ from the single-layer local
+CUDA-event decode gate; compare matched workloads.
+Measurements retain the warmed model, allocator, slots and server worker as the baseline;
 CPU zero counters are smoke results, not GPU evidence. No dialogue-quality or
 cross-hardware performance claim follows from these mechanism checks.
+
+The sustained v3 stage on the RTX 2060 measured 54.76 / 52.95 tok/s for greedy /
+sampled generation (p99 ITL 19.14 / 24.93 ms). On the same warmed slot, fresh /
+256-token prefix-hit / reused-session TTFT was 517.58 / 59.63 / 63.94 ms. A complete
+KV swap took 14.95 ms median; checkpoint save/load round trip took 58.36 ms median.
+All measured close, swap, load and teardown drifts were exactly zero across the
+three counters. The one-slot owned peak was 5,435,134,976 bytes, versus the historical
+two-slot v2 HTTP workload's 5,535,798,272 bytes; context sizes and workloads differ.
+See the empirical evaluation for timing scopes, test counts and retained failures.

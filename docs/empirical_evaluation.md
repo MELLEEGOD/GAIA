@@ -16,6 +16,9 @@ Qwen2.5-1.5B-Instruct, plus explicitly identified synthetic projection probes.
 | Adapter bundles | Two final MLP layers, ranks 1/4/8, alternating graph/NREM trials | Complete matching markers, live fixed-input logit transition, unchanged graphs, raw zero drift |
 | HTTP multi-session | Two retained sessions interleaved over three turns, ranks 4/8 | Full-prefix reuse, independent KV storage, intent changes, live JSON patch jobs and SSE, fixed-input logit controls, zero post-close drift |
 | Decode | Eager/Graph/NREM, one full-model sequence | Existing token/logit/argmax, deadline and missing-token gates |
+| Sampling/text | Fixed-seed batch/stream, stop holdback, pooled own-table prototypes | Greedy bit parity, deterministic sampling, actual selected adapter logits, no encoder GPU allocation |
+| Checkpoints | Strict corruption tests and separate rank-4/8 real process restarts | Exact adapter/catalog/logit bits and raw three-counter drift on save/load/rejection |
+| v3 runtime | One GPU slot, 256-token shared prefix, three logical sessions, rank-4 two-layer adapters | Sampled/greedy rate and p99, fresh/hit/reused TTFT, full-state reload and actual graph replay, checkpoint timings and raw drift |
 | Serving/cold | 8/16 rings; full 64 MiB GEMV pages | Intent/ring correctness, full scrub/reuse, p99 stability and raw zero drift after lease release |
 
 The sustained local runner uses twelve five-second windows per serving/cold case,
@@ -31,14 +34,82 @@ or learning-effectiveness evaluation.
 
 `benchmark_full_model_sessions.py` uses the real HTTP endpoints, one base decode
 region and two adapter intents (including ring 0 and a dynamic catalog ring).
-Two session kernels remain resident while their turns alternate; GPU forwards are
+This legacy reference explicitly configures two active GPU slots while their turns alternate; GPU forwards are
 serialized. Every turn publishes a two-layer bundle during SSE generation. It
 checks all old KV prefix bytes, graph identities/pointers, the consumed marker on
 every layer, and actual final-token logits. Untimed same-input/position replays
 repeat the timed logits exactly, distinguish the opposite bundle, then restore
 the original factors and current KV slot before the next turn.
 
-## Measured implementation comparison
+## v3 benchmark protocol
+
+`benchmark_v3_runtime.py` uses the default one active slot, 512-token capacity,
+rank four on the two final MLP layers, and a bounded 256 MiB pinned host arena.
+Four trials compare greedy with temperature 0.7/top_p 0.9/top_k 40/seed 17.
+Public-generator token arrivals include sampling and host polling; p99 is computed
+from the recorded intervals. These are different graph shape and timing scopes
+from the smaller-capacity, single-layer local CUDA-event decode gate.
+
+Fresh-prefix misses, shared-prefix hits and retained-session deltas use the same
+warmed slot. Both miss/hit paths split at the same exact 256-token system prefix;
+model loading and graph capture are excluded from this comparison. Cold slot TTFT
+is recorded separately. Token equality checks accompany prefix timing.
+Six measured switches interleave three sessions. Full KV/context bits and native
+metadata are compared after restore, then an independent graph replay verifies
+the full logits. Swap latency includes host scratch copying, outgoing snapshot,
+GPU scrub and incoming restore; offload and reload sub-times are also reported.
+Checkpoints record save/load latency and require regenerated logits, token and
+catalog equality. The primary counters are read directly after each operation,
+session close and final ring release, without post-GC substitution.
+The sampling drift test uses two fixed warmup cycles for default-stream reference
+and compute-stream allocator reuse, then compares two measured cycles with one
+unchanged baseline. Test-owner teardown releases the legacy native fixture's
+2 GB pool and borrowed views after its class finishes; it cannot remain resident
+through unrelated later cases. These cleanup barriers follow the assertions and
+do not replace a failed raw memory measurement.
+
+The sustained v3 stage measured the following medians (four 64-token trials):
+
+| Measurement | RTX 2060 result |
+| --- | ---: |
+| Greedy / sampled delivered rate | 54.759 / 52.948 tok/s |
+| Greedy / sampled steady decode | 57.053 / 55.248 tok/s |
+| Greedy / sampled p99 ITL | 19.141 / 24.927 ms |
+| Fresh / shared-prefix / reused-session TTFT | 517.579 / 59.630 / 63.936 ms |
+| Mean offload / reload | 4.884 / 6.238 ms |
+| Complete swap p50 / p99 | 14.953 / 20.868 ms |
+| Checkpoint save / load / complete round trip | 16.192 / 41.674 / 58.356 ms |
+| Tracked owned GPU peak | 5,435,134,976 bytes |
+
+Each reported checkpoint aggregate is its own median, so median save plus median
+load need not equal the median round trip. All measured swaps, checkpoint loads,
+phase closes and final ring releases had exactly zero raw allocated, reserved and
+device-used drift. Reloads preserved full state and actual graph logits exactly.
+The host arena was bounded at 256 MiB and one GPU slot served three sessions.
+
+CPU pytest passed 240 tests with 83 skips; native pytest passed 313 with 10 skips;
+native unittest ran 251 tests (241 passed, 10 skipped). Eight isolated real-weight
+tests passed, including separate rank-4/8 checkpoint process restarts.
+The linked signoff retains failed qualification attempts as well as final stage
+results; a successful retry does not erase a failed raw measurement.
+The local evidence identifies complete worker sources when a failed sustained
+worker is repeated. Its final aggregate is not a claim that one uninterrupted
+invocation passed every workload; no individual timing windows are discarded.
+
+At committed v2 baseline `eede159`, the two-slot HTTP workload's owned peak was
+5,535,798,272 bytes. The v3 one-slot workload above uses a different context size;
+this is an observed budget comparison, not an isolated measurement of offloading's
+memory savings. V2 streaming TTFT included fresh graph capture (555.469 ms), while
+the v3 prefix comparison uses one warmed slot. Only the within-v3 fresh/hit pair
+isolates prefix reuse under the documented protocol.
+For the separate single-layer local decode control, v2 Graph/NREM end-to-end
+rates were 59.519/59.863 tok/s, versus 59.506/58.428 in the final retained worker.
+Their p99 intervals were 19.383/17.648 ms before and 18.196/17.564 ms after;
+Graph/NREM had zero deadline misses and missing tokens. All existing gates passed;
+these observations do not establish a statistically significant speed change.
+The following v2 sections preserve historical baselines and their original scopes.
+
+## Historical v2 dispatch comparison
 
 Before native-dispatch edits, unprofiled four-by-two-second windows gave the
 following baseline. Optimized measurements use four-by-three-second windows;
@@ -74,7 +145,7 @@ short qualification runs showed comparable steady decode rates for old/new code.
 Use the latest full sustained report for current values. Do not confuse those
 single-sequence rates with the new two-layer HTTP/SSE workload.
 
-## Real-model bundle and HTTP qualification
+## Historical v2 bundle and HTTP qualification
 
 The two-layer adapter-only AB/BA run (four trials per mode/rank, 64 tokens)
 recorded Graph/NREM streaming rates of 62.32/61.18 tok/s at rank 1,
@@ -100,7 +171,7 @@ spare residency headroom or absence of driver paging. Large JSON patch handling
 contributes to the HTTP tail; the HTTP figures are not the pure-decode parity rates.
 The final qualification report records any later sustained rerun separately.
 
-## Final sustained signoff
+## Historical v2 sustained signoff
 
 The final report includes 200 CPU pytest passes (66 skips), 261 native pytest
 passes (5 skips), 189 unittest passes (5 skips), and four isolated real-weight
@@ -131,21 +202,23 @@ owned peak remains 5,535,798,272 bytes and WDDM device-used remains saturated.
 ## Timing and memory boundaries
 
 Client TTFT is the first nonempty content delta received, including HTTP handling,
-tokenization, and fresh-session graph capture. Reused turns avoid recapture. Server
+tokenization and prefix preparation. Current measured HTTP turns use warmed GPU
+slots; cold capture is excluded. Earlier v2 fresh-session figures included capture.
+Server
 token ITL is measured at generation yields after the token is ready. SSE chunks
 may hold multiple tokens, so client inter-chunk gaps are reported separately.
 Concurrent JSON patch parsing/validation is included in HTTP timing. Untimed
 prefix/logit probes are excluded from generation timing.
 
 The adapter-only benchmark excludes graph construction and checkpoint load from
-its timing; the HTTP benchmark includes capture in fresh-session TTFT. A batch API
+its timing; the current HTTP benchmark also excludes warmed-slot capture. A batch API
 exposes its whole result on return and has no directly observable per-token ITL.
 Every rate must be read with that scope.
 
 Strict memory checks compare raw `allocated`, `reserved` and device-wide
 `device_used` at stated warm boundaries. Full-model checks retain the loaded model,
-allocator and warmed inference worker, then compare immediately after public
-session close. The public close itself collects cyclic references; no later GC or
+allocator, reusable GPU slot/graph and warmed inference worker, then compare immediately after public
+session close. Managed close scrubs logical state and returns its slot for reuse; no later GC or
 `empty_cache` substitutes for a failed result. Slab-probe end counters are now read
 after all ring leases are released, with the common buffers and pool resident.
 The full-model budget independently checks peak Torch reserved bytes plus the
@@ -153,6 +226,12 @@ native pool against the reported device capacity. Device-used peaks are sampled;
 WDDM can saturate that counter at capacity, including in the pre-v2 baseline. A
 saturated counter cannot establish spare residency headroom or exclude driver
 paging. CPU zero values are smoke results, not GPU measurements.
+
+`device_used` is computed from CUDA's `total - free` estimate. The free value is
+reported by the OS and can change around allocations in other threads or processes,
+as described in the [NVIDIA memory API documentation](https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__MEM.html).
+Qualification still requires exact raw equality; this caveat does not normalize
+the counter or excuse a failed gate. Failed attempts remain recorded separately.
 
 A 64 MiB projection reads 67,108,864 bytes; cold scrub/read traffic is nominally
 134,217,728 bytes per request before other traffic. This does not prove an
@@ -171,6 +250,7 @@ Remove-Item Env:MOE2COUNCIL_TEST_REAL_WEIGHTS -ErrorAction SilentlyContinue
 .\.venv\Scripts\python.exe benchmarks/run_full_validation_suite.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_adapter_bundles.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_full_model_sessions.py
+.\.venv\Scripts\python.exe benchmarks/benchmark_v3_runtime.py
 ```
 
 Set `MOE2COUNCIL_TEST_REAL_WEIGHTS=1` for the isolated real intent/bundle/CLI/server
@@ -182,6 +262,8 @@ stage data. CI targets Ubuntu/Windows Python 3.11 with CUDA hidden, runs pytest
 and the scripted mock serving demo. It cannot certify native hardware behavior.
 
 The final signoff driver now includes CPU/native discovery, isolated real-weight
-intent/bundle/CLI/HTTP tests, both CLI help commands, and both new benchmark stages.
+intent/bundle/CLI/HTTP/sampling/text/checkpoint/session tests, both CLI help commands,
+and the bundle, HTTP and v3 benchmark stages. CI also explicitly smokes metrics,
+dashboard, seeded sampling and terminal SSE usage on mock CPU serving.
 Its subprocess environment clears inherited real-weight opt-ins for general discovery
 to avoid keeping a parent checkpoint alive while a CLI subprocess loads another.

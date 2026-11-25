@@ -178,7 +178,7 @@ class NativeGenerationTest(Contracts, unittest.TestCase):
             eos = expected[2]
             actual = greedy_generate(model, ids, kernel, max_new_tokens=8, eos_token_ids=(eos,))
             self.assertEqual(actual, expected[:expected.index(eos) + 1])
-            self.assertEqual(kernel.cache.get_seq_length(), 12)
+            self.assertEqual(kernel.cache.get_seq_length(), ids.shape[1] + len(actual) - 1)
             kernel.verify()
 
 

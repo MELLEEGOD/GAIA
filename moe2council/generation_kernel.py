@@ -15,6 +15,7 @@ from torch import nn
 from torch.nn import functional as F
 from transformers.cache_utils import Cache
 
+from .sampling import SamplingConfig, TokenSampler
 from .native_slab import RingPageManager, format_rank_one_payload, load_native
 
 
@@ -95,6 +96,27 @@ class RegionalKVCache(Cache):
 
     def get_max_cache_shape(self):
         return self.capacity
+
+    def bank_view(self, layer, kind):
+        bank = (self.keys if kind == 0 else self.values)[layer].storage()
+        return bank if self._native is not None else bank.view(self.capacity, self.heads, self.head_dim).transpose(0, 1)
+
+    def restore_state(self, length, updates, projections, native_state=None):
+        if not 0 <= length <= self.capacity or updates < 0 or projections < 0:
+            raise ValueError("Invalid cache state")
+        if self._native is not None:
+            self._native.restore_state(native_state)
+        self.lengths = [length] * len(self.keys)
+        self.update_calls = updates
+
+    def clear(self):
+        if self._native is not None:
+            self._native.clear()
+        else:
+            for bank in (*self.keys, *self.values):
+                bank.storage().zero_()
+        self.lengths = [0] * len(self.keys)
+        self.update_calls = 0
 
     def step_positions(self, length):
         """Borrow read-only sequential positions once per model forward."""
@@ -210,6 +232,8 @@ class LiveRankOneProjection(nn.Module):
         self.base = base
         self.kernel = kernel
         self.trigger = trigger
+        self._trigger_value = None
+        self._trigger_enabled = None
         self.trigger_mode = trigger_mode
         self.offset = offset
         self.scaling = scaling
@@ -337,7 +361,8 @@ class LiveRankOneProjection(nn.Module):
             if position is None:
                 position = getattr(self.kernel, "position", None)
 
-        if self.trigger_mode != "always" and (self.trigger is None or position is None):
+        dynamic = self._trigger_value is not None
+        if self.trigger_mode != "always" and (position is None or self.trigger is None and not dynamic):
             return base_out
 
         low_rank = F.linear(hidden, self.a)
@@ -347,6 +372,13 @@ class LiveRankOneProjection(nn.Module):
 
         if self.trigger_mode == "always":
             return base_out + delta
+
+        if dynamic:
+            if not isinstance(position, torch.Tensor):
+                position = torch.arange(position, position + hidden.shape[1], device=hidden.device).view(1, -1, 1)
+            trigger = self._trigger_value
+            cond = position >= trigger if self.trigger_mode == "ge" else position <= trigger if self.trigger_mode == "le" else position == trigger
+            return torch.where(cond & self._trigger_enabled, base_out + delta, base_out)
 
         if isinstance(position, torch.Tensor):
             if self.trigger_mode == "exact":
@@ -382,6 +414,19 @@ class LiveRankOneProjection(nn.Module):
                 else:
                     active = (position == self.trigger)
                 return (base_out + delta) if active else base_out
+
+    def enable_dynamic_trigger(self):
+        if self.trigger_mode in ("always", "disabled"):
+            return
+        self._trigger_value = torch.zeros((), device=self.page.device, dtype=torch.long)
+        self._trigger_enabled = torch.zeros((), device=self.page.device, dtype=torch.bool)
+        self.set_trigger(self.trigger)
+
+    def set_trigger(self, trigger):
+        self.trigger = trigger
+        if self._trigger_value is not None:
+            self._trigger_value.fill_(0 if trigger is None else trigger)
+            self._trigger_enabled.fill_(trigger is not None)
 
     def extra_repr(self) -> str:
         return (
@@ -442,6 +487,9 @@ class RegionalQwenKernel:
         self._decode_logits = []
         self._intent_decode_logits = None
         self.last_decode_logits = None
+        self.last_was_graph = False
+        self._managed_staging = False
+        self._graph_input = self._graph_pos = None
         self._pointers = self.pointers()
 
     def managers(self):
@@ -567,7 +615,7 @@ class RegionalQwenKernel:
             setattr(target, name, original)
 
     @torch.inference_mode()
-    def prepare_decode_graphs(self):
+    def prepare_decode_graphs(self, *, staged=False):
         """Capture one fixed-address decode graph per regional weight page.
 
         Full-capacity KV views use an explicit causal mask. Position IDs and KV
@@ -598,7 +646,7 @@ class RegionalQwenKernel:
         self.cache._graph_position = self._graph_pos
         try:
             with torch.cuda.stream(stream):
-                for ring in range(self.regions):
+                for ring in range(0 if staged else self.regions):
                     self.current_ring = ring
                     for _, _, _, adapter in self.live_replacements:
                         adapter.set_ring(ring)
@@ -630,6 +678,10 @@ class RegionalQwenKernel:
                         token = forward()
                     self._intent_decode_graph = (graph, token)
                     self._intent_decode_logits = self.last_decode_logits
+                    if staged:
+                        self._managed_staging = True
+                        self.decode_graphs = [self._intent_decode_graph] * self.regions
+                        self._decode_logits = [self._intent_decode_logits] * self.regions
             torch.cuda.synchronize(device)
         except Exception:
             self.decode_graphs = None
@@ -649,22 +701,42 @@ class RegionalQwenKernel:
         self._graph_input.copy_(current)
         self._graph_pos.fill_(position)
         ring = (position // self.page_size) % self.regions
-        if self.intent_ring is None:
+        if self.intent_ring is None and not self._managed_staging:
             self._record_handoff(position, ring, "token_page_boundary")
             graph, token = self.decode_graphs[ring]
             self.last_decode_logits = self._decode_logits[ring]
         else:
-            self._record_handoff(position, self.intent_ring, "intent_selection")
+            selected = ring if self.intent_ring is None else self.intent_ring
+            self._record_handoff(position, selected, "token_page_boundary" if self.intent_ring is None else "intent_selection")
             for (_, _, _, adapter), target in zip(self.live_replacements, self._intent_decode_pages):
-                source = getattr(adapter.pages[self.intent_ring], "tensor_view", adapter.pages[self.intent_ring])
+                source = getattr(adapter.pages[selected], "tensor_view", adapter.pages[selected])
                 target.copy_(source[adapter.offset:adapter.offset + adapter.numel_required])
             graph, token = self._intent_decode_graph
             self.last_decode_logits = self._intent_decode_logits
         graph.replay()
+        self.last_was_graph = True
         self.cache._native.graph_commit(position)
         self.cache.lengths = [position + 1] * len(self.cache.lengths)
         self.cache.update_calls += len(self.cache.lengths)
         return token
+
+    @torch.inference_mode()
+    def reset_session_state(self):
+        self.cache.clear()
+        self.context.storage().zero_()
+        self.position, self.active_ring, self.intent_ring = 0, None, None
+        self.handoffs.clear()
+        self.projection_calls = 0
+        self.last_decode_logits = None
+        self.last_was_graph = False
+        for tensor in (self._graph_input, self._graph_pos, self._intent_decode_logits):
+            if tensor is not None:
+                tensor.zero_()
+        if self.decode_graphs is not None:
+            for _, token in self.decode_graphs:
+                token.zero_()
+        for adapter in self.adapters:
+            adapter.set_trigger(None)
 
     def verify(self):
         stream = getattr(self.context, "_stream", None)
@@ -834,7 +906,7 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
 
 
 @torch.inference_mode()
-def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=()):
+def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=(), sampling=None, sampling_history=()):
     """Full prefill followed by one-token autoregressive forwards using slab KV."""
     if (input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1
             or input_ids.dtype != torch.long or type(max_new_tokens) is not int or max_new_tokens < 1):
@@ -842,6 +914,8 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
     start_pos = kernel.cache.get_seq_length() if kernel is not None else 0
     if kernel is not None and start_pos + input_ids.shape[1] + max_new_tokens > kernel.cache.capacity:
         raise ValueError("Prompt plus generation exceeds the cache capacity")
+    sampling = sampling or SamplingConfig()
+    sampler = TokenSampler(sampling, input_ids, model.config.vocab_size, sampling_history) if sampling.needs_sampler else None
     tokens, current = [], input_ids
     past = None
     graph_decode = kernel is not None and kernel.decode_graphs is not None
@@ -850,6 +924,8 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
     for step in range(max_new_tokens):
         if kernel is not None and kernel.decode_graphs is not None and step > 0:
             token = kernel.replay_decode(current)
+            if sampler is not None:
+                token = sampler(kernel.last_decode_logits)
         else:
             kwargs = (dict(past_key_values=kernel.cache,
                            cache_position=kernel.cache.step_positions(current.shape[1]))
@@ -858,13 +934,16 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
                            num_logits_to_keep=1, **kwargs)
             if kernel is None:
                 past = output.past_key_values
-            token = output.logits[:, -1].argmax(-1)
+            else:
+                kernel.last_decode_logits = output.logits[:, -1]
+                kernel.last_was_graph = False
+            token = output.logits[:, -1].argmax(-1) if sampler is None else sampler(output.logits[:, -1])
             del output
         if graph_decode:
             pending[step:step + 1].copy_(token)
-            # shortcut: EOS polling may execute seven extra forwards; use per-token
-            # polling when immediate cancellation matters more than WDDM throughput.
-            if (step + 1) % 8 == 0 or step + 1 == max_new_tokens:
+            # EOS must leave persistent KV aligned with the returned tokens.
+            # Fixed-count runs retain grouped host transfers.
+            if eos_token_ids or (step + 1) % 8 == 0 or step + 1 == max_new_tokens:
                 for value in pending[checked:step + 1].tolist():
                     tokens.append(value)
                     if value in eos_token_ids:
@@ -880,7 +959,7 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
 
 
 @torch.inference_mode()
-def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=()):
+def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=(), sampling=None, sampling_history=()):
     """Streaming full prefill followed by one-token autoregressive forwards yielding token IDs."""
     if (input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1
             or input_ids.dtype != torch.long or type(max_new_tokens) is not int or max_new_tokens < 1):
@@ -888,11 +967,15 @@ def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, 
     start_pos = kernel.cache.get_seq_length() if kernel is not None else 0
     if kernel is not None and start_pos + input_ids.shape[1] + max_new_tokens > kernel.cache.capacity:
         raise ValueError("Prompt plus generation exceeds the cache capacity")
+    sampling = sampling or SamplingConfig()
+    sampler = TokenSampler(sampling, input_ids, model.config.vocab_size, sampling_history) if sampling.needs_sampler else None
     current = input_ids
     past = None
     for step in range(max_new_tokens):
         if kernel is not None and kernel.decode_graphs is not None and step > 0:
             token = kernel.replay_decode(current)
+            if sampler is not None:
+                token = sampler(kernel.last_decode_logits)
         else:
             kwargs = (dict(past_key_values=kernel.cache,
                            cache_position=kernel.cache.step_positions(current.shape[1]))
@@ -901,7 +984,10 @@ def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, 
                            num_logits_to_keep=1, **kwargs)
             if kernel is None:
                 past = output.past_key_values
-            token = output.logits[:, -1].argmax(-1)
+            else:
+                kernel.last_decode_logits = output.logits[:, -1]
+                kernel.last_was_graph = False
+            token = output.logits[:, -1].argmax(-1) if sampler is None else sampler(output.logits[:, -1])
             del output
         value = int(token.item())
         yield value

@@ -257,7 +257,7 @@ def markdown(report):
                            f"tracked owned peak {trial['tracked_owned_peak_bytes']} / {trial['device_capacity_bytes']} bytes; "
                            f"device-used saturated: {trial['device_used_saturated']}.")
     lines.extend(("", *details))
-    lines.extend(("", "Client TTFT includes HTTP, prefix preparation and fresh-session graph capture. Token ITL is measured at server generation yields; SSE chunks can contain multiple tokens.",
+    lines.extend(("", "Client TTFT includes HTTP and prefix preparation with two warmed reusable GPU slots. Token ITL is measured at server generation yields; SSE chunks can contain multiple tokens.",
                   "Fixed-input logit probes and prefix comparisons run after timing; the original factors and current KV slot are restored before the next turn.",
                   "Memory baseline retains the loaded model, allocator and warmed server worker; no empty_cache or post-measurement GC substitution.", ""))
     lines.append("The owned budget is peak Torch reserved bytes plus the native pool. A saturated WDDM device-used counter cannot establish spare residency headroom or exclude driver paging.\n")
@@ -285,10 +285,11 @@ def main(argv=None):
     output.mkdir(parents=True, exist_ok=True)
     eos = getattr(model.generation_config, "eos_token_id", None)
     report = dict(created_utc=datetime.now(timezone.utc).isoformat(), model="random tiny Qwen" if args.tiny else args.model,
-                  gpu=torch.cuda.get_device_name(), ranks={}, scope="Two interleaved HTTP/SSE sessions, three turns, two final MLP layers; client timing includes graph capture and concurrent JSON hot-patch handling.")
+                  gpu=torch.cuda.get_device_name(), ranks={}, scope="Two interleaved HTTP/SSE sessions, three turns, two final MLP layers; client timing uses warmed reusable GPU slots and includes concurrent JSON hot-patch handling.")
     for rank in args.ranks:
         engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(
             capacity=max(384, 3 * args.tokens + 192), regions=1, device="cuda", backend="native",
+            max_active_sessions=2,
             target_layers=(-2, -1), rank=rank, trigger_mode="always",
             eos_token_ids=() if eos is None else tuple(eos) if isinstance(eos, list) else (eos,)), allocator=allocator)
         if engine.backend != "native":

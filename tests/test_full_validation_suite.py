@@ -2,8 +2,10 @@
 
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -41,7 +43,37 @@ def http_report():
     return dict(status="PASS", ranks={str(rank): dict(trials=[deepcopy(trial)], summary=timing) for rank in (4, 8)})
 
 
+def v3_report():
+    from benchmarks.benchmark_v3_runtime import summarize
+    zero = dict(allocated=0, reserved=0, device_used=0)
+    timing = dict(tokens=[1, 2, 3], tokens_per_second=60., decode_tokens_per_second=60., itl_ms=[16., 16.])
+    case = dict(decode=dict(greedy=timing, sampled=timing, drift_after_close=zero),
+                ttft=dict(fresh=dict(ttft_ms=100.), prefix_hit=dict(ttft_ms=10.), reused=dict(ttft_ms=8.),
+                          exact_token_parity=True, drift_after_close=zero),
+                swaps=dict(session_count=3, reloads=6, mean_offload_ms=2., mean_reload_ms=3., drift_after_close=zero,
+                           rows=[dict(round_trip_ms=5., exact_state=True, actual_graph_logits_exact=True,
+                                      same_gpu_slot_and_graph=True, drift_bytes=zero) for _ in range(6)]),
+                checkpoint=dict(save_ms=10., load_ms=20., round_trip_ms=30., exact_logits=True, exact_tokens=True,
+                                exact_catalog=True, load_drift_bytes=zero, drift_after_close=zero))
+    cases = [deepcopy(case), deepcopy(case)]
+    return dict(status="PASS", model="test", trials=cases, summary=summarize(cases), gpu_slots=1,
+                host_bytes=1024, max_host_bytes=2048, tracked_owned_peak_bytes=100, device_capacity_bytes=200,
+                drift_after_teardown=zero)
+
+
 class FullValidationDriverTest(unittest.TestCase):
+    def test_script_import_resolves_benchmarks_outside_repository(self):
+        environment = dict(os.environ)
+        environment.pop("PYTHONPATH", None)
+        script = ("import importlib.util,runpy,sys; "
+                  f"runpy.run_path({str(Path(driver.__file__).resolve())!r}); "
+                  "assert importlib.util.find_spec('benchmarks.benchmark_v3_runtime') is not None; "
+                  "assert 'torch' not in sys.modules")
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run([sys.executable, "-c", script], cwd=directory, env=environment,
+                                    capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_parse_last_summary_and_all_failure_categories(self):
         output = "Ran 1 test in 0.1s\n\nOK\nRan 12 tests in 0.8s\n\nFAILED (failures=1, errors=2, skipped=3, expected failures=1, unexpected successes=1)\n"
         counts = driver.unittest_counts(output)
@@ -86,6 +118,17 @@ class FullValidationDriverTest(unittest.TestCase):
         data["ranks"]["8"]["trials"][0]["turns"][1]["consumed_markers"] = [3., 2.]
         self.assertFalse(driver.benchmark_passes("full_model", data))
 
+    def test_v3_rechecks_raw_drift_caps_and_independent_logits(self):
+        for change in (lambda data: data["trials"][0]["swaps"]["rows"][0]["drift_bytes"].update(reserved=1),
+                       lambda data: data.update(host_bytes=2049),
+                       lambda data: data["trials"][0]["checkpoint"].update(exact_logits=False),
+                       lambda data: data["trials"][0]["swaps"]["rows"][0].update(actual_graph_logits_exact=False),
+                       lambda data: data["summary"]["ttft_ms"].update(prefix_hit=101.)):
+            data = v3_report()
+            self.assertTrue(driver.benchmark_passes("v3_runtime", data))
+            change(data)
+            self.assertFalse(driver.benchmark_passes("v3_runtime", data))
+
     def test_quick_runs_full_discovery_and_continues_after_failure(self):
         calls = []
 
@@ -108,6 +151,8 @@ class FullValidationDriverTest(unittest.TestCase):
                 data = bundle_report()
             elif "full_model_sessions" in command[1]:
                 data = http_report()
+            elif "v3_runtime" in command[1]:
+                data = v3_report()
             else:
                 data = local_report()
             (destination / "summary.json").write_text(json.dumps(data), encoding="utf-8")
@@ -121,7 +166,7 @@ class FullValidationDriverTest(unittest.TestCase):
             self.assertEqual(result["stages"]["tests"]["counts"]["passed"], 1)
             self.assertEqual(result["stages"]["streaming"]["status"], "PASS")
             self.assertEqual(result["stages"]["local"]["status"], "PASS")
-            self.assertEqual(len(calls), 13)
+            self.assertEqual(len(calls), 18)
             cpu = calls[0][1]["env"]
             self.assertEqual(cpu["CUDA_VISIBLE_DEVICES"], "")
             self.assertNotIn("MOE2COUNCIL_TEST_NATIVE", cpu)

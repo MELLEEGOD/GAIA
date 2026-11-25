@@ -270,6 +270,15 @@ class NativeLiveTest(unittest.TestCase):
         torch.cuda.synchronize()
         self.allocator.release_slab(self.page_id)
         self.allocator.release_slab(self.neighbor_id)
+        self.page = self.neighbor = self.bridge = None
+        torch.cuda.synchronize()
+
+    @classmethod
+    def tearDownClass(cls):
+        import gc
+        cls.allocator = None
+        gc.collect()
+        torch.cuda.synchronize()
 
     @torch.inference_mode()
     def test_background_patch_stream_isolation_marker_rollback_and_neighbor(self):

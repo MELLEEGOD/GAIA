@@ -19,20 +19,27 @@ background NREM publication and a local OpenAI-compatible HTTP/SSE server.
    prefix copy. Producer/transfer/compute fences prevent partial-layer visibility.
    Explicit waits and submission locks still exist; this is not a universal
    lock-free or wait-free implementation.
-5. HTTP handlers remain concurrent while one persistent inference thread owns
-   generation and CUDA workspaces. Session-prefix checks reuse exact cached input;
+5. HTTP handlers remain concurrent while a bounded FIFO feeds one persistent inference thread.
+   Session-prefix checks reuse exact cached input;
    incompatible transcripts reset rather than mixing histories. Disconnect and
    shutdown close retained generators on the consuming thread.
+6. Request-local sampling follows the captured forward without changing graph
+   addresses. Stop holdback and terminal usage chunks preserve streaming semantics.
+7. Text intents pool existing token-table rows on CPU. Checksummed atomic adapter/
+   catalog checkpoints preserve committed factors and reject invalid state before publication.
+8. Bounded host snapshots multiplex logical sessions onto fixed GPU slots. Exact
+   system-prefix snapshots reduce repeated prefill; revisions invalidate stale entries.
 
 ## Implemented and measured
 
 | Capability | Evidence | Boundary |
 | --- | --- | --- |
-| Embedding/label intent decode | Tiny/real full-logit and token parity; post-capture ring admission | Caller supplies embeddings; this is adapter selection, not a learned semantic encoder |
-| Regional full-model decode | Qwen eager/native/graph tests and sustained decode | One unpadded batch, greedy; causal KV remains visible across page handoffs |
+| Text/vector/label intent decode | Tiny/real routing, selected adapter logits, zero encoder VRAM | Mean pooling ignores token order; no independently trained semantic encoder or quality claim |
+| Regional full-model decode and sampling | Qwen eager/native/graph tests, fixed-seed batch/stream parity, sustained decode | One unpadded sequence; sampler follows capture, and delivered tokens still require host polling |
 | Multi-layer rank-r NREM | Atomic rejection tests; live real-weight rank-4/8 streams and AB/BA benchmark | Synthetic nonzero factors prove mechanism, not improved model quality |
-| HTTP JSON/SSE and control | Localhost integration and opt-in cached-weight server tests | Text-only greedy API, 429 overlap guard, no batched scheduler or authentication |
-| Persistent multi-session reuse | Interleaved HTTP benchmark, prefix bytes, graph/KV identities and close drift | Multiple retained caches share one serialized generation lane |
+| HTTP JSON/SSE, queue and telemetry | FIFO/full/timeout/disconnect sockets, stop/usage/sampling tests, metrics/dashboard smoke | Text-only, bounded sequential scheduling; no continuous batching or authentication |
+| Persistent multi-session and shared prefixes | Three-session exact KV/context restoration, independent graph-logit replay, prefix timing and raw drift | One GPU slot by default; host budget can evict idle sessions, and first use still allocates/captures |
+| Adapter/catalog checkpoints | Real rank-4/8 process restart, corruption rejection, atomic replacement and rollback tests | Pretrained model/tokenizer and session KV excluded; architectural checks do not fingerprint all base weights |
 | Native dispatch optimization | Profiled 8/16-ring/cold probes, scalar/projection/event parity | Projection req/s is separate from language-model or HTTP throughput |
 | Hardware qualification | [Latest signoff](../benchmarks/final_hardware_signoff.md) | Profile/status and all three raw counters matter; quick smoke is insufficient |
 

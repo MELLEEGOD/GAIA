@@ -1,4 +1,4 @@
-"""Local, greedy OpenAI-compatible chat serving using only stdlib HTTP/SSE."""
+"""Local OpenAI-compatible chat serving using only stdlib HTTP/SSE."""
 
 from __future__ import annotations
 
@@ -9,8 +9,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import chain
 import json
 import logging
+import math
+from pathlib import Path
 import socket
-from threading import Event, Lock
+import select
+from threading import Condition, Event, Lock
 import time
 from typing import Any
 from uuid import uuid4
@@ -19,10 +22,16 @@ import torch
 from transformers import TextStreamer
 
 from core.wake_sleep import NREMKnowledgeSeedingWorker
+from .sampling import SamplingConfig, StopBuffer, stopped_text, validate_stop
+from .http_observability import DASHBOARD, ServerMetrics
 from .council_runtime import CouncilEngine, CouncilEngineConfig, GenerationRequest
 
 logger = logging.getLogger(__name__)
 MAX_BODY_BYTES = 8 * 1024 * 1024
+
+
+class QueueRejected(RuntimeError):
+    """Only admission failures map to HTTP 429."""
 
 
 class CouncilHTTPServer(ThreadingHTTPServer):
@@ -30,11 +39,23 @@ class CouncilHTTPServer(ThreadingHTTPServer):
 
     daemon_threads = False
 
-    def __init__(self, address, engine: CouncilEngine, *, model_id="local-qwen"):
+    def __init__(self, address, engine: CouncilEngine, *, model_id="local-qwen", checkpoint_dir=None,
+                 max_queue=8, queue_timeout=30.0):
         if engine.tokenizer is None:
             raise ValueError("HTTP serving requires a tokenizer")
         self.engine, self.model_id = engine, model_id
+        self.checkpoint_dir = Path(checkpoint_dir).resolve() if checkpoint_dir is not None else None
+        if self.checkpoint_dir is not None:
+            self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
         self.generation_lock = Lock()
+        if type(max_queue) is not int or max_queue < 0:
+            raise ValueError("max_queue must be a nonnegative integer")
+        if isinstance(queue_timeout, bool) or not isinstance(queue_timeout, (int, float)) or not math.isfinite(queue_timeout) or queue_timeout <= 0:
+            raise ValueError("queue_timeout must be finite and positive")
+        self.max_queue, self.queue_timeout = max_queue, float(queue_timeout)
+        self.queue_changed = Condition()
+        self.queue = deque()
+        self.metrics = ServerMetrics()
         self.closing = Event()
         self._close_lock = Lock()
         self._closed = False
@@ -59,7 +80,49 @@ class CouncilHTTPServer(ThreadingHTTPServer):
 
     def shutdown(self):
         self.closing.set()
+        with self.queue_changed:
+            self.queue_changed.notify_all()
         super().shutdown()
+
+    def admit(self, disconnected):
+        """Reserve the single inference worker in FIFO order, checking abandoned sockets."""
+        ticket, deadline = object(), time.monotonic() + self.queue_timeout
+        with self.queue_changed:
+            if self.closing.is_set():
+                raise RuntimeError("Server is shutting down")
+            if disconnected():
+                self.metrics.increment("requests_cancelled")
+                raise ConnectionAbortedError("Client disconnected")
+            if not self.queue and self.generation_lock.acquire(blocking=False):
+                return
+            if len(self.queue) >= self.max_queue:
+                self.metrics.increment("requests_rejected")
+                raise QueueRejected("Request queue is full")
+            self.queue.append(ticket)
+            try:
+                while True:
+                    if disconnected():
+                        self.metrics.increment("requests_cancelled")
+                        raise ConnectionAbortedError("Queued client disconnected")
+                    if self.closing.is_set():
+                        raise RuntimeError("Server is shutting down")
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        self.metrics.increment("requests_rejected")
+                        raise QueueRejected("Request queue timeout")
+                    if self.queue[0] is ticket and self.generation_lock.acquire(blocking=False):
+                        self.queue.popleft()
+                        return
+                    self.queue_changed.wait(min(.025, remaining))
+            finally:
+                if ticket in self.queue:
+                    self.queue.remove(ticket)
+                self.queue_changed.notify_all()
+
+    def finish_generation(self):
+        with self.queue_changed:
+            self.generation_lock.release()
+            self.queue_changed.notify_all()
 
     def server_close(self):
         with self._close_lock:
@@ -93,6 +156,9 @@ class CouncilHTTPServer(ThreadingHTTPServer):
         page_bytes = getattr(engine.allocator, "page_bytes", 0)
         return dict(backend=engine.backend, device=str(engine.device), model=self.model_id,
                     active_sessions=list(engine._sessions), generating=self.generation_lock.locked(),
+                    session_rings={key: value.get("ring_id") for key, value in engine._sessions.items()},
+                    session_cache=engine.session_cache.status(),
+                    queue=dict(depth=len(self.queue), max_queue=self.max_queue, timeout_seconds=self.queue_timeout),
                     resident_rings=rings, leased_rings=engine.control_plane._slab_registry.live_ring_ids(),
                     slab_utilization=dict(leased_pages=len(engine.control_plane._slab_registry),
                                           page_bytes=page_bytes, leased_bytes=len(engine.control_plane._slab_registry) * page_bytes,
@@ -130,6 +196,23 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
         self._json(status, {"error": {"message": message, "type": error_type, "param": None, "code": None}},
                    retry=status == 429)
 
+    def _text(self, content_type, text):
+        payload = text.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        self.wfile.write(payload)
+
+    def _disconnected(self):
+        try:
+            readable, _, _ = select.select([self.connection], [], [], 0)
+            return bool(readable) and not self.connection.recv(1, socket.MSG_PEEK)
+        except OSError:
+            return True
+
     def _body(self):
         if self.headers.get("Transfer-Encoding") is not None:
             raise ValueError("Chunked request bodies are not supported")
@@ -157,8 +240,15 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             elif self.path == "/v1/models":
                 self._json(200, dict(object="list", data=[dict(id=self.server.model_id, object="model",
                                                               created=0, owned_by="local")]))
+            elif self.path == "/v1/council/intents":
+                self._json(200, dict(object="list", data=self.server.engine.list_intents()))
             elif self.path == "/v1/council/status":
                 self._json(200, self.server.status())
+            elif self.path == "/metrics":
+                self._text("text/plain; version=0.0.4; charset=utf-8",
+                           self.server.metrics.render(self.server.status(), len(self.server.queue), self.server.engine._patch_count))
+            elif self.path == "/dashboard":
+                self._text("text/html; charset=utf-8", DASHBOARD)
             else:
                 self._error(404, "Unknown endpoint")
         except (BrokenPipeError, ConnectionError, socket.timeout):
@@ -171,6 +261,19 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                 self._error(503, "Server is shutting down")
             elif self.path == "/v1/chat/completions":
                 self._chat(body)
+            elif self.path in ("/v1/council/checkpoints/save", "/v1/council/checkpoints/load"):
+                if self.server.checkpoint_dir is None:
+                    self._error(403, "Configure --checkpoint-dir to enable checkpoint controls")
+                    return
+                arguments = dict(directory=self.server.checkpoint_dir)
+                if self.path.endswith("/save"):
+                    result = self.server.engine.save_checkpoint(body.get("path"), ring_id=body.get("ring_id"), **arguments)
+                else:
+                    result = self.server.engine.load_checkpoint(body.get("path"), **arguments)
+                self._json(200, result)
+            elif self.path == "/v1/council/intents":
+                rows = self.server.engine.register_intents(body.get("intents", [body]))
+                self._json(201, dict(object="list", data=rows))
             elif self.path == "/v1/council/hot-patch":
                 ring = body.get("ring_id")
                 if type(ring) is not int or ring < 0:
@@ -202,8 +305,16 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             self._error(400, str(error))
         except (BrokenPipeError, ConnectionError, socket.timeout):
             self.close_connection = True
+        except FileNotFoundError:
+            self._error(404, "Checkpoint file or directory was not found")
+        except PermissionError:
+            self._error(403, "Checkpoint filesystem permission denied")
+        except OSError as error:
+            self._error(503, str(error))
+        except QueueRejected as error:
+            self._error(429, str(error))
         except (RuntimeError, BufferError) as error:
-            self._error(429 if "active generation" in str(error) or isinstance(error, BufferError) else 503, str(error))
+            self._error(503, str(error))
 
     def _chat(self, body):
         engine = self.server.engine
@@ -215,10 +326,14 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
         count = body.get("max_completion_tokens", body.get("max_tokens", engine.config.max_new_tokens))
         if type(count) is not int or count < 1 or type(body.get("stream", False)) is not bool:
             raise ValueError("Use a positive integer max_tokens and boolean stream")
-        if body.get("temperature", 0) != 0 or type(body.get("n", 1)) is not int or body.get("n", 1) != 1 or body.get("stop"):
-            raise ValueError("This server supports greedy decoding (temperature=0), n=1, and configured EOS only")
+        if type(body.get("n", 1)) is not int or body.get("n", 1) != 1:
+            raise ValueError("Only n=1 is supported")
+        SamplingConfig(**{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body})
+        validate_stop(body.get("stop"))
         if "stream_options" in body and not isinstance(body["stream_options"], dict):
             raise ValueError("stream_options must be an object")
+        if type(body.get("stream_options", {}).get("include_usage", False)) is not bool:
+            raise ValueError("include_usage must be boolean")
         if body.get("model", self.server.model_id) != self.server.model_id:
             self._error(404, "Unknown model")
             return
@@ -238,25 +353,30 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             intent_args = dict(intent_label=label, query_embedding=embedding)
         elif intent is not None:
             raise ValueError("Intent must be a label, embedding list, or label/embedding object")
+        if intent is None and engine.config.auto_intent:
+            intent_args["intent_text"] = next((message["content"] for message in reversed(messages)
+                                                if message["role"] == "user"), messages[-1]["content"])
         persistent = self.headers.get("X-Council-Session")
         if persistent is not None and (not persistent or len(persistent) > 128):
             raise ValueError("Use a nonempty session ID of at most 128 characters")
-        if not self.server.generation_lock.acquire(blocking=False):
-            self._error(429, "Another generation is active")
-            return
+        received = time.perf_counter()
+        self.server.metrics.increment("requests")
+        self.server.admit(self._disconnected)
         try:
-            future = self.server.inference_worker.submit(self._generate_chat, body, messages, count, intent_args, persistent)
+            future = self.server.inference_worker.submit(self._generate_chat, body, messages, count, intent_args, persistent, received)
         except BaseException:
-            self.server.generation_lock.release()
+            self.server.finish_generation()
             raise
         future.result()
 
-    def _generate_chat(self, body, messages, count, intent_args, persistent):
+    def _generate_chat(self, body, messages, count, intent_args, persistent, received):
         # A stable inference thread also owns reusable CUDA/cuBLAS workspaces.
         engine = self.server.engine
         session_id = persistent or "http-" + uuid4().hex
         iterator, succeeded = None, False
         started_sse = False
+        outcome = "requests_failed"
+        token_times = []
         try:
             full_ids = engine.tokenizer.apply_chat_template(messages, add_generation_prompt=True, return_tensors="pt")
             full = full_ids[0].tolist()
@@ -265,7 +385,21 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                 self.server.close_session(session_id)
                 previous = []
             delta = full_ids[:, len(previous):]
-            request = GenerationRequest(input_ids=delta, max_new_tokens=count, session_id=session_id, **intent_args)
+            shared = []
+            if not previous:
+                leading = []
+                for message in messages:
+                    if message["role"] not in ("system", "developer"):
+                        break
+                    leading.append(message)
+                if leading:
+                    candidate = engine.tokenizer.apply_chat_template(leading, add_generation_prompt=False,
+                                                                     return_tensors="pt")[0].tolist()
+                    if len(candidate) < len(full) and full[:len(candidate)] == candidate:
+                        shared = candidate
+            request = GenerationRequest(input_ids=delta, max_new_tokens=count, session_id=session_id,
+                                        **intent_args, **{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body},
+                                        stop=body.get("stop"), shared_prefix=shared)
             completion_id, created = "chatcmpl-" + uuid4().hex, int(time.time())
             tokens = []
 
@@ -275,10 +409,35 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
 
             def usage():
                 return dict(prompt_tokens=len(full), completion_tokens=len(tokens), total_tokens=len(full) + len(tokens),
-                            prompt_tokens_details=dict(cached_tokens=len(previous)))
+                            prompt_tokens_details=dict(cached_tokens=request.cached_tokens))
+
+            source = engine.generate_stream(request)
+
+            def observed_tokens():
+                try:
+                    while True:
+                        if self.server.closing.is_set():
+                            raise RuntimeError("Server is shutting down")
+                        if self._disconnected():
+                            raise ConnectionAbortedError("Client disconnected")
+                        try:
+                            token = next(source)
+                        except StopIteration:
+                            return
+                        if self._disconnected():
+                            raise ConnectionAbortedError("Client disconnected")
+                        now = time.perf_counter()
+                        self.server.metrics.observe("itl_seconds" if token_times else "ttft_seconds",
+                                                   now - (token_times[-1] if token_times else received))
+                        token_times.append(now)
+                        self.server.metrics.increment("generated_tokens")
+                        yield token
+                finally:
+                    source.close()
+
+            iterator = observed_tokens()
 
             if body.get("stream"):
-                iterator = engine.generate_stream(request)
                 first = next(iterator)  # Report validation/capacity errors before sending SSE headers.
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -293,6 +452,7 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
 
                 chunk(dict(role="assistant", content=""))
                 text_chunks = []
+                stop_buffer = StopBuffer(validate_stop(body.get("stop")))
                 decoder = TextStreamer(engine.tokenizer, skip_prompt=False, skip_special_tokens=True,
                                        clean_up_tokenization_spaces=False)
                 decoder.on_finalized_text = lambda text, stream_end=False: text_chunks.append(text)
@@ -306,34 +466,43 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                         self.wfile.write(b": keep-alive\n\n")
                         self.wfile.flush()
                     for text in text_chunks:
-                        if text:
-                            chunk(dict(content=text))
+                        visible = stop_buffer.feed(text)
+                        if visible:
+                            chunk(dict(content=visible))
                     text_chunks.clear()
                 decoder.end()
                 for text in text_chunks:
-                    if text:
-                        chunk(dict(content=text))
+                    visible = stop_buffer.feed(text)
+                    if visible:
+                        chunk(dict(content=visible))
+                remaining = stop_buffer.finish()
+                if remaining:
+                    chunk(dict(content=remaining))
                 if not persistent:
                     self.server.close_session(session_id)
-                chunk({}, "length" if len(tokens) == count else "stop")
+                chunk({}, request.finish_reason or ("length" if len(tokens) == count else "stop"))
                 options = body.get("stream_options") or {}
                 if isinstance(options, dict) and options.get("include_usage"):
                     self._sse(envelope([], usage=usage()))
                 self._sse("[DONE]")
             else:
-                result = engine.generate(request)
-                tokens = result.tokens
-                text = engine.tokenizer.decode(tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
+                tokens = list(iterator)
+                text = stopped_text(engine.tokenizer, tokens, validate_stop(request.stop))[0] if request.stop else engine.tokenizer.decode(
+                    tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
                 if not persistent:
                     self.server.close_session(session_id)
                 self._json(200, envelope([dict(index=0, message=dict(role="assistant", content=text),
-                                              finish_reason="length" if len(tokens) == count else "stop")], usage=usage()))
+                                              finish_reason=request.finish_reason)], usage=usage()))
             succeeded = True
+            outcome = "requests_completed"
             if persistent is not None:
                 self.server._prefixes[session_id] = full + tokens[:-1]
+            for stale in tuple(self.server._prefixes):
+                if stale not in engine._sessions:
+                    self.server._prefixes.pop(stale, None)
         except (BrokenPipeError, ConnectionError, socket.timeout):
-            pass
-        except (ValueError, TypeError, KeyError, OverflowError, RuntimeError) as error:
+            outcome = "requests_cancelled"
+        except (ValueError, TypeError, KeyError, OverflowError, RuntimeError, BufferError) as error:
             if started_sse:
                 try:
                     self._sse(dict(error=dict(message=str(error), type="server_error")))
@@ -341,15 +510,17 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                 except (BrokenPipeError, ConnectionError, socket.timeout):
                     pass
             else:
-                status = (400 if isinstance(error, (ValueError, TypeError, KeyError, OverflowError))
-                          else 429 if "active generation" in str(error) else 503)
+                status = 400 if isinstance(error, (ValueError, TypeError, KeyError, OverflowError)) else 503
                 self._error(status, str(error))
         finally:
             if iterator is not None:
                 iterator.close()
             if not persistent or not succeeded:
                 self.server.close_session(session_id)
-            self.server.generation_lock.release()
+            self.server.metrics.increment(outcome)
+            if len(token_times) > 1:
+                self.server.metrics.decoded(len(token_times) - 1, token_times[-1] - token_times[0])
+            self.server.finish_generation()
 
     def _sse(self, value: Any):
         data = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, allow_nan=False)
@@ -365,11 +536,21 @@ def main(argv=None):
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--backend", choices=("torch", "native"), default="native")
     parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
+    parser.add_argument("--auto-intent", action="store_true", help="Route the latest user text using the model embedding table")
+    parser.add_argument("--max-active-sessions", type=int, default=1)
+    parser.add_argument("--max-offloaded-sessions", type=int, default=8)
+    parser.add_argument("--max-host-bytes", type=int, default=256 * 1024 * 1024)
+    parser.add_argument("--max-queue", type=int, default=8)
+    parser.add_argument("--queue-timeout", type=float, default=30.0)
+    parser.add_argument("--checkpoint-dir", type=Path, help="Sandbox directory for HTTP checkpoint controls")
+    parser.add_argument("--checkpoint", type=Path, help="Preload an adapter or council checkpoint before listening")
     parser.add_argument("--rank", type=int, choices=(1, 4, 8), default=1)
     parser.add_argument("--target-layers", type=int, nargs="+", default=[-1])
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("Port must be between 0 and 65535")
+    if args.max_queue < 0 or not math.isfinite(args.queue_timeout) or args.queue_timeout <= 0:
+        parser.error("Use a nonnegative max-queue and finite positive queue-timeout")
     from examples.serve_council import load_model_and_tokenizer
     if args.mock:
         torch.set_num_threads(1)
@@ -378,10 +559,21 @@ def main(argv=None):
     if eos is None:
         eos = getattr(tokenizer, "eos_token_id", None)
     engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(
-        capacity=512, regions=1, rank=args.rank, target_layers=args.target_layers,
+        capacity=512, regions=1, rank=args.rank, auto_intent=args.auto_intent, target_layers=args.target_layers,
+        max_active_sessions=args.max_active_sessions, max_offloaded_sessions=args.max_offloaded_sessions,
+        max_host_bytes=args.max_host_bytes,
         device=args.device, backend=args.backend, trigger_mode="always",
         eos_token_ids=() if eos is None else tuple(eos) if isinstance(eos, list) else (eos,)))
-    with CouncilHTTPServer((args.host, args.port), engine, model_id="mock-qwen" if args.mock else args.model) as server:
+    if args.checkpoint is not None:
+        preload = args.checkpoint
+        if args.checkpoint_dir is not None:
+            args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+            if preload.is_absolute():
+                preload = preload.resolve().relative_to(args.checkpoint_dir.resolve())
+        engine.load_checkpoint(preload, directory=args.checkpoint_dir)
+    with CouncilHTTPServer((args.host, args.port), engine, model_id="mock-qwen" if args.mock else args.model,
+                           checkpoint_dir=args.checkpoint_dir, max_queue=args.max_queue,
+                           queue_timeout=args.queue_timeout) as server:
         print(f"Listening on http://{server.server_address[0]}:{server.server_address[1]}", flush=True)
         try:
             server.serve_forever(poll_interval=.1)
