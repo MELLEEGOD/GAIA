@@ -35,6 +35,8 @@ class EngineContracts:
 
     @torch.inference_mode()
     def tearDown(self):
+        for session_id in tuple(self.engine._sessions):
+            self.engine.close_session(session_id)
         if self.device == "cuda":
             torch.cuda.synchronize()
         for ring in tuple(self.engine._ring_pages):
@@ -76,6 +78,65 @@ class EngineContracts:
             self.assertLess(novel.intent_similarity, .85)
             acquire.assert_called_once_with(novel.routed_ring)
             self.assertEqual(len(novel.tokens), 3)
+
+    @torch.inference_mode()
+    def test_intent_switches_select_slab_each_turn_including_ring_zero(self):
+        self.engine.register_intent("zero", 0, [1., 0.])
+        self.engine.register_intent("one", 1, [0., 1.])
+        self.engine.patch_adapter(0, *self.factors(), wait=True)
+        a, b = self.factors()
+        self.engine.patch_adapter(1, -a, b, wait=True)
+        for streaming in (False, True):
+            try:
+                for label, ring in (("one", 1), ("zero", 0), (None, None)):
+                    request = GenerationRequest(input_ids=self.ids[:, :1], max_new_tokens=2,
+                                                session_id="intent", intent_label=label, stream=streaming)
+                    result = self.engine.generate(request)
+                    if streaming:
+                        list(result)
+                    kernel = self.engine._sessions["intent"]["kernel"]
+                    self.assertEqual(kernel.intent_ring, ring)
+                    page_ring = 0 if ring is None else ring
+                    self.assertEqual(kernel.adapter.page.data_ptr(), self.engine._ring_pages[page_ring].data_ptr())
+                    if ring is not None:
+                        self.assertEqual(kernel.active_ring, ring)
+                        self.assertEqual(kernel.handoffs[-1]["active_ring"], ring)
+                        if ring == 0:
+                            self.assertEqual(kernel.handoffs[-1]["previous_ring"], 1)
+                        if not streaming:
+                            self.assertEqual(result.routed_ring, ring)
+                            self.assertEqual(result.active_ring, ring)
+                del kernel
+            finally:
+                self.engine.close_session("intent")
+
+    @torch.inference_mode()
+    def test_unknown_intent_label_leaves_session_and_hooks_untouched(self):
+        for streaming in (False, True):
+            with self.assertRaisesRegex(ValueError, "Unknown intent"):
+                result = self.engine.generate(GenerationRequest(
+                    input_ids=self.ids, intent_label="missing", stream=streaming))
+                if streaming:
+                    list(result)
+            self.assertEqual(self.engine._sessions, {})
+            self.assertFalse(self.engine.control_plane._request_active)
+            self.assertFalse(self.engine._generation_lock.locked())
+
+    @torch.inference_mode()
+    def test_intent_projection_matches_direct_eager_reference(self):
+        self.engine.register_intent("one", 1, [0., 1.])
+        self.engine.patch_adapter(1, *self.factors(), wait=True)
+        original = self.model.model.layers[-1].mlp.down_proj
+        reference = LiveRankOneProjection(original, self.engine._ring_pages[1], trigger_mode="always")
+        self.model.model.layers[-1].mlp.down_proj = reference
+        try:
+            expected = greedy_generate(self.model, self.ids, max_new_tokens=3)
+        finally:
+            self.model.model.layers[-1].mlp.down_proj = original
+        actual = self.ordered(lambda: self.engine.generate(GenerationRequest(
+            input_ids=self.ids, intent_label="one")))
+        self.assertEqual(actual.tokens, expected)
+        self.assertEqual(actual.metrics["routing_policy"], "intent_selection")
 
     @torch.inference_mode()
     def test_patch_marker_rollback_and_ring_isolation(self):
@@ -382,6 +443,25 @@ class NativeCouncilEngineTest(EngineContracts, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.allocator = load_native().StaticSlabAllocator(page_bytes=64 * 1024 * 1024)
+
+    @torch.inference_mode()
+    def test_multi_intent_session_has_zero_drift_in_all_memory_counters(self):
+        from benchmarks.benchmark_streaming_sessions import memory, drift
+        self.engine.register_intent("zero", 0, [1., 0.])
+        self.engine.register_intent("one", 1, [0., 1.])
+
+        def session():
+            try:
+                for label in ("zero", "one", "zero"):
+                    list(self.engine.generate_stream(GenerationRequest(
+                        input_ids=self.ids[:, :1], max_new_tokens=2, session_id="memory", intent_label=label)))
+            finally:
+                self.engine.close_session("memory")
+
+        session()
+        before = memory()
+        session()
+        self.assertEqual(drift(before, memory()), dict(allocated=0, reserved=0, device_used=0))
 
     def test_slab_exhaustion_preserves_catalog_and_recovers(self):
         rings = list(range(100, 100 + self.allocator.page_count - self.config.regions))

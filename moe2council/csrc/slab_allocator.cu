@@ -2,6 +2,7 @@
 
 #include <c10/cuda/CUDAGuard.h>
 #include <c10/cuda/CUDAException.h>
+#include <c10/cuda/CUDAStream.h>
 
 #include <stdexcept>
 
@@ -35,7 +36,8 @@ StaticSlabAllocator::StaticSlabAllocator(std::size_t page_bytes) : page_bytes_(p
 
     C10_CUDA_CHECK(cudaGetDevice(&device_));
     try {
-        C10_CUDA_CHECK(cudaStreamCreateWithFlags(&compute_stream_, cudaStreamNonBlocking));
+        // Cached PyTorch tensors can outlive this allocator and still name its stream.
+        compute_stream_ = c10::cuda::getStreamFromPool(false, device_).stream();
         C10_CUDA_CHECK(cudaStreamCreateWithFlags(&transfer_stream_, cudaStreamNonBlocking));
         C10_CUDA_CHECK(cudaEventCreateWithFlags(&compute_ready_, cudaEventDisableTiming));
         C10_CUDA_CHECK(cudaEventCreateWithFlags(&transfer_done_, cudaEventDisableTiming));
@@ -73,7 +75,6 @@ void StaticSlabAllocator::destroy_resources() noexcept {
     if (transfer_done_) C10_CUDA_CHECK_WARN(cudaEventDestroy(transfer_done_));
     if (compute_ready_) C10_CUDA_CHECK_WARN(cudaEventDestroy(compute_ready_));
     if (transfer_stream_) C10_CUDA_CHECK_WARN(cudaStreamDestroy(transfer_stream_));
-    if (compute_stream_) C10_CUDA_CHECK_WARN(cudaStreamDestroy(compute_stream_));
 }
 
 void StaticSlabAllocator::check_patch_state() const {

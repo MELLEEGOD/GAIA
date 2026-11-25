@@ -184,6 +184,7 @@ class CouncilEngine:
 
         # Multi-turn persistent sessions: session_id -> {"kernel": kernel, "ring_id": ring_id, "active": True}
         self._sessions: Dict[str, Dict[str, Any]] = {}
+        self._intent_labels: Dict[str, int] = {}
         self._generation_lock = Lock()
 
         # Acquire initial slab leases for all base rings (0 .. regions - 1)
@@ -259,6 +260,9 @@ class CouncilEngine:
         orig_evict = self.control_plane.evict_ring_slab
 
         def _clean_evict_wrapper(ring_id: int) -> bool:
+            if self._sessions and (ring_id < self.config.regions or any(
+                    ring_id in session.get("rings", set()) for session in self._sessions.values())):
+                return False
             self._clean_ring_adapters_and_markers(ring_id)
             return orig_evict(ring_id)
 
@@ -465,6 +469,49 @@ class CouncilEngine:
             return self.allocator.run_on_compute_stream(_make_kernel)
         return _make_kernel()
 
+    def register_intent(self, label: str, ring_id: int, embedding: Sequence[float]) -> None:
+        """Register a label and prototype for an existing adapter ring."""
+        if not isinstance(label, str) or not label:
+            raise ValueError("Use a nonempty intent label")
+        if ring_id not in self._ring_pages:
+            raise ValueError(f"No adapter slab for intent ring {ring_id}")
+        self.intent_matcher.register_prototype(ring_id, embedding)
+        self._intent_labels[label] = ring_id
+
+    def _request_kernel(self, request):
+        routed_ring, similarity, is_new_ring = None, 0.0, False
+        if request.query_embedding is not None:
+            routed_ring, similarity, is_new_ring = self.control_plane.route_intent(
+                request.query_embedding, intent_label=request.intent_label)
+            if routed_ring not in self._ring_pages:
+                self.acquire_ring(routed_ring)
+            if request.intent_label is not None:
+                self._intent_labels[request.intent_label] = routed_ring
+        elif request.intent_label is not None:
+            try:
+                routed_ring = self._intent_labels[request.intent_label]
+            except KeyError:
+                raise ValueError(f"Unknown intent label {request.intent_label!r}") from None
+            if routed_ring not in self._ring_pages:
+                raise ValueError(f"Intent {request.intent_label!r} has no resident adapter slab")
+            similarity = 1.0
+
+        session = self._sessions.get(request.session_id) if request.session_id is not None else None
+        kernel = session["kernel"] if session is not None else self.create_kernel(trigger=request.trigger)
+        kernel.select_intent(routed_ring)
+        if request.trigger is not None:
+            for _, _, _, adapter in kernel.live_replacements:
+                adapter.trigger = request.trigger
+        if request.session_id is not None:
+            if session is None:
+                kernel.allow_reentry = True
+                session = {"kernel": kernel, "active": True, "rings": set()}
+                self._sessions[request.session_id] = session
+            session["ring_id"] = routed_ring
+            if routed_ring is not None:
+                session["rings"].add(routed_ring)
+        return kernel, routed_ring, similarity, is_new_ring
+
     def compute_stream_context(self):
         """Context manager for running operations on the compute stream with lock safety."""
         if (
@@ -546,6 +593,11 @@ class CouncilEngine:
 
             kernel.adapter = None
             kernel.decode_graphs = None
+            kernel._intent_decode_graph = None
+            kernel._intent_decode_pages = []
+            kernel._decode_logits = []
+            kernel._intent_decode_logits = None
+            kernel.last_decode_logits = None
             kernel.cache = None
             kernel._pointers = None
             kernel._managers = None
@@ -553,7 +605,10 @@ class CouncilEngine:
             kernel._graph_pos = None
             kernel.model = None
 
-        if ring_id is not None and ring_id >= self.config.regions:
+        for ring_id in session.get("rings", {ring_id}):
+            if (ring_id is None or ring_id < self.config.regions
+                    or any(ring_id in other.get("rings", set()) for other in self._sessions.values())):
+                continue
             try:
                 self.evict_ring(ring_id)
             except Exception:
@@ -589,30 +644,7 @@ class CouncilEngine:
                 input_ids, max_new_tokens, eos = self._prepare_request(request)
 
                 is_persistent = request.session_id is not None
-                session = self._sessions.get(request.session_id) if is_persistent else None
-
-                if session is not None:
-                    kernel = session["kernel"]
-                    if request.trigger is not None:
-                        for _, _, _, adapter in kernel.live_replacements:
-                            adapter.trigger = request.trigger
-                else:
-                    routed_ring = None
-                    if request.query_embedding is not None:
-                        routed_ring, _, is_new_ring = self.control_plane.route_intent(
-                            request.query_embedding, intent_label=request.intent_label
-                        )
-                        if is_new_ring:
-                            self.acquire_ring(routed_ring)
-
-                    kernel = self.create_kernel(trigger=request.trigger)
-                    if is_persistent and request.session_id is not None:
-                        kernel.allow_reentry = True
-                        self._sessions[request.session_id] = {
-                            "kernel": kernel,
-                            "ring_id": routed_ring if routed_ring is not None else 0,
-                            "active": True,
-                        }
+                kernel, _, _, _ = self._request_kernel(request)
 
                 if is_persistent:
                     self._sessions[request.session_id]["stream"] = stream_ref()
@@ -681,31 +713,7 @@ class CouncilEngine:
         try:
             # 2. Session retrieval or Intent routing through Predetermined Council
             is_persistent = request.session_id is not None
-            session = self._sessions.get(request.session_id) if is_persistent else None
-
-            if session is not None:
-                kernel = session["kernel"]
-                routed_ring = session.get("ring_id")
-                similarity = 1.0
-                if request.trigger is not None:
-                    for _, _, _, adapter in kernel.live_replacements:
-                        adapter.trigger = request.trigger
-            else:
-                if request.query_embedding is not None:
-                    routed_ring, similarity, is_new_ring = self.control_plane.route_intent(
-                        request.query_embedding, intent_label=request.intent_label
-                    )
-                    if is_new_ring:
-                        self.acquire_ring(routed_ring)
-
-                kernel = self.create_kernel(trigger=request.trigger)
-                if is_persistent and request.session_id is not None:
-                    kernel.allow_reentry = True
-                    self._sessions[request.session_id] = {
-                        "kernel": kernel,
-                        "ring_id": routed_ring if routed_ring is not None else 0,
-                        "active": True,
-                    }
+            kernel, routed_ring, similarity, is_new_ring = self._request_kernel(request)
 
             handoff_start = len(kernel.handoffs)
 

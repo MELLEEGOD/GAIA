@@ -424,6 +424,12 @@ class RegionalQwenKernel:
         self._used = False
         self.allow_reentry = False
         self.decode_graphs = None
+        self.intent_ring = None
+        self._intent_decode_graph = None
+        self._intent_decode_pages = []
+        self._decode_logits = []
+        self._intent_decode_logits = None
+        self.last_decode_logits = None
         self._pointers = self.pointers()
 
     def managers(self):
@@ -485,6 +491,13 @@ class RegionalQwenKernel:
         if self.cache._graph_position is not None:
             return self.cache._native.graph_context(output, self.cache._graph_position)
         self.position = self.cache.get_seq_length()
+        if self.intent_ring is not None:
+            self._record_handoff(self.position, self.intent_ring, "intent_selection")
+            for _, _, _, adapter in self.live_replacements:
+                adapter.set_ring(self.intent_ring)
+        else:
+            for page, _, local, _ in chunks(self.position, output.shape[1], self.page_size):
+                self._record_handoff(self.position + local, page % self.regions, "token_page_boundary")
         if self.cache._native is not None:
             return self.cache._native.append_context(output, self.position)
         length = output.shape[1]
@@ -492,18 +505,30 @@ class RegionalQwenKernel:
             raise ValueError("Context page capacity exceeded")
         flat = output.view(length, -1)
         for page, offset, local, count in chunks(self.position, length, self.page_size):
-            ring = page % self.regions
             self.context.activate(page)
             self.context.write_rows(page, offset, flat[local:local + count])
-            if ring != self.active_ring:
-                manifest = HandoffManifest(self.position + local, self.active_ring, ring, page)
-                self.handoffs.append(asdict(manifest))
-                self.active_ring = ring
-                if self.on_handoff is not None:
-                    self.on_handoff(asdict(manifest))
         # Decoder layers consume the actual native context slab view.
         return self.context.storage().view(1, -1, flat.shape[-1])[
             :, self.position:self.position + length]
+
+    def select_intent(self, ring_id):
+        """Select adapter ownership independently of the chronological KV pages."""
+        if ring_id is not None:
+            for _, _, _, adapter in self.live_replacements:
+                if adapter.pages is None or ring_id not in adapter.pages:
+                    raise ValueError(f"No adapter slab for intent ring {ring_id}")
+        self.intent_ring = ring_id
+        for _, _, _, adapter in self.live_replacements:
+            adapter.set_ring(0 if ring_id is None else ring_id)
+
+    def _record_handoff(self, position, ring, reason):
+        if self.active_ring != ring:
+            manifest = asdict(HandoffManifest(position, self.active_ring, ring,
+                                             position // self.page_size, reason))
+            self.handoffs.append(manifest)
+            self.active_ring = ring
+            if self.on_handoff is not None:
+                self.on_handoff(manifest)
 
     def __enter__(self):
         if self._used and not self.allow_reentry:
@@ -550,9 +575,11 @@ class RegionalQwenKernel:
         def forward():
             mask = (self.cache.positions > self._graph_pos).to(self.context.dtype)
             mask = mask.view(1, 1, 1, -1) * torch.finfo(self.context.dtype).min
-            return self.model(input_ids=self._graph_input, cache_position=self._graph_pos,
-                              attention_mask=mask, past_key_values=self.cache,
-                              use_cache=True, num_logits_to_keep=1).logits[:, -1].argmax(-1)
+            self.last_decode_logits = self.model(
+                input_ids=self._graph_input, cache_position=self._graph_pos,
+                attention_mask=mask, past_key_values=self.cache,
+                use_cache=True, num_logits_to_keep=1).logits[:, -1]
+            return self.last_decode_logits.argmax(-1)
 
         self.cache._graph_position = self._graph_pos
         try:
@@ -568,6 +595,27 @@ class RegionalQwenKernel:
                     with torch.cuda.graph(graph, stream=stream):
                         token = forward()
                     self.decode_graphs.append((graph, token))
+                    self._decode_logits.append(self.last_decode_logits)
+                # One fixed staging address supports even rings admitted after capture.
+                # Refresh it on the compute stream before every replay to see live NREM.
+                if self.live_replacements and all(adapter.pages is not None
+                                                 for _, _, _, adapter in self.live_replacements):
+                    self._intent_decode_pages = []
+                    for _, _, _, adapter in self.live_replacements:
+                        page = torch.zeros_like(adapter.page[:adapter.numel_required])
+                        self._intent_decode_pages.append(page)
+                        offset = adapter.offset
+                        adapter.offset = 0
+                        adapter.set_page(page)
+                        adapter.offset = offset
+                    native.graph_ring(0)
+                    for _ in range(2):
+                        forward()
+                    graph = torch.cuda.CUDAGraph()
+                    with torch.cuda.graph(graph, stream=stream):
+                        token = forward()
+                    self._intent_decode_graph = (graph, token)
+                    self._intent_decode_logits = self.last_decode_logits
             torch.cuda.synchronize(device)
         except Exception:
             self.decode_graphs = None
@@ -575,7 +623,7 @@ class RegionalQwenKernel:
         finally:
             self.current_ring = None
             for _, _, _, adapter in self.live_replacements:
-                adapter.set_ring(0)
+                adapter.set_ring(0 if self.intent_ring is None else self.intent_ring)
             self.cache._graph_position = None
             native.graph_restore(before)
             native.graph_ring(0)
@@ -587,8 +635,17 @@ class RegionalQwenKernel:
         self._graph_input.copy_(current)
         self._graph_pos.fill_(position)
         ring = (position // self.page_size) % self.regions
-        self.active_ring = ring
-        graph, token = self.decode_graphs[ring]
+        if self.intent_ring is None:
+            self._record_handoff(position, ring, "token_page_boundary")
+            graph, token = self.decode_graphs[ring]
+            self.last_decode_logits = self._decode_logits[ring]
+        else:
+            self._record_handoff(position, self.intent_ring, "intent_selection")
+            for (_, _, _, adapter), target in zip(self.live_replacements, self._intent_decode_pages):
+                source = getattr(adapter.pages[self.intent_ring], "tensor_view", adapter.pages[self.intent_ring])
+                target.copy_(source[adapter.offset:adapter.offset + adapter.numel_required])
+            graph, token = self._intent_decode_graph
+            self.last_decode_logits = self._intent_decode_logits
         graph.replay()
         self.cache._native.graph_commit(position)
         self.cache.lengths = [position + 1] * len(self.cache.lengths)
@@ -615,16 +672,9 @@ class RegionalQwenKernel:
             if self.cache._native is not None:
                 if self.cache._native.update_count() != self.cache.update_calls:
                     raise RuntimeError("Compiled KV update count disagrees with the cache")
-                records = self.cache._native.handoffs()
-                for position, previous, ring, page in records[len(self.handoffs):]:
-                    manifest = asdict(HandoffManifest(position, None if previous < 0 else previous, ring, page))
-                    self.handoffs.append(manifest)
-                    self.active_ring = ring
-                    if self.on_handoff is not None:
-                        self.on_handoff(manifest)
             return dict(backend=self.backend, projection_kernel_calls=self.projection_calls, kv_update_calls=self.cache.update_calls,
                         processed_input_tokens=self.cache.get_seq_length(), static_storage_stable=True,
-                        slab_dtype=str(self.context.dtype), routing_policy="round_robin_token_pages",
+                        slab_dtype=str(self.context.dtype), routing_policy=("intent_selection" if self.intent_ring is not None else "round_robin_token_pages"),
                         projection_engine="aten_linear_cublas_fused_bias" if self.backend == "native" else "torch_linear",
                         kv_engine=("compiled_append_and_graph_index_copy" if self.decode_graphs is not None
                                    else "compiled_strided_append" if self.backend == "native" else "reference"),
