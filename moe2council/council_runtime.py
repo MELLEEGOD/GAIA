@@ -8,13 +8,14 @@ and non-blocking background knowledge seeding (NREMHotPatchBridge).
 
 from __future__ import annotations
 
+from concurrent.futures import Future
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 import gc
 import logging
 import math
 import weakref
-from threading import Lock, get_ident
+from threading import Lock, RLock, get_ident
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 import torch
@@ -57,6 +58,7 @@ class CouncilEngineConfig:
     target_submodule: Optional[str] = None
     trigger_mode: str = "exact"
     scaling: float = 1.0
+    rank: int = 1
     device: Optional[str] = None
     max_new_tokens: int = 64
     eos_token_ids: Sequence[int] = ()
@@ -119,6 +121,11 @@ class CouncilEngine:
         self.model = model
         self.tokenizer = tokenizer
         self.config = config or CouncilEngineConfig()
+        if type(self.config.rank) is not int or self.config.rank < 1:
+            raise ValueError("Adapter rank must be a positive integer")
+        if not math.isfinite(self.config.scaling):
+            raise ValueError("Adapter scaling must be finite")
+        self._patch_lock = RLock()
 
         # Device determination
         if self.config.device is not None:
@@ -175,6 +182,9 @@ class CouncilEngine:
         # Inspect model dimensions and calculate adapter slice layout
         self._adapter_layouts: Dict[Tuple[int, str], Dict[str, Any]] = {}
         self._total_adapter_numel = self._calculate_adapter_layout()
+        page_bytes = getattr(self.allocator, "page_bytes", None)
+        if page_bytes is not None and self._total_adapter_numel * 2 > page_bytes:
+            raise ValueError("Adapter layout exceeds the physical slab page")
 
         # Ring slab memory views: {ring_id -> tensor_view}
         self._ring_pages: Dict[int, torch.Tensor] = {}
@@ -210,19 +220,24 @@ class CouncilEngine:
 
     def _calculate_adapter_layout(self) -> int:
         """Calculate non-overlapping offsets for multi-layer, multi-projection adapters."""
-        offset = 0
-        layers = self.model.model.layers if hasattr(self.model, "model") and hasattr(self.model.model, "layers") else []
+        offset, seen = 0, set()
+        layers = self.model.model.layers
+        if not self.config.target_layers or not self.config.target_projs:
+            raise ValueError("Configure at least one adapter layer and projection")
         for layer_idx in self.config.target_layers:
-            layer = layers[layer_idx] if layers and 0 <= (layer_idx % len(layers)) < len(layers) else None
+            if type(layer_idx) is not int or not -len(layers) <= layer_idx < len(layers):
+                raise ValueError("Adapter target layer is out of range")
+            layer = layers[layer_idx]
             for proj_name in self.config.target_projs:
-                in_feat, out_feat = 0, 0
-                if layer is not None:
-                    parent = self._resolve_submodule(layer, proj_name)
-                    orig = getattr(parent, proj_name, None)
-                    if orig is not None:
-                        in_feat = getattr(orig, "in_features", orig.weight.shape[1] if hasattr(orig, "weight") else 0)
-                        out_feat = getattr(orig, "out_features", orig.weight.shape[0] if hasattr(orig, "weight") else 0)
-                numel = in_feat + out_feat + 1
+                key = (layer_idx % len(layers), proj_name)
+                if key in seen:
+                    raise ValueError("Adapter targets must refer to distinct projections")
+                seen.add(key)
+                parent = self._resolve_submodule(layer, proj_name)
+                orig = getattr(parent, proj_name)
+                in_feat = getattr(orig, "in_features", orig.weight.shape[1])
+                out_feat = getattr(orig, "out_features", orig.weight.shape[0])
+                numel = self.config.rank * (in_feat + out_feat) + 1
                 self._adapter_layouts[(layer_idx, proj_name)] = {
                     "offset": offset,
                     "in_features": in_feat,
@@ -240,20 +255,21 @@ class CouncilEngine:
     def acquire_ring(self, ring_id: int) -> Optional[torch.Tensor]:
         """Bind a physical slab page to ring_id and register its tensor view."""
         entry = self.control_plane.slab_entry(ring_id)
-        if entry is None:
+        if entry is not None:
+            view = entry.tensor_view
+        else:
             result = self.control_plane.acquire_ring_slab(ring_id)
             if result is not None:
                 _, view = result
-                self._ring_pages[ring_id] = view
-                return view
             elif self.device.type == "cpu" or self.allocator is None:
-                # CPU / fallback simulated page
                 view = torch.zeros(max(self._total_adapter_numel, 1024), dtype=torch.float16, device=self.device)
-                self._ring_pages[ring_id] = view
-                return view
-            return None
-        self._ring_pages[ring_id] = entry.tensor_view
-        return entry.tensor_view
+            else:
+                return None
+        if view.numel() < self._total_adapter_numel:
+            self.control_plane.evict_ring_slab(ring_id)
+            raise ValueError("Adapter layout exceeds the physical slab page")
+        self._ring_pages[ring_id] = view
+        return view
 
     def _install_clean_eviction_hook(self) -> None:
         """Hook into control_plane.evict_ring_slab to ensure clean factor and marker zeroing."""
@@ -263,8 +279,9 @@ class CouncilEngine:
             if self._sessions and (ring_id < self.config.regions or any(
                     ring_id in session.get("rings", set()) for session in self._sessions.values())):
                 return False
-            self._clean_ring_adapters_and_markers(ring_id)
-            return orig_evict(ring_id)
+            with self._patch_lock:
+                self._clean_ring_adapters_and_markers(ring_id)
+                return orig_evict(ring_id)
 
         self.control_plane.evict_ring_slab = _clean_evict_wrapper
 
@@ -309,127 +326,140 @@ class CouncilEngine:
         self.evict_ring(ring_id)
         return self.acquire_ring(ring_id)
 
-    def patch_adapter(
-        self,
-        ring_id: int,
-        a: torch.Tensor,
-        b: torch.Tensor,
-        *,
-        target_proj: str = "down_proj",
-        target_layer: int = -1,
-        version: Optional[float] = None,
-        wait: bool = False,
-        timeout: Optional[float] = None,
-    ) -> Any:
-        """Hot-patch rank-1 factors a and b into ring_id's slab page on the producer stream."""
-        layout = self._adapter_layouts.get((target_layer, target_proj))
-        if layout is None:
-            raise KeyError(f"No adapter layout configured for layer={target_layer}, proj={target_proj!r}")
+    def patch_bundle(self, ring_id: int, patches: Sequence[Dict[str, Any]], *,
+                     version: Optional[float] = None, wait: bool = False,
+                     timeout: Optional[float] = None) -> Any:
+        """Validate every adapter before publishing the bundle as one slab transfer.
 
-        if tuple(a.shape) not in ((layout["in_features"],), (1, layout["in_features"])):
-            raise ValueError("Input factor must match the configured projection dimensions")
-        if tuple(b.shape) not in ((layout["out_features"],), (layout["out_features"], 1)):
-            raise ValueError("Output factor must match the configured projection dimensions")
-
-        # Validate the complete payload before changing weights or version state.
-        if version is None:
-            version = self._adapter_versions.get((ring_id, target_layer, target_proj), 0.0) + 1.0
-
-        payload = format_rank_one_payload(
-            a, b, version=version, dtype=torch.float16, device=self.device
-        )
-
-        entry = self.control_plane.slab_entry(ring_id)
+        A is [rank, in], B is [out, rank]; rank-one vectors remain supported.
+        Per-patch scaling is folded into B before FP16 validation. The configured
+        engine scaling still applies to the resulting projection.
+        """
+        if not patches:
+            raise ValueError("Use a nonempty adapter bundle")
         page = self._ring_pages.get(ring_id)
-        if page is None and entry is not None:
-            page = entry.tensor_view
-            self._ring_pages[ring_id] = page
-
         if page is None:
             raise RuntimeError(f"Ring {ring_id} has no live slab entry")
+        if self._total_adapter_numel > page.numel():
+            raise ValueError("Adapter bundle exceeds slab bounds")
+        entry = self.control_plane.slab_entry(ring_id)
+        prepared, seen = [], set()
+        for patch in patches:
+            key = (patch.get("target_layer", -1), patch.get("target_proj", "down_proj"))
+            if key in seen:
+                raise ValueError("Duplicate adapter in bundle")
+            seen.add(key)
+            layout = self._adapter_layouts.get(key)
+            if layout is None:
+                raise KeyError(f"No adapter layout configured for layer={key[0]}, proj={key[1]!r}")
+            rank = self.config.rank
+            if patch.get("rank", rank) != rank:
+                raise ValueError("Patch rank must match the configured slab layout")
+            a, b = torch.as_tensor(patch["a"]), torch.as_tensor(patch["b"])
+            a_shapes = ((rank, layout["in_features"]),)
+            b_shapes = ((layout["out_features"], rank),)
+            if rank == 1:
+                a_shapes += ((layout["in_features"],),)
+                b_shapes += ((layout["out_features"],),)
+            if tuple(a.shape) not in a_shapes or tuple(b.shape) not in b_shapes:
+                raise ValueError("Adapter factors must match the configured rank and projection dimensions")
+            scaling = float(patch.get("scaling", 1.0))
+            if not math.isfinite(scaling):
+                raise ValueError("Adapter scaling must be finite")
+            # Own the validated CPU payload so queued work cannot see caller mutations.
+            payload = format_rank_one_payload(a.detach(), b.detach().float() * scaling,
+                                              version=1.0 if version is None else version,
+                                              device="cpu").clone()
+            off, num = layout["offset"], layout["numel"]
+            if off < 0 or off + num > page.numel() or payload.numel() != num:
+                raise ValueError("Adapter payload exceeds slab bounds")
+            prepared.append((key, off, num, payload))
 
-        off = layout["offset"]
-        num = layout["numel"]
+        @torch.inference_mode()
+        def publish():
+            with self._patch_lock:
+                if self._ring_pages.get(ring_id) is not page:
+                    raise RuntimeError("Adapter slab lease changed before publication")
+                next_version = (max(self._adapter_versions.get((ring_id, *key), 0.0)
+                                    for key, _, _, _ in prepared) + 1.0) if version is None else float(version)
+                marker = torch.tensor(next_version, dtype=torch.float16)
+                if not marker.isfinite():
+                    raise ValueError("Adapter version must be finite in FP16")
+                producer = self.hot_patch_bridge.producer_stream
+                consumer = torch.cuda.current_stream(self.device) if producer is not None else None
+                stream_context = torch.cuda.stream(producer) if producer is not None else nullcontext()
+                complete = seen == set(self._adapter_layouts)
+                with stream_context:
+                    if producer is not None and not complete:
+                        with self.compute_stream_context():
+                            compute = (torch.cuda.current_stream(self.device)
+                                       if self.backend == "native" else consumer)
+                            producer.wait_stream(compute)
+                    staging = (torch.empty(self._total_adapter_numel, dtype=page.dtype, device="cpu")
+                               if complete else page[:self._total_adapter_numel].clone())
+                    for _, off, num, payload in prepared:
+                        payload = payload.clone()
+                        payload[-1] = marker
+                        staging[off:off + num].copy_(payload.to(staging.device))
+                    if complete and producer is not None:
+                        staging = staging.pin_memory().to(self.device, non_blocking=True)
+                    if entry is not None:
+                        event = self.hot_patch_bridge.stage_and_patch_async(
+                            entry.page_id, staging, expected_ring_id=ring_id, producer_stream=producer)
+                        self.hot_patch_bridge.set_version(entry.page_id, next_version)
+                    else:
+                        page[:self._total_adapter_numel].copy_(staging)
+                        event = None
+                        if producer is not None:
+                            event = torch.cuda.Event()
+                            event.record(producer)
+                if producer is not None and entry is None:
+                    torch.cuda.current_stream(self.device).wait_event(event)
+                for key, _, _, _ in prepared:
+                    self._adapter_versions[(ring_id, *key)] = next_version
+                return event
 
-        # When multi-adapter slices exist or offset > 0, copy into target slice directly
-        # to preserve other adapter slices in the same slab page
-        if off > 0 or len(self._adapter_layouts) > 1 or entry is None:
-            def _copy():
-                page[off : off + num].copy_(payload)
+        worker = self.hot_patch_bridge.worker
+        if worker is not None:
+            if wait:
+                return worker.submit_and_wait(publish, timeout=30.0 if timeout is None else timeout)
+            future = Future()
 
-            if (
-                self.device.type == "cuda"
-                and self.allocator is not None
-                and hasattr(self.allocator, "run_on_compute_stream")
-            ):
-                self.allocator.run_on_compute_stream(_copy)
-            else:
-                _copy()
-            self._adapter_versions[(ring_id, target_layer, target_proj)] = float(version)
-            return None
+            def background():
+                if not future.set_running_or_notify_cancel():
+                    return
+                try:
+                    future.set_result(publish())
+                except BaseException as error:
+                    future.set_exception(error)
+                    raise
 
-        # Single adapter at offset 0 with live slab entry: use hot_patch_bridge
-        result = self.hot_patch_bridge.submit_rank_one_patch(
-            entry.page_id,
-            a,
-            b,
-            expected_ring_id=ring_id,
-            version=version,
-            wait=wait,
-            timeout=timeout,
-        )
-        self._adapter_versions[(ring_id, target_layer, target_proj)] = float(version)
-        return result
+            worker.submit(background)
+            return future
+        event = publish()
+        if wait and event is not None:
+            event.synchronize()
+        return event
 
-    def rollback_adapter(
-        self,
-        ring_id: int,
-        *,
-        target_proj: str = "down_proj",
-        target_layer: int = -1,
-        wait: bool = False,
-        timeout: Optional[float] = None,
-    ) -> Any:
-        """Roll back live weights for target adapter in ring_id to 0.0 with version 0.0."""
+    def patch_adapter(self, ring_id: int, a: torch.Tensor, b: torch.Tensor, *,
+                      target_proj: str = "down_proj", target_layer: int = -1,
+                      scaling: float = 1.0, version: Optional[float] = None,
+                      wait: bool = False, timeout: Optional[float] = None) -> Any:
+        """Publish one adapter through the same atomic bundle path."""
+        return self.patch_bundle(ring_id, [dict(a=a, b=b, target_proj=target_proj,
+                                              target_layer=target_layer, scaling=scaling)],
+                                 version=version, wait=wait, timeout=timeout)
+
+    def rollback_adapter(self, ring_id: int, *, target_proj: str = "down_proj", target_layer: int = -1,
+                         wait: bool = False, timeout: Optional[float] = None) -> Any:
+        """Clear an adapter and its marker without disturbing neighboring slices."""
         layout = self._adapter_layouts.get((target_layer, target_proj))
         if layout is None:
             raise KeyError(f"No adapter layout for layer={target_layer}, proj={target_proj!r}")
-
-        self._adapter_versions[(ring_id, target_layer, target_proj)] = 0.0
-
-        entry = self.control_plane.slab_entry(ring_id)
-        page = self._ring_pages.get(ring_id)
-        if page is None and entry is not None:
-            page = entry.tensor_view
-            self._ring_pages[ring_id] = page
-
-        if page is None:
-            raise RuntimeError(f"Ring {ring_id} has no live slab entry")
-
-        off = layout["offset"]
-        num = layout["numel"]
-
-        if off > 0 or len(self._adapter_layouts) > 1 or entry is None:
-            def _zero():
-                page[off : off + num].zero_()
-
-            if (
-                self.device.type == "cuda"
-                and self.allocator is not None
-                and hasattr(self.allocator, "run_on_compute_stream")
-            ):
-                self.allocator.run_on_compute_stream(_zero)
-            else:
-                _zero()
-            return None
-
-        return self.hot_patch_bridge.rollback(
-            entry.page_id,
-            layout["numel"],
-            expected_ring_id=ring_id,
-            wait=wait,
-            timeout=timeout,
-        )
+        return self.patch_adapter(ring_id, torch.zeros(self.config.rank, layout["in_features"]),
+                                  torch.zeros(layout["out_features"], self.config.rank),
+                                  target_layer=target_layer, target_proj=target_proj,
+                                  version=0.0, wait=wait, timeout=timeout)
 
     def get_marker(self, ring_id: int, target_proj: str = "down_proj", target_layer: int = -1) -> float:
         """Read the live patch marker value from slab memory for the specified adapter."""
@@ -437,9 +467,10 @@ class CouncilEngine:
         if layout is None or ring_id not in self._ring_pages:
             return 0.0
         page = self._ring_pages[ring_id]
-        marker_offset = layout["offset"] + layout["in_features"] + layout["out_features"]
+        marker_offset = layout["offset"] + layout["numel"] - 1
         if page.numel() > marker_offset:
-            return float(page[marker_offset].item())
+            with self.compute_stream_context():
+                return float(page[marker_offset].item())
         return 0.0
 
     def create_kernel(self, trigger: Optional[int] = None) -> LiveAdaptedQwenKernel:
@@ -458,6 +489,7 @@ class CouncilEngine:
                 trigger=trigger,
                 trigger_mode=self.config.trigger_mode,
                 scaling=self.config.scaling,
+                rank=self.config.rank,
             )
 
         if (
@@ -521,7 +553,7 @@ class CouncilEngine:
             and hasattr(self.allocator, "compute_stream_context")
         ):
             return self.allocator.compute_stream_context()
-        return nullcontext()
+        return self._patch_lock
 
     @contextmanager
     def _generation_context(self):
@@ -748,7 +780,8 @@ class CouncilEngine:
                 ):
                     tokens, metrics, handoffs, act_ring = self.allocator.run_on_compute_stream(_run_generation)
                 else:
-                    tokens, metrics, handoffs, act_ring = _run_generation()
+                    with self.compute_stream_context():
+                        tokens, metrics, handoffs, act_ring = _run_generation()
 
                 active_ring = act_ring if act_ring is not None else (routed_ring or 0)
             finally:

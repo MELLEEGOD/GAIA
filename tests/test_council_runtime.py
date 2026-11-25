@@ -444,6 +444,12 @@ class NativeCouncilEngineTest(EngineContracts, unittest.TestCase):
     def setUpClass(cls):
         cls.allocator = load_native().StaticSlabAllocator(page_bytes=64 * 1024 * 1024)
 
+    @classmethod
+    def tearDownClass(cls):
+        import gc
+        cls.allocator = None
+        gc.collect()
+
     @torch.inference_mode()
     def test_multi_intent_session_has_zero_drift_in_all_memory_counters(self):
         from benchmarks.benchmark_streaming_sessions import memory, drift

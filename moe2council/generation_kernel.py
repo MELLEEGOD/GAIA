@@ -15,7 +15,7 @@ from torch import nn
 from torch.nn import functional as F
 from transformers.cache_utils import Cache
 
-from .native_slab import RingPageManager, load_native
+from .native_slab import RingPageManager, format_rank_one_payload, load_native
 
 
 class _NativeStorageView:
@@ -175,12 +175,12 @@ class SlabLinear(nn.Module):
 
 
 class LiveRankOneProjection(nn.Module):
-    """First-class mid-generation rank-1 LoRA projection with live CUDA graph support.
+    """Live rank-r LoRA projection; the historical rank-one class name stays compatible.
 
     Wraps a base linear projection (e.g. an MLP down_proj) and applies rank-1 weight
     corrections:
-        delta = (hidden @ a^T) * b
-    where rank-1 factors `a` [1, in_features] and `b` [out_features] are fixed-address
+        delta = (hidden @ a^T) @ b^T
+    Factors `a` [rank, in_features] and `b` [out_features, rank] are fixed-address
     views into slab page memory (e.g. allocated via StaticSlabAllocator).
 
     Key architectural capabilities:
@@ -204,6 +204,7 @@ class LiveRankOneProjection(nn.Module):
         offset: int = 0,
         scaling: float = 1.0,
         pages: Optional[Union[Dict[int, Any], Sequence[Any]]] = None,
+        rank: int = 1,
     ):
         super().__init__()
         self.base = base
@@ -212,6 +213,9 @@ class LiveRankOneProjection(nn.Module):
         self.trigger_mode = trigger_mode
         self.offset = offset
         self.scaling = scaling
+        if type(rank) is not int or rank < 1:
+            raise ValueError("Adapter rank must be a positive integer")
+        self.rank = rank
 
         self.in_features = getattr(base, "in_features", None)
         self.out_features = getattr(base, "out_features", None)
@@ -222,7 +226,7 @@ class LiveRankOneProjection(nn.Module):
             else:
                 raise ValueError("Base module must expose in_features and out_features")
 
-        self.marker_index = (self.in_features + self.out_features) if marker_index is None else marker_index
+        self.marker_index = rank * (self.in_features + self.out_features) if marker_index is None else marker_index
         self.pages = pages
         self._page_tensor: Optional[torch.Tensor] = None
         self.a: Optional[torch.Tensor] = None
@@ -238,7 +242,7 @@ class LiveRankOneProjection(nn.Module):
     @property
     def numel_required(self) -> int:
         """Total slab elements required for rank-1 factors a, b, and the version marker."""
-        return self.in_features + self.out_features + 1
+        return self.rank * (self.in_features + self.out_features) + 1
 
     def set_page(self, page: Union[torch.Tensor, Any]):
         """Bind a live fixed-slab page memory buffer to this projection."""
@@ -251,15 +255,18 @@ class LiveRankOneProjection(nn.Module):
                 raise ValueError(f"Offset {self.offset} exceeds tensor size {tensor.numel()}")
             tensor = tensor[self.offset:]
 
-        min_elements = self.in_features + self.out_features
+        min_elements = self.rank * (self.in_features + self.out_features)
         if tensor.numel() < min_elements:
             raise ValueError(
                 f"Page slab tensor must contain at least {min_elements} elements, got {tensor.numel()}"
             )
 
         self._page_tensor = tensor
-        self.a = tensor[:self.in_features].view(1, -1)
-        self.b = tensor[self.in_features:self.in_features + self.out_features]
+        split = self.rank * self.in_features
+        self.a = tensor[:split].view(self.rank, self.in_features)
+        self.b = tensor[split:min_elements]
+        if self.rank != 1:
+            self.b = self.b.view(self.out_features, self.rank)
 
         if tensor.numel() > self.marker_index:
             self.marker_tensor = tensor[self.marker_index:self.marker_index + 1]
@@ -308,8 +315,12 @@ class LiveRankOneProjection(nn.Module):
         """Copy factors a and b directly into the bound slab page."""
         if self._page_tensor is None or self.a is None or self.b is None:
             raise RuntimeError("Cannot load factors: No slab page bound to LiveRankOneProjection")
-        self.a.copy_(a.reshape(1, -1))
-        self.b.copy_(b.reshape(-1))
+        a_view, b_view = a.reshape_as(self.a), b.reshape_as(self.b)
+        payload = format_rank_one_payload(a_view, b_view, version=marker,
+                                          device=self.page.device, dtype=self.page.dtype)
+        split = self.a.numel()
+        self.a.copy_(payload[:split].view_as(self.a))
+        self.b.copy_(payload[split:split + self.b.numel()].view_as(self.b))
         if marker is not None and self.marker_tensor is not None:
             self.marker_tensor.fill_(marker)
 
@@ -329,7 +340,8 @@ class LiveRankOneProjection(nn.Module):
         if self.trigger_mode != "always" and (self.trigger is None or position is None):
             return base_out
 
-        delta = F.linear(hidden, self.a) * self.b
+        low_rank = F.linear(hidden, self.a)
+        delta = low_rank * self.b if self.rank == 1 else F.linear(low_rank, self.b)
         if self.scaling != 1.0:
             delta = delta * self.scaling
 
@@ -451,6 +463,7 @@ class RegionalQwenKernel:
         offset: int = 0,
         scaling: float = 1.0,
         pages: Optional[Union[Dict[int, Any], Sequence[Any]]] = None,
+        rank: int = 1,
     ) -> LiveRankOneProjection:
         """Attach a LiveRankOneProjection adapter to target_module.<attr_name>.
 
@@ -479,6 +492,7 @@ class RegionalQwenKernel:
             offset=offset,
             scaling=scaling,
             pages=pages,
+            rank=rank,
         )
         self.live_replacements.append((target_module, attr_name, original, adapter))
         if self._used and self._hook is not None:
@@ -712,6 +726,7 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
         scaling: float = 1.0,
         marker_index: Optional[int] = None,
         adapters: Optional[Sequence[Dict[str, Any]]] = None,
+        rank: int = 1,
     ):
         super().__init__(
             model,
@@ -752,6 +767,7 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
                     trigger_mode=spec.get("trigger_mode", trigger_mode),
                     marker_index=spec.get("marker_index", marker_index),
                     offset=spec.get("offset", 0),
+                    rank=spec.get("rank", rank),
                     scaling=spec.get("scaling", scaling),
                 )
                 self._adapters_by_key[(layer_idx, proj_name)] = ad
@@ -777,7 +793,7 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
                     orig = getattr(parent, proj_name)
                     in_feat = getattr(orig, "in_features", orig.weight.shape[1] if hasattr(orig, "weight") else 0)
                     out_feat = getattr(orig, "out_features", orig.weight.shape[0] if hasattr(orig, "weight") else 0)
-                    needed = in_feat + out_feat + 1
+                    needed = rank * (in_feat + out_feat) + 1
 
                     cur_offset = running_offset if auto_offset else 0
                     ad = self.attach_live_rank_one(
@@ -789,6 +805,7 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
                         trigger_mode=trigger_mode,
                         marker_index=marker_index,
                         offset=cur_offset,
+                        rank=rank,
                         scaling=scaling,
                     )
                     self._adapters_by_key[(layer_idx, proj_name)] = ad
