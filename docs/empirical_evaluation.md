@@ -100,6 +100,34 @@ spare residency headroom or absence of driver paging. Large JSON patch handling
 contributes to the HTTP tail; the HTTP figures are not the pure-decode parity rates.
 The final qualification report records any later sustained rerun separately.
 
+## Final sustained signoff
+
+The final report includes 200 CPU pytest passes (66 skips), 261 native pytest
+passes (5 skips), 189 unittest passes (5 skips), and four isolated real-weight
+intent/bundle/CLI/HTTP passes. Installed CLI help and the mock CPU serving command
+also pass with CUDA hidden. These modes overlap; their counts are not unique tests.
+
+The first sustained local attempt failed eight-ring cold p99 stability despite
+zero drift. Repeating the entire local suite with unchanged code, settings and
+gates passed. Both attempts remain embedded in the JSON signoff. The latest
+16-ring serving/cold rates are 3,844.88/2,047.27 req/s; the first attempt measured
+4,018.80/1,969.94. This spread limits claims about a repeatable serving speedup.
+
+The original decoder from `590af28`, using the current native backend and the same
+64-token/four-trial harness, measured Graph/NREM medians of 59.48/59.55 end-to-end
+tok/s versus 59.52/59.86 on the branch. Trial ranges overlap. Graph p99 was
+19.411/19.383 ms (original/branch); NREM p99 was 21.076/17.648 ms. This isolates
+Python decoder changes and does not benchmark the original native backend. Neither
+run reproduces the historical absolute 64.5 end-to-end rate.
+
+Final two-layer rank-1/4/8 Graph/NREM rates are 63.01/60.90, 61.22/60.74, and
+59.78/59.51 tok/s. The final HTTP rank-4/8 fresh/reused TTFT values are
+711.45/149.34 and 661.28/136.03 ms; server-token p50/p99 values are 39.48/57.98
+and 36.96/90.85 ms. Median turn rates are 30.19/30.09 tok/s. These later HTTP
+figures are slower than the earlier qualification table; both are observations,
+not service guarantees. Every measured session close still has raw zero drift;
+owned peak remains 5,535,798,272 bytes and WDDM device-used remains saturated.
+
 ## Timing and memory boundaries
 
 Client TTFT is the first nonempty content delta received, including HTTP handling,
@@ -152,3 +180,8 @@ Run artifacts live under ignored per-run directories; the final signoff embeds
 stage data. CI targets Ubuntu/Windows Python 3.11 with CUDA hidden, runs pytest
 (including real localhost mock health/completion/SSE checks), both CLI help commands
 and the scripted mock serving demo. It cannot certify native hardware behavior.
+
+The final signoff driver now includes CPU/native discovery, isolated real-weight
+intent/bundle/CLI/HTTP tests, both CLI help commands, and both new benchmark stages.
+Its subprocess environment clears inherited real-weight opt-ins for general discovery
+to avoid keeping a parent checkpoint alive while a CLI subprocess loads another.

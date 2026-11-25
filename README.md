@@ -155,7 +155,9 @@ Remove-Item Env:MOE2COUNCIL_TEST_REAL_WEIGHTS -ErrorAction SilentlyContinue
 `MOE2COUNCIL_TEST_REAL_WEIGHTS=1` enables cached-weight intent, bundle, CLI and HTTP
 tests. Run real-weight tests in isolated processes when combining parent-process
 models with CLI subprocess models on a 6 GB GPU. `--quick` on the validation driver
-is a smoke profile, not sustained qualification.
+is a smoke profile, not sustained qualification. The driver runs CPU/native discovery,
+isolated real-weight intent/bundle/CLI/HTTP tests, both CLI help commands, the sustained
+local suite, and the bundle and HTTP multi-session benchmarks in separate processes.
 
 Evidence and scope: [hardware signoff](benchmarks/final_hardware_signoff.md),
 [raw report](benchmarks/final_hardware_signoff.json),

@@ -262,6 +262,7 @@ class RealWeightHTTPTest(unittest.TestCase):
         engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(
             capacity=128, regions=1, device="cuda", backend="native", rank=4,
             target_layers=(-2, -1), trigger_mode="always"))
+        self.assertEqual(engine.backend, "native")
         server = CouncilHTTPServer(("127.0.0.1", 0), engine, model_id=model_id)
         thread = Thread(target=server.serve_forever, kwargs=dict(poll_interval=.01), daemon=True)
         thread.start()

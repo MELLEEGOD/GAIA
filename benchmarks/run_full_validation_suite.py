@@ -33,6 +33,15 @@ def unittest_counts(output):
     return counts
 
 
+def pytest_counts(output):
+    summaries = re.findall(r"^=+ (.+) in [^\r\n]+ =+$", output, re.MULTILINE)
+    if not summaries:
+        raise ValueError("Missing pytest summary")
+    counts = {key: int(value) for value, key in re.findall(r"(\d+) (passed|skipped|failed|error|errors)", summaries[-1])}
+    counts["successful"] = counts.get("passed", 0) > 0 and not any(counts.get(key, 0) for key in ("failed", "error", "errors"))
+    return counts
+
+
 def zero_drift(values):
     return set(values) == {"allocated", "reserved", "device_used"} and all(value == 0 for value in values.values())
 
@@ -47,6 +56,31 @@ def benchmark_passes(name, data):
                 and len(sessions) == 2
                 and all(len(session["turns"]) == 3 and session["strict_zero_drift"] is True
                         and zero_drift(session["drift_after_close"]) for session in sessions))
+    if name in ("bundles", "full_model"):
+        expected = {"1", "4", "8"} if name == "bundles" else {"4", "8"}
+        if data["status"] != "PASS" or set(data["ranks"]) != expected:
+            return False
+        for rank in data["ranks"].values():
+            if not rank["summary"]["passed"]:
+                return False
+            cases = rank["runs"] if name == "bundles" else rank["trials"]
+            if not cases or not all(case["strict_zero_drift"] and zero_drift(case["drift_after_close"]) for case in cases):
+                return False
+            if name == "bundles":
+                if {case["mode"] for case in cases} != {"graph", "nrem"}:
+                    return False
+                if not all(case["same_graph"] and case["final_logits_repeat_exact"] and case["alternative_logits_delta_l2"] > 0 for case in cases):
+                    return False
+            else:
+                for case in cases:
+                    if not (case["under_device_ceiling"] and case["tracked_owned_peak_bytes"] <= case["device_capacity_bytes"] and len(case["turns"]) == 6):
+                        return False
+                    for row in case["turns"]:
+                        if not (row["same_kernel_graph_and_storage"] and row["prefix_preserved"] and row["final_logits_repeat_exact"]
+                                and row["alternative_logits_delta_l2"] > 0 and row["consumed_markers"] == [row["published_version"]] * 2
+                                and (row["turn"] == 1 or row["cached_tokens"] > 0)):
+                            return False
+        return True
     results = data["results"]
     if set(results) != {"serving", "cold", "decode"}:
         raise ValueError("Missing local benchmark suites")
@@ -64,6 +98,10 @@ def markdown(report):
              "| Stage | Status | Exit code | Seconds |", "| --- | --- | ---: | ---: |"]
     for name, stage in report["stages"].items():
         lines.append(f"| {name} | {stage['status']} | {stage['returncode']} | {stage['seconds']:.2f} |")
+    for name, stage in report["stages"].items():
+        for attempt in stage.get("previous_attempts", []):
+            lines.extend(("", f"Prior {name} attempt: **{attempt['status']}**, exit {attempt['returncode']}; "
+                          f"{attempt.get('retry_reason', 'see retained raw evidence')}. Raw data remain embedded in JSON."))
     tests = report["stages"].get("tests", {}).get("counts")
     if tests:
         lines.extend(("", "## Unittest discovery", "", ", ".join(f"{key}: {tests[key]}" for key in
@@ -88,8 +126,35 @@ def markdown(report):
             lines.extend(("", "## Decode", "", "| Mode | tok/s | p99 ms |", "| --- | ---: | ---: |"))
             for mode, row in decode.items():
                 lines.append(f"| {mode} | {row['median_tokens_per_second']:.3f} | {row['latency_ms']['p99']:.3f} |")
+    control = report.get("decoder_control")
+    if control:
+        lines.extend(("", "## Original-decoder control", "", control["scope"], ""))
+        for mode in ("graph", "nrem"):
+            row = control["data"]["summary"][mode]
+            lines.append(f"{mode}: {row['median_tokens_per_second']:.3f} end-to-end tok/s; {row['median_decode_tokens_per_second']:.3f} steady tok/s; p99 {row['latency_ms']['p99']:.3f} ms.")
+    for name, stage in report["stages"].items():
+        if "counts" in stage and name != "tests":
+            lines.extend(("", f"{name} test counts: {stage['counts']}."))
+    bundles = report["stages"].get("bundles", {}).get("data")
+    if bundles:
+        lines.extend(("", "## Live two-layer bundles", "", "| Rank | Graph/NREM tok/s | Graph/NREM p99 ms |", "| --- | ---: | ---: |"))
+        for rank, data in bundles["ranks"].items():
+            graph, nrem = (data["summary"][mode] for mode in ("graph", "nrem"))
+            lines.append(f"| {rank} | {graph['tokens_per_second']:.3f} / {nrem['tokens_per_second']:.3f} | {graph['p99_ms']:.3f} / {nrem['p99_ms']:.3f} |")
+    full_model = report["stages"].get("full_model", {}).get("data")
+    if full_model:
+        lines.extend(("", "## Interleaved HTTP/SSE sessions", "", "| Rank | Fresh/reused TTFT ms | Server token p50/p99 ms | Client chunk p99 ms | tok/s |", "| --- | ---: | ---: | ---: | ---: |"))
+        details = []
+        for rank, data in full_model["ranks"].items():
+            row = data["summary"]
+            timing = row["server_token_latency_ms"]
+            lines.append(f"| {rank} | {row['fresh_session_ttft_ms']:.3f} / {row['reused_session_ttft_ms']:.3f} | {timing['p50']:.3f} / {timing['p99']:.3f} | {row['client_chunk_latency_ms']['p99']:.3f} | {row['median_turn_tokens_per_second']:.3f} |")
+            for trial in data["trials"]:
+                details.append(f"Rank {rank}: drift {trial['drift_after_close']}; owned peak {trial['tracked_owned_peak_bytes']} / {trial['device_capacity_bytes']} bytes; device-used saturated: {trial['device_used_saturated']}.")
+        lines.extend(("", *details))
     lines.extend(("", "## Evidence and limits", "", f"Per-run evidence: `{report['run_directory']}`.",
-                  "Unittest discovery only; skips are reported and pytest-only test functions are not executed.",
+                  "CPU pytest, native pytest/unittest, and isolated real-weight tests are included; skips are reported.",
+                  "WDDM device-used saturation cannot exclude paging; full-model owned peak budgets are reported separately.",
                   "Batch TTFT means complete-result visibility; batch per-token ITL is not observable.",
                   "Serving rates are slab-projection requests, not concurrent full-model requests.",
                   "Strict memory checks use raw post-close drift, never the post-GC diagnostic.", ""))
@@ -129,6 +194,7 @@ def main(argv=None):
                MOE2COUNCIL_TEST_NATIVE="1", CUDA_VISIBLE_DEVICES="0", TORCH_CUDA_ARCH_LIST="7.5",
                TORCH_EXTENSIONS_DIR=str(BENCHMARKS / "native_test_extensions"),
                HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+    env.pop("MOE2COUNCIL_TEST_REAL_WEIGHTS", None)
     report = dict(created_utc=datetime.now(timezone.utc).isoformat(), profile="quick_smoke" if args.quick else "sustained",
                   status="RUNNING", run_directory=str(run_directory), stages={})
     streaming_dir, local_dir = run_directory / "streaming", run_directory / "local"
@@ -139,6 +205,22 @@ def main(argv=None):
         ("local", [sys.executable, "benchmarks/run_local_rtx2060.py", "--output-dir", str(local_dir)]
          + (["--windows", "2", "--window-seconds", "1", "--trials", "2"] if args.quick else []), local_dir / "summary.json"),
     ]
+    commands = [
+        ("cpu_pytest", [sys.executable, "-m", "pytest", "tests"], None),
+        ("native_pytest", [sys.executable, "-m", "pytest", "tests"], None),
+        *commands,
+        *[("real_" + name, [sys.executable, "-m", "pytest", path], None) for name, path in (
+            ("intent", "tests/test_intent_decode.py::IntentGraphParityTest::test_real_qwen_intent_logits"),
+            ("bundles", "tests/test_adapter_bundles.py::NativeAdapterBundleTest::test_real_live_multi_layer_rank_four_and_eight"),
+            ("cli", "tests/test_serve_council_demo.py::ServeCouncilDemoTest::test_real_cuda_native_streaming_two_turns"),
+            ("http", "tests/test_http_server.py::RealWeightHTTPTest::test_real_json_sse_abort_and_zero_drift"))],
+        ("cli_help", [sys.executable, "-m", "examples.serve_council", "--help"], None),
+        ("http_help", [sys.executable, "-m", "moe2council.http_server", "--help"], None),
+        *[(name, [sys.executable, "benchmarks/" + script, "--output-dir", str(run_directory / name)]
+           + (options if args.quick else []), run_directory / name / "summary.json") for name, script, options in (
+               ("bundles", "benchmark_adapter_bundles.py", ["--tokens", "40", "--trials", "2"]),
+               ("full_model", "benchmark_full_model_sessions.py", ["--tokens", "32", "--trials", "1"]))],
+    ]
     save_report(report, run_directory)
     for name, command, artifact in commands:
         log_path = run_directory / f"{name}.log"
@@ -148,11 +230,24 @@ def main(argv=None):
         started = perf_counter()
         try:
             with log_path.open("w", encoding="utf-8") as log:
-                completed = subprocess.run(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=3600)
+                stage_env = env.copy()
+                if name == "cpu_pytest":
+                    stage_env.pop("MOE2COUNCIL_TEST_NATIVE", None)
+                    stage_env.update(CUDA_VISIBLE_DEVICES="", PYTORCH_NVML_BASED_CUDA_CHECK="1")
+                if name.startswith("real_"):
+                    stage_env["MOE2COUNCIL_TEST_REAL_WEIGHTS"] = "1"
+                completed = subprocess.run(command, cwd=ROOT, env=stage_env, stdout=log, stderr=subprocess.STDOUT, timeout=3600)
             stage["returncode"] = completed.returncode
             if name == "tests":
                 stage["counts"] = unittest_counts(log_path.read_text(encoding="utf-8", errors="replace"))
                 passed = stage["counts"]["successful"] and completed.returncode == 0
+            elif artifact is None:
+                output = log_path.read_text(encoding="utf-8", errors="replace")
+                if name.endswith("help"):
+                    passed = completed.returncode == 0 and "usage:" in output.lower()
+                else:
+                    stage["counts"] = pytest_counts(output)
+                    passed = stage["counts"]["successful"] and completed.returncode == 0
             else:
                 stage["artifact"] = str(artifact)
                 data = json.loads(artifact.read_text(encoding="utf-8"))
