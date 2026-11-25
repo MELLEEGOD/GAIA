@@ -146,6 +146,14 @@ class StructuredEngineTest(unittest.TestCase):
         full = self.engine.generate(GenerationRequest(input_ids=torch.tensor([[65, 66] + first.tokens + [67]]), session_id='b', **options))
         self.assertEqual(turn.tokens, full.tokens)
 
+    def test_extreme_finite_sampling_keeps_constrained_probabilities_valid(self):
+        from moe2council import GenerationRequest
+        for params in (dict(temperature=1e300), dict(temperature=.7, top_p=1e-300)):
+            result = self.engine.generate(GenerationRequest(input_ids=torch.tensor([[65]]), max_new_tokens=24,
+                response_format=dict(type='json_object'), logprobs=True, top_logprobs=3, **params))
+            self.assertIsInstance(json.loads(result.text), dict)
+            self.assertTrue(all(math.isfinite(row['logprob']) for row in result.logprobs))
+
     def test_schema_and_impossible_budget_rejected_before_slot_allocation(self):
         from moe2council import GenerationRequest
         for options in (dict(response_format=FORMAT, max_new_tokens=1),
@@ -195,7 +203,7 @@ class StructuredEngineTest(unittest.TestCase):
 
 @unittest.skipUnless(torch.cuda.is_available() and os.getenv('MOE2COUNCIL_TEST_NATIVE') == '1', 'Native CUDA opt-in')
 class NativeStructuredTest(unittest.TestCase):
-    def check_model(self, real=False):
+    def check_model(self, real=False, sampling_options=None):
         from moe2council import CouncilEngine, CouncilEngineConfig, GenerationRequest
         from benchmarks.benchmark_streaming_sessions import memory, drift
         from transformers import Qwen2ForCausalLM
@@ -226,9 +234,11 @@ class NativeStructuredTest(unittest.TestCase):
             def cycle():
                 results = []
                 for index, fmt in enumerate(formats):
+                    options = dict(temperature=.7, top_p=.9, top_k=40, seed=13 + index,
+                        frequency_penalty=.2, presence_penalty=.1, logprobs=True, top_logprobs=3)
+                    options.update(sampling_options or {})
                     request = GenerationRequest(input_ids=ids, max_new_tokens=64, session_id='json', response_format=fmt,
-                        temperature=.7, top_p=.9, top_k=40, seed=13 + index, frequency_penalty=.2,
-                        presence_penalty=.1, logprobs=True, top_logprobs=3)
+                                                **options)
                     result = engine.generate(request)
                     self.assertTrue(conforms(json.loads(result.text), response_schema(fmt)), result.text)
                     self.assertEqual(result.finish_reason, 'stop')
@@ -257,6 +267,9 @@ class NativeStructuredTest(unittest.TestCase):
 
     def test_tiny_native_schema_logprobs_and_zero_drift(self):
         self.check_model()
+
+    def test_tiny_native_extreme_sampling_masks_and_zero_drift(self):
+        self.check_model(sampling_options=dict(temperature=1e300, top_p=1e-300))
 
     @unittest.skipUnless(os.getenv('MOE2COUNCIL_TEST_REAL_WEIGHTS') == '1', 'Cached real-weight opt-in')
     def test_real_schema_json_object_graphs_logprobs_and_zero_drift(self):

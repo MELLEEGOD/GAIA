@@ -68,7 +68,7 @@ requests without recapture. Stop-prefix holdback prevents partial stop strings
 from escaping SSE. `finish_reason` is `stop` or `length`.
 With `stream_options: {"include_usage": true}`, SSE sends the terminal finish
 chunk, then a usage chunk with `choices: []`, then `[DONE]`.
-Tools, beam search, continuous batching and authentication are not implemented.
+Beam search, continuous batching and authentication are not implemented.
 
 `response_format={"type":"json_object"}` constrains generation to a JSON object.
 For typed fields, use a strict schema, for example:
@@ -82,7 +82,7 @@ body.update(max_completion_tokens=64, response_format={
 
 The supported subset includes objects, properties/required, boolean
 `additionalProperties`, strings, enums, integers/numbers, booleans, null, arrays
-and nullable type lists. Unsupported keywords are rejected. Masking uses exact
+and nullable type lists, plus standalone `anyOf` unions. Unsupported keywords are rejected. Masking uses exact
 token bytes after the graph forward and reserves enough tokens to complete the
 JSON value. Impossible budgets and text `stop` combined with JSON constraints
 return 400; successful constrained completions finish with `stop` and valid JSON.
@@ -99,6 +99,26 @@ The HTTP CLI's random `--mock` model now uses 256 byte tokens so JSON can be tes
 without a GPU. The word-token demo/library mock remains unchanged. Old 32-token
 HTTP mock checkpoints must be regenerated for this mock architecture; real Qwen
 checkpoint format and vocabulary are unchanged.
+
+Chat accepts standard function `tools` and `tool_choice` (`none`, `auto`,
+`required`, or a named function). Qwen's chat template receives the definitions;
+required/named calls constrain both the function name and its corresponding
+argument schema. Automatic calls parse Qwen `<tool_call>` envelopes and validate
+arguments before reporting a successful call. Responses use `message.tool_calls`,
+stable `call_...` IDs and `finish_reason="tool_calls"`; SSE emits incremental
+`delta.tool_calls` entries with an index and argument fragments.
+
+Append the returned assistant message, then a `role="tool"` message with the
+matching `tool_call_id` and text result, to continue a tool loop. History arguments
+are parsed into objects before rendering Qwen's template, avoiding double encoding.
+The server returns calls for the client to execute; it never executes functions.
+Function parameter schemas use the supported subset above. Up to 128 definitions
+and eight generated/history calls per message are accepted, subject to schema,
+64 KiB tool-JSON and context limits. Missing/duplicate response IDs, invalid schemas
+and unknown forced functions are rejected. Malformed generated calls fail rather
+than returning executable-looking invalid arguments.
+When JSON content formatting accompanies `auto`, it constrains a content response;
+required/named calls use their argument schema instead of the content format.
 
 `X-Council-Session` retains a session between requests. Send the complete messages
 on each HTTP turn: the server reuses KV only when the encoded prefix matches the

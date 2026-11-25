@@ -131,7 +131,7 @@ preserves immediate rejection. Queued disconnects are checked every 25 ms.
 Only the dedicated admission exception maps to 429. Busy checkpoint controls and
 other unavailable resources return 503; they do not masquerade as queue rejection.
 
-The API supports text-only JSON/SSE chat, model listing, health, telemetry and
+The API supports text and function-call JSON/SSE chat, model listing, health, telemetry and
 asynchronous bundle jobs. It validates JSON/body size and request types before
 inference. `X-Council-Session` retains KV. The server encodes the full transcript
 and appends only a matching uncached suffix; incompatible prefixes close/reset
@@ -188,7 +188,7 @@ excludes NaN/Infinity and conservatively bounds floating exponents/digits so ord
 client parsers produce finite floats; finite enum literals retain their values.
 
 Every admitted token leaves a grammar prefix with an encodable completion within
-the remaining budget. A minimum-completion plan closes the value when necessary;
+the remaining budget. A conservative short completion plan closes the value when necessary;
 it samples constrained model tokens rather than appending text after generation.
 Budgets too small for the schema fail before slot admission. Structured requests
 cannot use text stops that would truncate JSON, and terminate once the value is
@@ -200,6 +200,32 @@ retains one CPU vocabulary trie; no extra model or attention slot is created.
 The HTTP mock uses a byte vocabulary; its checkpoint architecture differs from
 the legacy word mock. Default real-model decoding and checkpoints retain their
 existing architecture.
+
+## Function calling
+
+`tool_calls.py` validates function definitions, choices and conversation pairing
+before admission. SDK history argument strings become parsed objects for Qwen's
+cached template, which itself serializes them with `tojson`. Tool response IDs
+must match unanswered assistant calls. Ordinary content remains text-only.
+The byte mock renders compact tool definitions/envelopes; the real model uses its
+own installed chat template. No function is executed by this server.
+
+Named/required calls prefill `<tool_call>` and constrain a JSON envelope with a
+known name and its matching argument object. A standalone `anyOf` schema union
+supports required selection among functions with different parameter schemas.
+Auto mode accepts natural text or Qwen tags; raw UTF-8 decoding preserves token
+boundaries instead of waiting for word streaming. Tag prefixes are withheld and
+closing tags inside JSON strings are treated as data. Stable call IDs appear once
+in initial deltas, and subsequent argument deltas append without repetition.
+Noncanonical field order is buffered until it can be safely parsed. Final parsing
+rejects duplicate keys, non-finite data, unknown functions, invalid argument
+schemas and incomplete calls; a streaming failure emits an error rather than a
+successful tool finish. Pure formatting whitespace around calls is suppressed.
+Tool JSON is bounded at 64 KiB, calls at eight per message/response, and definitions
+at 128 subject to the shared schema-node/context caps. JSON response formatting
+with auto constrains content; forced tools own their argument grammar. Logical
+session reuse still requires exact templated prefixes, so a changed representation
+may cause a safe full-transcript prefill.
 
 ## Text routing and checkpoint transactions
 

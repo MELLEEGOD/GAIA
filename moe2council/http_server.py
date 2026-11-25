@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +26,7 @@ from core.wake_sleep import NREMKnowledgeSeedingWorker
 from .sampling import SamplingConfig, StopBuffer, stopped_text, validate_stop
 from .http_observability import DASHBOARD, ServerMetrics
 from .council_runtime import CouncilEngine, CouncilEngineConfig, GenerationRequest
+from .tool_calls import ToolPlan, ToolCallStream
 
 logger = logging.getLogger(__name__)
 MAX_BODY_BYTES = 8 * 1024 * 1024
@@ -318,11 +320,8 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
 
     def _chat(self, body):
         engine = self.server.engine
-        messages = body.get("messages")
-        if (not isinstance(messages, list) or not messages
-                or any(not isinstance(message, dict) or message.get("role") not in ("system", "developer", "user", "assistant")
-                       or not isinstance(message.get("content"), str) for message in messages)):
-            raise ValueError("Use nonempty messages with text content and supported roles")
+        plan = ToolPlan(body.get('tools'), body.get('tool_choice'))
+        messages = plan.messages(body.get('messages'))
         count = body.get("max_completion_tokens", body.get("max_tokens", engine.config.max_new_tokens))
         if type(count) is not int or count < 1 or type(body.get("stream", False)) is not bool:
             raise ValueError("Use a positive integer max_tokens and boolean stream")
@@ -374,13 +373,13 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
         self.server.metrics.increment("requests")
         self.server.admit(self._disconnected)
         try:
-            future = self.server.inference_worker.submit(self._generate_chat, body, messages, count, intent_args, persistent, received)
+            future = self.server.inference_worker.submit(self._generate_chat, body, messages, count, intent_args, persistent, received, plan)
         except BaseException:
             self.server.finish_generation()
             raise
         future.result()
 
-    def _generate_chat(self, body, messages, count, intent_args, persistent, received):
+    def _generate_chat(self, body, messages, count, intent_args, persistent, received, plan):
         # A stable inference thread also owns reusable CUDA/cuBLAS workspaces.
         engine = self.server.engine
         session_id = persistent or "http-" + uuid4().hex
@@ -389,7 +388,15 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
         outcome = "requests_failed"
         token_times = []
         try:
-            full_ids = engine.tokenizer.apply_chat_template(messages, add_generation_prompt=True, return_tensors="pt")
+            def template(rows, generation):
+                options = dict(add_generation_prompt=generation, return_tensors='pt')
+                if plan.active:
+                    options['tools'] = plan.tools
+                return engine.tokenizer.apply_chat_template(rows, **options)
+            full_ids = template(messages, True)
+            if plan.forced:
+                suffix = engine.tokenizer.encode('<tool_call>\n', return_tensors='pt', add_special_tokens=False)
+                full_ids = torch.cat((full_ids, suffix), dim=1)
             full = full_ids[0].tolist()
             previous = self.server._prefixes.get(session_id, [])
             if session_id not in engine._sessions or full[:len(previous)] != previous or len(full) <= len(previous):
@@ -404,17 +411,23 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                         break
                     leading.append(message)
                 if leading:
-                    candidate = engine.tokenizer.apply_chat_template(leading, add_generation_prompt=False,
-                                                                     return_tensors="pt")[0].tolist()
+                    candidate = template(leading, False)[0].tolist()
                     if len(candidate) < len(full) and full[:len(candidate)] == candidate:
                         shared = candidate
             request = GenerationRequest(input_ids=delta, max_new_tokens=count, session_id=session_id,
                                         **intent_args, **{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body},
                                         stop=body.get("stop"), shared_prefix=shared,
-                                        response_format=body.get('response_format'),
+                                        response_format=plan.response_format() if plan.forced else body.get('response_format'),
                                         prompt_cache_key=body.get("prompt_cache_key"))
             completion_id, created = "chatcmpl-" + uuid4().hex, int(time.time())
             tokens = []
+            # With constrained content, auto may return JSON; required/named tools own their argument constraint.
+            from .structured_output import TokenVocabulary, response_schema
+            call_stream = ToolCallStream(plan) if plan.active and (plan.forced or response_schema(body.get('response_format')) is None) else None
+            if call_stream is not None and engine._token_vocabulary is None:
+                engine._token_vocabulary = TokenVocabulary(engine.tokenizer, engine.model.config.vocab_size)
+            if call_stream is not None and not engine._token_vocabulary.exact_bytes:
+                raise ValueError('Tool chat requires a byte-level tokenizer')
 
             def envelope(choices, **kwargs):
                 return dict(id=completion_id, object="chat.completion.chunk" if body.get("stream") else "chat.completion",
@@ -472,10 +485,30 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                 decoder = TextStreamer(engine.tokenizer, skip_prompt=False, skip_special_tokens=True,
                                        clean_up_tokenization_spaces=False)
                 decoder.on_finalized_text = lambda text, stream_end=False: text_chunks.append(text)
+                byte_decoder = codecs.getincrementaldecoder('utf-8')(errors='replace') if call_stream else None
+
+                def emit_actions(actions, records=None):
+                    for action in actions:
+                        if 'content' in action:
+                            visible = stop_buffer.feed(action['content'])
+                            action = dict(content=visible) if visible else {}
+                        if action or records is not None:
+                            chunk(action, records=records)
+                            records = None
+                    if records is not None:
+                        chunk({}, records=records)
+
                 for token in chain((first,), iterator):
                     if self.server.closing.is_set():
                         raise RuntimeError("Server is shutting down")
                     tokens.append(token)
+                    if call_stream:
+                        text = byte_decoder.decode(engine._token_vocabulary.pieces[token] or b'')
+                        emit_actions(call_stream.feed(text), [request.logprob_records[-1]] if request.logprobs else None)
+                        if not text:
+                            self.wfile.write(b': keep-alive\n\n')
+                            self.wfile.flush()
+                        continue
                     decoder.put(torch.tensor([token]))
                     if not any(text_chunks):
                         # SSE comments detect disconnects even while a word/UTF-8 sequence is buffered.
@@ -486,7 +519,11 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                         chunk(dict(content=visible) if visible else {},
                               records=[request.logprob_records[-1]] if request.logprobs else None)
                     text_chunks.clear()
-                decoder.end()
+                if call_stream:
+                    emit_actions(call_stream.feed(byte_decoder.decode(b'', final=True)))
+                    emit_actions(call_stream.finish())
+                else:
+                    decoder.end()
                 for text in text_chunks:
                     visible = stop_buffer.feed(text)
                     if visible:
@@ -496,7 +533,7 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                     chunk(dict(content=remaining))
                 if not persistent:
                     self.server.close_session(session_id)
-                chunk({}, request.finish_reason or ("length" if len(tokens) == count else "stop"))
+                chunk({}, 'tool_calls' if call_stream and call_stream.calls else request.finish_reason or ("length" if len(tokens) == count else "stop"))
                 options = body.get("stream_options") or {}
                 if isinstance(options, dict) and options.get("include_usage"):
                     self._sse(envelope([], usage=usage()))
@@ -505,9 +542,22 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                 tokens = list(iterator)
                 text = stopped_text(engine.tokenizer, tokens, validate_stop(request.stop))[0] if request.stop else engine.tokenizer.decode(
                     tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
+                calls = []
+                if call_stream:
+                    raw = engine.tokenizer.decode(tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
+                    call_stream.feed(raw)
+                    call_stream.finish()
+                    visible = call_stream.content
+                    if request.stop:
+                        held = StopBuffer(validate_stop(request.stop))
+                        visible = held.feed(visible) + held.finish()
+                    text, calls = visible or None, call_stream.calls
                 if not persistent:
                     self.server.close_session(session_id)
-                choice = dict(index=0, message=dict(role="assistant", content=text), finish_reason=request.finish_reason)
+                message = dict(role='assistant', content=text)
+                if calls:
+                    message['tool_calls'] = calls
+                choice = dict(index=0, message=message, finish_reason='tool_calls' if calls else request.finish_reason)
                 if request.logprobs:
                     choice['logprobs'] = dict(content=request.logprob_records, refusal=None)
                 self._json(200, envelope([choice], usage=usage()))

@@ -41,6 +41,8 @@ def conforms(value, schema, _depth=0):
     if isinstance(value, dict) and any(not isinstance(key, str) for key in value):
         return False
     kinds = schema.get('type', TYPES)
+    if 'anyOf' in schema and not any(conforms(value, child, _depth) for child in schema['anyOf']):
+        return False
     kinds = (kinds,) if isinstance(kinds, str) else kinds
     kind = ('null' if value is None else 'boolean' if type(value) is bool else
             'object' if isinstance(value, dict) else 'array' if isinstance(value, list) else
@@ -91,9 +93,19 @@ class Schema:
     def add(self, schema, depth=0):
         if not isinstance(schema, dict) or depth >= MAX_DEPTH or len(self.nodes) >= 256:
             raise ValueError('Use schema objects with depth <16 and at most 256 nodes')
-        allowed = {'type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'description', 'title'}
+        allowed = {'type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'description', 'title', 'anyOf'}
         if set(schema) - allowed:
             raise ValueError('Unsupported JSON Schema keywords: ' + ', '.join(sorted(set(schema) - allowed)))
+        if 'anyOf' in schema:
+            choices = schema['anyOf']
+            if (set(schema) - {'anyOf', 'description', 'title'} or not isinstance(choices, list)
+                    or not 1 <= len(choices) <= 128):
+                raise ValueError('anyOf must be a standalone union of 1..128 schema objects')
+            index = len(self.nodes)
+            node = dict(anyOf=())
+            self.nodes.append(node)
+            node['anyOf'] = tuple(self.add(child, depth + 1) for child in choices)
+            return index
         kinds = schema.get('type', TYPES)
         kinds = (kinds,) if isinstance(kinds, str) else kinds
         if not isinstance(kinds, (list, tuple)) or not 1 <= len(kinds) <= len(TYPES) or any(kind not in TYPES for kind in kinds):
@@ -131,6 +143,8 @@ class Schema:
 
     def witness(self, sid):
         node = self.nodes[sid]
+        if 'anyOf' in node:
+            return min((self.witness(child) for child in node['anyOf']), key=len)
         if node['enum']:
             return min(node['enum'], key=len)
         choices = []
@@ -219,7 +233,7 @@ class JSONConstraint:
         self.state = self.closure(((('v', self.schema.root, 0),),))
         self.forced = ()
         if len(self.plan(self.state)) > budget:
-            raise ValueError('max_completion_tokens is too small to finish this schema')
+            raise ValueError('max_completion_tokens is too small for this schema completion plan')
 
     def closure(self, stacks):
         queue, seen, result = list(stacks), set(), set()
@@ -237,7 +251,9 @@ class JSONConstraint:
             if kind == 'v':
                 sid, depth = task[1:]
                 node = self.schema.nodes[sid]
-                if node['enum']:
+                if 'anyOf' in node:
+                    branches = [(('v', child, depth),) for child in node['anyOf']]
+                elif node['enum']:
                     branches = [(('lit', word),) for word in node['enum']]
                 else:
                     for value_type in node['kinds']:

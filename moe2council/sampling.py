@@ -119,7 +119,8 @@ class TokenSampler:
             token = scores.argmax(-1)
         else:
             scores.sub_(scores.max(-1, keepdim=True).values)
-            scores.div_(max(config.temperature, torch.finfo(scores.dtype).tiny))
+            limit = torch.finfo(scores.dtype)
+            scores.div_(min(max(config.temperature, limit.tiny), limit.max))
             if config.top_k:
                 cutoff = scores.topk(min(config.top_k, scores.shape[-1])).values[:, -1:]
                 scores.masked_fill_(scores < cutoff, -float("inf"))
@@ -129,6 +130,7 @@ class TokenSampler:
                 cumulative = probabilities.cumsum(-1)
                 # Retain the token that crosses the threshold, including the top token.
                 remove = cumulative - probabilities >= config.top_p
+                remove[:, 0] = False
                 ordered.masked_fill_(remove, -float("inf"))
                 scores.scatter_(1, indices, ordered)
             # Exponential races implement categorical sampling without multinomial's

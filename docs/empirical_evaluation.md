@@ -8,6 +8,24 @@ Qwen2.5-1.5B-Instruct, plus explicitly identified synthetic projection probes.
 
 ## Workloads and proof
 
+### v4 tool-calling qualification
+
+CPU socket tests cover forced and automatic calls, incremental argument assembly,
+tool responses and history validation. Parser tests split envelopes at every
+character, including escaped quotes and closing-tag text inside JSON strings.
+The isolated real Qwen rank-4/two-layer test completed eight forced JSON/SSE calls
+with correct arguments, stable call IDs, unchanged graph/pointers and zero raw
+allocated/reserved/device-used drift (20.75 seconds including model load).
+
+CPU discovery passed 261 tests (91 skipped); native discovery passed 337
+(13 skipped), followed by three focused native passes for structured/sampled
+decode, including extreme finite temperature and nucleus settings. The latter
+checks cover a float32 overflow/underflow fix in post-forward sampling.
+Sustained serving, cold admission and decode passed; Graph/NREM median end-to-end
+rates were 63.19/63.93 tok/s, with zero missed deadlines. These milestone checks
+do not replace the pending full v4 qualification. Functions are returned to the
+client for execution; the server does not execute them.
+
 ### v4 structured-output qualification
 
 The schema masker was checked with byte-level syntax/UTF-8 boundary cases and 60
