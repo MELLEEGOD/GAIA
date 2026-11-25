@@ -39,6 +39,7 @@ class ServerMetrics:
         gauges = dict(queue_depth=queue_depth, active_requests=int(status["generating"]),
                       active_sessions=cache["active_sessions"], offloaded_sessions=cache["offloaded_sessions"],
                       host_bytes=cache["host_bytes"], resident_rings=len(status["resident_rings"]),
+                      host_compression_ratio=cache["host_compression_ratio"], host_saved_bytes=cache["host_saved_bytes"],
                       leased_rings=len(status["leased_rings"]), decode_tokens_per_second=rate)
         gauges.update({"vram_" + name + "_bytes": value for name, value in status["vram_bytes"].items()})
         for name, value in gauges.items():

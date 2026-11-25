@@ -79,6 +79,26 @@ class HTTPServerTest(unittest.TestCase):
         self.assertEqual(telemetry["resident_rings"], [0, 1])
         self.assertEqual(telemetry["vram_bytes"], dict(allocated=0, reserved=0, device_used=0))
 
+    def test_prompt_cache_key_namespaces_and_compression_metrics(self):
+        messages = [dict(role='system', content='Keep this prefix'), dict(role='user', content='Hello')]
+        for key in ('a', 'b', 'a'):
+            status, _, result = self.request('POST', '/v1/chat/completions', dict(
+                model='test-qwen', messages=messages, max_tokens=2, prompt_cache_key=key))
+            self.assertEqual(status, 200)
+        self.idle()
+        cache = self.server.status()['session_cache']
+        self.assertEqual(cache['prefix_hits'], 1)
+        self.assertEqual(cache['prefix_misses'], 2)
+        connection = self.connect()
+        try:
+            connection.request('GET', '/metrics')
+            text = connection.getresponse().read().decode()
+            self.assertIn('council_host_compression_ratio 1.0', text)
+            self.assertIn('council_host_saved_bytes 0', text)
+        finally:
+            connection.close()
+        self.assertEqual(self.request('POST', '/v1/chat/completions', self.completion(prompt_cache_key=42))[0], 400)
+
     def test_sse_matches_batch_and_ends_done_with_usage(self):
         expected = self.request("POST", "/v1/chat/completions", self.completion())[2]
         self.idle()

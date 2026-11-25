@@ -25,6 +25,7 @@ The default address is `127.0.0.1:8000`. Flags include `--host`, `--port`,
 `--mock`, `--device`, `--backend`, `--model`, `--rank {1,4,8}` and
 `--target-layers`, `--auto-intent`, `--max-active-sessions` (1),
 `--max-offloaded-sessions` (8), `--max-host-bytes` (268435456),
+`--kv-offload-dtype {fp16,int8}` (fp16),
 `--max-queue` (8), `--queue-timeout` (30 seconds), `--checkpoint-dir` and
 `--checkpoint`. Real mode reads `Qwen/Qwen2.5-1.5B-Instruct`, or `--model`,
 from `.model-cache/hub` with `local_files_only=True`. Populate the cache first;

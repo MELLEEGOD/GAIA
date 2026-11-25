@@ -134,6 +134,7 @@ public:
     }
     torch::Tensor position_table() { check(); return positions; }
     torch::Tensor context_storage() { check(); return context; }
+    torch::Tensor kv_storage() { check(); return kv; }
     torch::Tensor bank(int64_t layer, int64_t kind) {
         check();
         TORCH_CHECK(layer >= 0 && layer < kv.size(0) && (kind == 0 || kind == 1), "Invalid KV bank");
@@ -315,6 +316,7 @@ void bind_ring_pages(pybind11::module_& m) {
         .def(pybind11::init<int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, bool>())
         .def("position_table", &RegionalCache::position_table)
         .def("context_storage", &RegionalCache::context_storage)
+        .def("kv_storage", &RegionalCache::kv_storage)
         .def("bank", &RegionalCache::bank)
         .def("append_context", &RegionalCache::append_context)
         .def("project", &RegionalCache::project)

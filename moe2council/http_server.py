@@ -330,6 +330,9 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             raise ValueError("Only n=1 is supported")
         SamplingConfig(**{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body})
         validate_stop(body.get("stop"))
+        cache_key = body.get("prompt_cache_key")
+        if cache_key is not None and (not isinstance(cache_key, str) or not 1 <= len(cache_key) <= 128):
+            raise ValueError("prompt_cache_key must be a nonempty string of at most 128 characters")
         if "stream_options" in body and not isinstance(body["stream_options"], dict):
             raise ValueError("stream_options must be an object")
         if type(body.get("stream_options", {}).get("include_usage", False)) is not bool:
@@ -399,7 +402,8 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                         shared = candidate
             request = GenerationRequest(input_ids=delta, max_new_tokens=count, session_id=session_id,
                                         **intent_args, **{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body},
-                                        stop=body.get("stop"), shared_prefix=shared)
+                                        stop=body.get("stop"), shared_prefix=shared,
+                                        prompt_cache_key=body.get("prompt_cache_key"))
             completion_id, created = "chatcmpl-" + uuid4().hex, int(time.time())
             tokens = []
 
@@ -540,6 +544,7 @@ def main(argv=None):
     parser.add_argument("--max-active-sessions", type=int, default=1)
     parser.add_argument("--max-offloaded-sessions", type=int, default=8)
     parser.add_argument("--max-host-bytes", type=int, default=256 * 1024 * 1024)
+    parser.add_argument("--kv-offload-dtype", choices=("fp16", "int8"), default="fp16")
     parser.add_argument("--max-queue", type=int, default=8)
     parser.add_argument("--queue-timeout", type=float, default=30.0)
     parser.add_argument("--checkpoint-dir", type=Path, help="Sandbox directory for HTTP checkpoint controls")
@@ -562,6 +567,7 @@ def main(argv=None):
         capacity=512, regions=1, rank=args.rank, auto_intent=args.auto_intent, target_layers=args.target_layers,
         max_active_sessions=args.max_active_sessions, max_offloaded_sessions=args.max_offloaded_sessions,
         max_host_bytes=args.max_host_bytes,
+        kv_offload_dtype=args.kv_offload_dtype,
         device=args.device, backend=args.backend, trigger_mode="always",
         eos_token_ids=() if eos is None else tuple(eos) if isinstance(eos, list) else (eos,)))
     if args.checkpoint is not None:

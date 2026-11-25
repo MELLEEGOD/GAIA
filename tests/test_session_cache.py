@@ -122,6 +122,19 @@ class SessionCacheTest(unittest.TestCase):
         self.request("a")
         self.assertEqual(len(self.engine.session_cache.slots), 1)
 
+    def test_prompt_cache_key_namespaces_and_prioritizes_exact_prefixes(self):
+        self.request('a', shared_prefix=(1, 4), prompt_cache_key='tenant-a')
+        self.request('b', shared_prefix=(1, 4), prompt_cache_key='tenant-b')
+        self.assertEqual(self.engine.session_cache.hits, 0)
+        self.request('c', shared_prefix=(1, 4), prompt_cache_key='tenant-a')
+        self.assertEqual(self.engine.session_cache.hits, 1)
+        self.request('d', shared_prefix=(1, 4))
+        manager = self.engine.session_cache
+        self.ordered(manager._drop_prefix)
+        self.assertTrue(all(key[-1] is not None for key in manager.prefixes))
+        with self.assertRaisesRegex(ValueError, 'prompt_cache_key'):
+            self.request('bad', prompt_cache_key=[])
+
     def test_free_slot_reacquires_evicted_base_pages_without_recapture(self):
         self.request("a")
         slot = self.engine._sessions["a"]["kernel"]

@@ -8,6 +8,31 @@ Qwen2.5-1.5B-Instruct, plus explicitly identified synthetic projection probes.
 
 ## Workloads and proof
 
+### v4 INT8 host tier qualification
+
+Milestone-one tests retain one FP16 GPU attention slot. Four warmed snapshot/restore
+round trips of a natural-language Qwen2.5-1.5B context measured median FP16/INT8
+latencies of 8.022/1.990 ms. Complete frame payloads were 1.774x smaller, including
+FP16 scales, context and logits; arenas were 256/128 MiB with two allowed offloaded
+sessions and up to eight prefixes. The corresponding mock geometry measured 1.777x
+smaller frames and 2x smaller arenas. These ratios depend on geometry and allocator
+rounding, rather than promising identical savings for every configured cap.
+
+Real restored-logit cosine was 0.999927; maximum absolute logit error was 0.226563.
+Minimum per-bank KV cosine was 0.999841. FP16 control replay was bit-exact. Repeated
+codec and production-manager swap/eviction/close cycles had zero raw allocated,
+reserved and device-used drift; tracked owned peak was 5,430,940,672 bytes.
+CPU pytest passed 244 tests (87 skipped), native pytest 320 (11 skipped), and the
+isolated real test passed. Existing sustained serving, cold and decode gates passed.
+This is milestone qualification, not the pending full v4 sustained signoff.
+
+INT8 does not guarantee these fidelity bounds for arbitrary contexts. An adversarial
+256-token repetition of token IDs 1 and 4 produced logit cosine 0.776 and maximum
+error 7.578 despite KV cosine 0.999842. Keep the default FP16 mode where exact
+continuations are required. The first per-layer transfer implementation was also
+slower (14.273 vs 8.260 ms); the final native implementation batches the existing
+contiguous KV banks into one packed transfer without adding another attention slot.
+
 | Stage | Workload | Evidence |
 | --- | --- | --- |
 | CPU tests | Driver-hidden pytest and CLI help/mock sockets | Zero failures; no native/GPU requirement for unguarded tests |

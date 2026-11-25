@@ -8,6 +8,8 @@
 #include <memory>
 
 void bind_ring_pages(py::module_& module);
+void kv_host_quantize_cuda(at::Tensor bank, at::Tensor packed, int64_t length);
+void kv_host_restore_cuda(at::Tensor packed, at::Tensor bank, int64_t length);
 
 namespace {
 struct PythonSlabAllocator {
@@ -176,6 +178,8 @@ py::object run_on_compute_stream(PythonSlabAllocator& owner, const py::function&
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, module) {
     bind_ring_pages(module);
+    module.def("kv_host_quantize", &kv_host_quantize_cuda);
+    module.def("kv_host_restore", &kv_host_restore_cuda);
     py::class_<ComputeEvent, std::shared_ptr<ComputeEvent>>(module, "ComputeEvent")
         .def("record", &ComputeEvent::record, py::call_guard<py::gil_scoped_release>())
         .def("query", &ComputeEvent::query, py::call_guard<py::gil_scoped_release>())

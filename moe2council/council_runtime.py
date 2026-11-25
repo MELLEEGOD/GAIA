@@ -68,6 +68,7 @@ class CouncilEngineConfig:
     max_active_sessions: int = 1
     max_offloaded_sessions: int = 8
     max_host_bytes: int = 256 * 1024 * 1024
+    kv_offload_dtype: str = "fp16"
 
 
 @dataclass
@@ -92,6 +93,7 @@ class GenerationRequest:
     intent_text: Optional[str] = None
     finish_reason: Optional[str] = field(default=None, init=False)
     shared_prefix: Sequence[int] = ()
+    prompt_cache_key: Optional[str] = None
     cached_tokens: int = field(default=0, init=False)
 
 
@@ -147,6 +149,8 @@ class CouncilEngine:
         self._publication_epoch = 0
         self._weights_revision = 0
         self._patch_count = 0
+        if self.config.kv_offload_dtype not in ("fp16", "int8"):
+            raise ValueError("kv_offload_dtype must be fp16 or int8")
         for name in ("max_active_sessions", "max_offloaded_sessions", "max_host_bytes"):
             value = getattr(self.config, name)
             if type(value) is not int or value < (1 if name == "max_active_sessions" else 0):
@@ -834,6 +838,9 @@ class CouncilEngine:
                 or input_ids.dtype != torch.long):
             raise ValueError("Use a nonempty single prompt of integer token IDs")
         prefix = request.shared_prefix
+        if request.prompt_cache_key is not None and (not isinstance(request.prompt_cache_key, str)
+                or not 1 <= len(request.prompt_cache_key) <= 128):
+            raise ValueError("prompt_cache_key must be a nonempty string of at most 128 characters")
         if not isinstance(prefix, (list, tuple)) or any(type(token) is not int for token in prefix):
             raise ValueError("Use integer shared prefix tokens")
         if prefix and (len(prefix) >= input_ids.shape[1] or input_ids[0, :len(prefix)].tolist() != list(prefix)):

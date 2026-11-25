@@ -1,8 +1,82 @@
 #include <ATen/ATen.h>
 #include <c10/cuda/CUDAStream.h>
 #include <c10/cuda/CUDAException.h>
+#include <c10/cuda/CUDAGuard.h>
 #include <cuda_fp16.h>
 #include <algorithm>
+
+template<typename T> __device__ float as_float(T value) { return value; }
+template<> __device__ float as_float(__half value) { return __half2float(value); }
+template<typename T> __device__ T as_storage(float value) { return value; }
+template<> __device__ __half as_storage(float value) { return __float2half_rn(value); }
+
+// One block per token/head; only packed bytes and FP16 scales cross PCIe.
+template<typename T, bool restore>
+__global__ void host_kv_codec_kernel(T* bank, uint8_t* packed,
+                                     int64_t length, int64_t capacity, int64_t dim) {
+    const int64_t row = (blockIdx.x / length) * capacity + blockIdx.x % length;
+    const int64_t offset = row * dim;
+    auto codes = reinterpret_cast<int8_t*>(packed + int64_t(blockIdx.x) * (dim + 2));
+    auto stored_scale = reinterpret_cast<__half*>(packed + int64_t(blockIdx.x) * (dim + 2) + dim);
+    __shared__ float maxima[128];
+    float scale;
+    if (!restore) {
+        float value = 0;
+        for (int64_t d = threadIdx.x; d < dim; d += blockDim.x)
+            value = fmaxf(value, fabsf(as_float(bank[offset + d])));
+        maxima[threadIdx.x] = value;
+        __syncthreads();
+        for (int step = 64; step; step /= 2) {
+            if (threadIdx.x < step)
+                maxima[threadIdx.x] = fmaxf(maxima[threadIdx.x], maxima[threadIdx.x + step]);
+            __syncthreads();
+        }
+        scale = __half2float(__float2half_rn(fmaxf(maxima[0] / 127.0f, 0x1p-24f)));
+        if (threadIdx.x == 0) *stored_scale = __float2half_rn(scale);
+    } else {
+        scale = __half2float(*stored_scale);
+    }
+    for (int64_t d = threadIdx.x; d < dim; d += blockDim.x) {
+        if (restore)
+            bank[offset + d] = as_storage<T>(fminf(65504.0f, fmaxf(-65504.0f, float(codes[d]) * scale)));
+        else
+            codes[d] = static_cast<int8_t>(fminf(127.0f, fmaxf(-127.0f,
+                                                 nearbyintf(as_float(bank[offset + d]) / scale))));
+    }
+}
+
+void host_kv_codec(at::Tensor bank, at::Tensor packed, int64_t length, bool restore) {
+    TORCH_CHECK(bank.is_cuda() && packed.device() == bank.device()
+        && bank.dim() == 3 && packed.dim() == 3 && bank.is_contiguous() && packed.is_contiguous()
+        && packed.size(0) == bank.size(0) && packed.size(1) == bank.size(1) && packed.size(2) == bank.size(2) + 2
+        && bank.size(0) > 0 && bank.size(2) > 0 && bank.size(2) % 2 == 0
+        && bank.size(0) * bank.size(1) < INT32_MAX && length >= 0 && length <= bank.size(1)
+        && bank.scalar_type() == at::kHalf
+        && packed.scalar_type() == at::kByte && !bank.requires_grad() && !packed.requires_grad(),
+        "Invalid host KV codec buffers or length");
+    auto overlaps = [](const at::Tensor& a, const at::Tensor& b) {
+        auto start_a = reinterpret_cast<uintptr_t>(a.data_ptr()), start_b = reinterpret_cast<uintptr_t>(b.data_ptr());
+        return start_a < start_b + b.numel() * b.element_size() && start_b < start_a + a.numel() * a.element_size();
+    };
+    TORCH_CHECK(!overlaps(bank, packed) && reinterpret_cast<uintptr_t>(packed.data_ptr()) % 2 == 0,
+                "KV codec buffers must not overlap and packed scales must be aligned");
+    if (!length) return;
+    const c10::cuda::CUDAGuard guard(bank.device());
+    auto stream = c10::cuda::getCurrentCUDAStream(bank.get_device()).stream();
+    const int64_t blocks = bank.size(0) * length;
+    auto data = reinterpret_cast<__half*>(bank.data_ptr<at::Half>());
+    if (restore) host_kv_codec_kernel<__half, true><<<blocks, 128, 0, stream>>>(data, packed.data_ptr<uint8_t>(), length, bank.size(1), bank.size(2));
+    else host_kv_codec_kernel<__half, false><<<blocks, 128, 0, stream>>>(data, packed.data_ptr<uint8_t>(), length, bank.size(1), bank.size(2));
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
+void kv_host_quantize_cuda(at::Tensor bank, at::Tensor packed, int64_t length) {
+    host_kv_codec(bank, packed, length, false);
+}
+
+void kv_host_restore_cuda(at::Tensor packed, at::Tensor bank, int64_t length) {
+    host_kv_codec(bank, packed, length, true);
+}
 
 __global__ void write_slab_scalar_kernel(__half* target, float value) {
     *target = __float2half_rn(value);
@@ -15,11 +89,6 @@ void write_slab_scalar_cuda(void* target, float value, cudaStream_t stream) {
 
 // Prototype GEMM: inputs and active weights are read directly from their pointers.
 // shortcut: scalar dot products favor clarity; use tiled GEMM for production throughput.
-template<typename T> __device__ float as_float(T value) { return value; }
-template<> __device__ float as_float(__half value) { return __half2float(value); }
-template<typename T> __device__ T as_storage(float value) { return value; }
-template<> __device__ __half as_storage(float value) { return __float2half_rn(value); }
-
 // FP16 inputs/weights stay FP16; float accumulation lives only in registers.
 template<typename T>
 __global__ void ring_fast_path_cuda_kernel(const T* hidden, const T* weight,

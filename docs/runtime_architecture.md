@@ -198,6 +198,21 @@ respects eight maximum offloaded sessions plus prefix capacity and scratch. The
 byte cap can reduce effective session/prefix capacity. Metadata is separately
 bounded; session histories cannot exceed the context limit.
 
+`kv_offload_dtype="fp16"` remains bit-exact. Opt-in `int8` symmetrically quantizes
+each token/head vector, using one FP16 scale alongside signed byte codes. Context
+and saved logits retain their original precision. CUDA native offload packs all
+layer/head rows with one fused kernel and one contiguous D2H transfer; restore
+uses one H2D transfer and dequantizes into the same FP16 attention banks. Only
+valid rows transfer. The bounded compressed scratch buffer is neither an extra
+attention slot nor a draft model. FP16 saturation prevents dequantization overflow.
+CPU uses the same row format with a reference tensor codec. INT8 requires FP16
+attention storage and even head dimensions; it is lossy and can change tokens.
+`host_compression_ratio` compares complete frame payloads (including scales,
+context and logits); `host_saved_bytes` counts payload capacity saved, excluding
+allocator rounding. `host_bytes` reports the actual bounded arena reservation.
+Pinned allocation size classes can reduce physical savings or admit more frames;
+payload savings are not a promise that process RAM falls by the same amount.
+
 Each snapshot contains used per-layer/head KV, context, logits, position, native
 length/update/projection/handoff state, selected intent and triggers. Contiguous
 per-head copies avoid temporary GPU packing. Scratch frame zero preserves an
@@ -209,9 +224,14 @@ sessions when space is needed. Evicted delta-only clients must resend full input
 HTTP transcript bookkeeping discards stale entries and recovers from full messages.
 
 HTTP extracts an exact leading system/developer token prefix. A miss prefills that
-prefix separately and snapshots it before the user suffix; a hit restores those
-same bits. This split on both paths avoids a prefill-shape numerical mismatch.
+prefix separately and snapshots it before the user suffix; an FP16 hit restores
+those same bits. INT8 hits dequantize the cached state. This split on both paths
+avoids a prefill-shape numerical mismatch in the FP16 mode.
 Keys contain exact token IDs, routed intent, effective triggers and weight revisions.
+An optional nonempty `prompt_cache_key` (up to 128 characters) namespaces these
+exact keys. It never substitutes for token matching. Named namespaces have
+eviction priority over anonymous prefixes; entries within a priority remain LRU.
+The field is accepted by the HTTP API and `GenerationRequest`.
 Weight changes remove stale entries on the next shared-prefix request. Prefix
 admission never evicts a retained session merely to cache an optimization.
 `cached_tokens` counts retained or shared-hit tokens, excluding newly computed misses.
