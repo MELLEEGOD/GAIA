@@ -553,8 +553,9 @@ def make_hot_patch_task(
         try:
             import torch  # deferred so the module loads without CUDA
 
+            default_device = "cuda" if torch.cuda.is_available() else "cpu"
             device = getattr(entry, "device", None) or getattr(
-                entry.tensor_view, "device", "cuda"
+                entry.tensor_view, "device", default_device
             )
             tensor_view = getattr(entry, "tensor_view", None)
             max_numel: int = (
