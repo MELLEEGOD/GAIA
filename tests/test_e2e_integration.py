@@ -93,7 +93,7 @@ class FakeAllocator:
             # Build a mock tensor view that satisfies the NREM code paths.
             view = MagicMock(name=f"slab_view[page={page_id}]")
             view.numel.return_value = self._PAGE_BYTES // 2  # fp16 element count
-            view.device = "cuda:0"
+            view.device = "cpu"
             self._page_views[page_id] = view
             return page_id, view
 
