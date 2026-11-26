@@ -265,6 +265,30 @@ class CouncilEngine:
 
         # Active kernel reference when inside a session
         self._active_kernel: Optional[LiveAdaptedQwenKernel] = None
+        self.modular_ring = None
+
+    def enable_modular_ring(self, sheet, slots=2):
+        """Opt in before serving; existing LoRA checkpoints keep their own layout."""
+        from .modular_ring import ActiveRing
+        with self._generation_context(), self._patch_lock, self.compute_stream_context():
+            if self.session_cache.slots or self.modular_ring is not None:
+                raise RuntimeError("Enable modular rings before the first session")
+            weight = self.model.model.embed_tokens.weight
+            if (sheet.spec.layers != len(self.model.model.layers) or sheet.spec.hidden_size != weight.shape[1]
+                    or weight.dtype != torch.float16):
+                raise ValueError("Sheet must match all layers of an FP16 common model")
+            self.modular_ring = ActiveRing(sheet, slots, device=weight.device)
+        return self.modular_ring
+
+    def materialize_ring(self, plans):
+        """Council publication boundary; no routing or transfers occur in decode."""
+        with self._generation_context(), self._patch_lock, self.compute_stream_context():
+            if self.modular_ring is None:
+                raise RuntimeError("Enable a modular ring first")
+            result = self.modular_ring.materialize_ring(plans)
+            if not result["cache_hit"]:
+                self._weights_revision += 1
+            return result
 
     def _resolve_submodule(self, layer: nn.Module, proj_name: str) -> nn.Module:
         if self.config.target_submodule is not None:
@@ -596,7 +620,7 @@ class CouncilEngine:
     def create_kernel(self, trigger: Optional[int] = None) -> LiveAdaptedQwenKernel:
         """Create a LiveAdaptedQwenKernel instance configured with all target adapters."""
         def _make_kernel():
-            return LiveAdaptedQwenKernel(
+            kernel = LiveAdaptedQwenKernel(
                 self.model,
                 capacity=self.config.capacity,
                 page_size=self.config.page_size,
@@ -611,6 +635,9 @@ class CouncilEngine:
                 scaling=self.config.scaling,
                 rank=self.config.rank,
             )
+            if self.modular_ring is not None:
+                kernel.attach_modular_ring(self.modular_ring)
+            return kernel
 
         if (
             self.device.type == "cuda"

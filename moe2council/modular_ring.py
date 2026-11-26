@@ -5,6 +5,8 @@ import hashlib
 from threading import get_ident
 
 import torch
+from torch import nn
+from torch.nn import functional as F
 
 from .expert_sheet import ExpertSheet, SheetSlicePlan
 
@@ -105,3 +107,24 @@ class ActiveRing:
         self.storage = self.slot_table = self._host_mask = self.sheet = None
         self.compute_stream = self.copy_stream = self._published = self._consumed = None
         self.closed = True
+
+
+class ModularFFN(nn.Module):
+    """Anchor plus static K gated SwiGLU residuals, using only resident tensors."""
+
+    def __init__(self, anchor, ring, layer):
+        super().__init__()
+        self.anchor = anchor
+        self.cells = ring.cells[layer]
+        self.mask = ring.slot_table[layer]
+        self.gate_scale = ring.spec.hidden_size ** -.5
+
+    def forward(self, x):
+        output = self.anchor(x)
+        # Slot count is fixed at construction; tracing always emits every slot.
+        for k, cell in enumerate(self.cells):
+            hidden = F.silu(F.linear(x, cell["gate_proj"])) * F.linear(x, cell["up_proj"])
+            residual = F.linear(hidden, cell["down_proj"])
+            gate = torch.sigmoid(F.linear(x, cell["router"].unsqueeze(0)) * self.gate_scale)
+            output = output + residual * gate * self.mask[k]
+        return output

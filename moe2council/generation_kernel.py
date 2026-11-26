@@ -469,6 +469,7 @@ class RegionalQwenKernel:
                                            device=weight.device, dtype=weight.dtype, backend=backend)
         self.replacements = []
         self.live_replacements = []
+        self.modular_replacements = []
         self.current_ring = None
         # Prepare everything before altering the model, so allocation failure is atomic.
         for layer in model.model.layers:
@@ -605,6 +606,8 @@ class RegionalQwenKernel:
             setattr(attention, name, replacement)
         for target, name, _, replacement in self.live_replacements:
             setattr(target, name, replacement)
+        for layer, _, replacement in self.modular_replacements:
+            layer.mlp = replacement
         self._hook = self.model.model.embed_tokens.register_forward_hook(self._embed)
         return self
 
@@ -616,6 +619,20 @@ class RegionalQwenKernel:
             setattr(attention, name, original)
         for target, name, original, _ in self.live_replacements:
             setattr(target, name, original)
+        for layer, original, _ in self.modular_replacements:
+            layer.mlp = original
+
+    def attach_modular_ring(self, ring):
+        """Bind fixed residual weights before graph capture; retain the anchor FFN."""
+        from .modular_ring import ModularFFN
+        ring._check()
+        weight = self.model.model.embed_tokens.weight
+        if (self._used or self.modular_replacements or ring.spec.layers != len(self.model.model.layers)
+                or ring.spec.hidden_size != weight.shape[1] or ring.storage.device != weight.device
+                or weight.dtype != torch.float16):
+            raise ValueError("Attach a compatible FP16 modular ring before using the kernel")
+        self.modular_replacements = [(layer, layer.mlp, ModularFFN(layer.mlp, ring, index))
+                                     for index, layer in enumerate(self.model.model.layers)]
 
     @torch.inference_mode()
     def prepare_decode_graphs(self, *, staged=False):
