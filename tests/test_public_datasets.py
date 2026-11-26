@@ -46,10 +46,13 @@ class PublicDatasetTest(unittest.TestCase):
             if expected is not None:
                 invalid = json.loads(response)
                 fields = invalid['arguments'] if 'tools' in row else invalid
-                fields['record']['priority'] = 'urgent'
-                self.assertFalse(evaluation.score_case('tools', json.dumps(invalid), row)['schema_valid'])
-                del fields['enabled']
+                del fields[next(iter(fields))]
                 self.assertFalse(evaluation.score_case('tools', json.dumps(invalid), row)['passed'])
+                if 'record' in (expected.get('arguments', expected)):
+                    invalid = json.loads(response)
+                    invalid.get('arguments', invalid)['record']['priority'] = 'urgent'
+                    self.assertFalse(evaluation.score_case('tools', json.dumps(invalid), row)['schema_valid'])
+        self.assertEqual(len({row['source']['schema_family'] for row in prep.tool_cases()}), 4)
         row = prep.tool_cases()[3]
         wrong = dict(row['expected'], name='archive')
         self.assertFalse(evaluation.score_case('tools', json.dumps(wrong), row)['passed'])
@@ -68,6 +71,16 @@ class PublicDatasetTest(unittest.TestCase):
         summary = evaluation.summarize(rows + [second])['suites']['ifeval']
         self.assertEqual(summary['strict_prompt_accuracy'], .5)
         self.assertAlmostEqual(summary['strict_instruction_accuracy'], 2 / 3)
+
+    def test_tool_abstention_and_requested_content_score_independently(self):
+        case = prep.tool_cases()[4]
+        result = evaluation.score_case('tools', 'Hi.', case)
+        self.assertFalse(result['passed'])
+        self.assertTrue(result['function_correct'])
+        self.assertTrue(result['abstention_correct'])
+        self.assertNotIn('schema_valid', result)
+        for text in ('', '<tool_call>{}</tool_call>', '{"name":"store","arguments":{}}'):
+            self.assertFalse(evaluation.score_case('tools', text, case)['abstention_correct'])
 
     def test_offline_missing_sources_fail_without_network(self):
         with tempfile.TemporaryDirectory() as directory, patch('benchmarks.prepare_public_datasets.urlopen', side_effect=AssertionError('network')):

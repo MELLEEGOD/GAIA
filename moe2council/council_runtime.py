@@ -707,15 +707,20 @@ class CouncilEngine:
             return registered
 
     def match_text_intent(self, vector):
+        decision = self.intent_decision(vector)
+        return decision['ring_id'], decision['similarity']
+
+    def intent_decision(self, vector):
+        """Report threshold abstention separately from an accepted base prototype."""
         ranked = self.intent_matcher.ranked_matches(vector)
         if not ranked:
-            return 0, 0.
+            return dict(ring_id=0, similarity=0., abstained=True)
         ring, score = ranked[0]
         minimum = self.config.min_similarity if self.config.min_similarity is not None else self.intent_matcher.match_threshold
         margin = self.config.min_margin or 0.
         if score < minimum or len(ranked) > 1 and score - ranked[1][1] < margin:
-            return 0, score
-        return ring, score
+            return dict(ring_id=0, similarity=score, abstained=True)
+        return dict(ring_id=ring, similarity=score, abstained=False)
 
     def list_intents(self):
         with self._patch_lock:

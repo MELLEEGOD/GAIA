@@ -18,6 +18,7 @@ from moe2council.checkpoints import read_checkpoint
 from moe2council.native_slab import load_native
 from moe2council.speculative import lookup_status
 from moe2council.tool_calls import ToolPlan
+from moe2council.text_intents import encode_intent_text
 
 
 def release_cuda_caches():
@@ -136,14 +137,17 @@ def configuration_pass(name, cases, args, *, warm_only=False):
             streamer = TokenArrivals()
             output = model.generate(input_ids=gpu_ids, attention_mask=torch.ones_like(gpu_ids), past_key_values=past,
                 max_new_tokens=max_tokens, do_sample=False, pad_token_id=getattr(tokenizer, 'pad_token_id', None) or 0,
-                repetition_penalty=1., temperature=1., top_p=1., top_k=0,
+                repetition_penalty=1., temperature=0., top_p=1., top_k=0,
                 eos_token_id=list(eos) if eos else None, streamer=streamer, use_cache=True)
             tokens = output[0, ids.shape[1]:].cpu().tolist()
-            return tokenizer.decode(tokens, skip_special_tokens=True), streamer.arrivals, None
+            return tokenizer.decode(tokens, skip_special_tokens=True), streamer.arrivals, None, None
+        response_format = constraints(suite, case) if name == 'gaia_council' else None
+        schema_probe = prefix and max_tokens == 1 and response_format is not None
         request = GenerationRequest(input_ids=ids, intent_text=case['prompt'] if name == 'gaia_council' else None,
-            max_new_tokens=max_tokens, eos_token_ids=eos, session_id='formal', seed=args.seed,
+            max_new_tokens=args.max_tokens if schema_probe else max_tokens,
+            eos_token_ids=eos, session_id='formal', seed=args.seed,
             shared_prefix=ids[0, :ids.shape[1] // 2].tolist() if prefix else (),
-            response_format=constraints(suite, case) if name == 'gaia_council' else None)
+            response_format=response_format)
         torch.cuda.synchronize()
         started = perf_counter()
         arrivals, tokens = [], []
@@ -152,8 +156,11 @@ def configuration_pass(name, cases, args, *, warm_only=False):
                 for token in stream:
                     tokens.append(token)
                     arrivals.append(perf_counter() - started)
+                    if schema_probe:
+                        break
             routed = engine._sessions['formal']['ring_id'] if name == 'gaia_council' else None
-            return tokenizer.decode(tokens, skip_special_tokens=True), arrivals, routed
+            decision = engine.intent_decision(encode_intent_text(model, tokenizer, case['prompt'], engine._intent_idf)) if name == 'gaia_council' else None
+            return tokenizer.decode(tokens, skip_special_tokens=True), arrivals, routed, decision['abstained'] if decision else None
         finally:
             engine.close_session('formal')
 
@@ -161,11 +168,12 @@ def configuration_pass(name, cases, args, *, warm_only=False):
     dev_only = getattr(args, 'dev_only', False)
     try:
         # All prompt/prefix/constraint shapes are warmed before raw drift sampling.
-        for suite, case, ids in prepared:
+        for index, (suite, case, ids) in enumerate(prepared):
             generate(suite, case, ids, max_tokens=1 if dev_only else args.max_tokens)
             if not dev_only:
-                generate(suite, case, ids, prefix=True)
-                generate(suite, case, ids, prefix=True)
+                generate(suite, case, ids, prefix=True, max_tokens=1)
+                generate(suite, case, ids, prefix=True, max_tokens=1)
+            print(f"{name} {'library' if warm_only else 'measurement'} warmup {index + 1}/{len(prepared)} {suite} {case['id']}", flush=True)
         if dev_only:
             # Exercise full decode capacity without repeating every dev answer.
             generate(*max(prepared, key=lambda row: row[2].shape[1]))
@@ -178,13 +186,14 @@ def configuration_pass(name, cases, args, *, warm_only=False):
             engine.speculative_stats.update(drafted=0, accepted=0, target_steps=0, generated=0)
         observed_peak = before['device_used']
         for suite, case, ids in prepared:
-            text, arrivals, routed = generate(suite, case, ids)
+            text, arrivals, routed, abstained = generate(suite, case, ids)
             # Populate this prefix even when the bounded prefix LRU evicted it.
             prefix_arrivals = []
             if not dev_only:
-                generate(suite, case, ids, prefix=True)
-                _, prefix_arrivals, _ = generate(suite, case, ids, prefix=True)
+                generate(suite, case, ids, prefix=True, max_tokens=1)
+                _, prefix_arrivals, _, _ = generate(suite, case, ids, prefix=True, max_tokens=1)
             rows.append(row_result(suite, case, text, arrivals=arrivals, routed=routed,
+                abstained=abstained,
                 prefix_ttft=prefix_arrivals[0] * 1000 if prefix_arrivals else None, timeout=args.code_timeout))
             observed_peak = max(observed_peak, memory()['device_used'])
             print(f"{name} {suite} {case['id']}: {rows[-1]['scores']}", flush=True)
@@ -193,6 +202,7 @@ def configuration_pass(name, cases, args, *, warm_only=False):
         owned_peak = torch.cuda.max_memory_reserved() + native_bytes
         capacity_bytes = torch.cuda.get_device_properties(0).total_memory
         return dict(summary=summarize(rows), cases=rows, prompt_token_sha256=prompt_digest,
+            eos_token_ids=list(eos), primary_max_new_tokens=args.max_tokens, prefix_probe_max_new_tokens=1,
             peak_vram_bytes=owned_peak, peak_torch_allocated_bytes=torch.cuda.max_memory_allocated(),
             sampled_peak_device_used_bytes=observed_peak, device_capacity_bytes=capacity_bytes,
             under_device_ceiling=owned_peak < capacity_bytes and observed_peak <= capacity_bytes,
@@ -201,7 +211,7 @@ def configuration_pass(name, cases, args, *, warm_only=False):
             post_close_drift_bytes=close_drift, speculative_acceptance_rate=lookup_status(engine.speculative_stats)['acceptance_rate'] if engine else None,
             adapter_provenance=provenance, gpu_slots=len(engine.session_cache.slots) if engine else None,
             measurement_scope=('Dev sanity check; prefix timings omitted.' if dev_only else
-                'Client token arrivals; model load and graph capture excluded. Prefix: HF retained FP16 KV; GAIA restored INT8 host prefix in one GPU slot.'))
+                'Client token arrivals; model load and graph capture excluded. Prefix TTFT probes generate one token: HF retained FP16 KV; GAIA restored INT8 host prefix in one GPU slot.'))
     finally:
         if engine:
             for sid in tuple(engine._sessions):

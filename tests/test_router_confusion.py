@@ -72,11 +72,15 @@ class RouterTest(unittest.TestCase):
         engine = self.engine
         self.assertEqual(engine.intent_matcher.ranked_matches([1., 0., 0.]), [])
         self.assertEqual(engine.match_text_intent([1., 0., 0.]), (0, 0.))
+        self.assertTrue(engine.intent_decision([1., 0., 0.])['abstained'])
+        engine.register_intent('base', 0, [0., 0., 1.])
+        self.assertFalse(engine.intent_decision([0., 0., 1.])['abstained'])
         engine.register_intents([dict(label='one', ring_id=1, prototypes=[[1., 0., 0.], [0., 1., 0.]]),
                                  dict(label='two', ring_id=2, embedding=[.99, .01, 0.])])
         cursor = engine.control_plane._next_dynamic_ring_id
         engine.config.min_margin = .1
         self.assertEqual(engine.match_text_intent([1., 0., 0.])[0], 0)
+        self.assertTrue(engine.intent_decision([1., 0., 0.])['abstained'])
         engine.config.min_margin = 0.
         self.assertEqual(engine.match_text_intent([0., 1., 0.])[0], 1)
         self.assertEqual(engine.match_text_intent([0., 0., 1.])[0], 0)

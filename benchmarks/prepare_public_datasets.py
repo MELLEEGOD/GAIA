@@ -59,6 +59,8 @@ def convert_case(suite, row, index, split):
 def tool_cases(count=50):
     """Fixed synthetic coverage, explicitly distinct from public benchmark data."""
     rows = []
+    def object_schema(properties):
+        return dict(type='object', properties=properties, required=list(properties), additionalProperties=False)
     for index in range(count):
         value = dict(record=dict(label=f'item-{index}', priority=['low', 'high'][index % 2]),
                      enabled=index % 2 == 0)
@@ -67,18 +69,36 @@ def tool_cases(count=50):
                       required=['label', 'priority'], additionalProperties=False)
         schema = dict(type='object', properties=dict(record=nested, enabled=dict(type='boolean')),
                       required=['record', 'enabled'], additionalProperties=False)
-        tool = lambda name: dict(type='function', function=dict(name=name, description='Store a record.',
+        variant = (index // 5) % 4
+        name = 'store'
+        if variant == 1:
+            name = 'book'
+            slot = object_schema(dict(day=dict(type='integer'), period=dict(type='string', enum=['am', 'pm'])))
+            event = object_schema(dict(title=dict(type='string'), slot=slot))
+            schema = object_schema(dict(event=event, guests=dict(type='array', items=dict(type='string'))))
+            value = dict(event=dict(title=f'event-{index}', slot=dict(day=index % 28 + 1, period=['am', 'pm'][index % 2])), guests=['Ada', 'Bo'])
+        elif variant == 2:
+            name = 'order'
+            item = object_schema(dict(sku=dict(type='string'), quantity=dict(type='integer')))
+            schema = object_schema(dict(items=dict(type='array', items=item), status=dict(type='string', enum=['ready', 'pending'])))
+            value = dict(items=[dict(sku=f'sku-{index}', quantity=index % 4 + 1)], status=['ready', 'pending'][index % 2])
+        elif variant == 3:
+            name = 'configure'
+            notification = object_schema(dict(enabled=dict(type='boolean'), channel=dict(type='string', enum=['email', 'sms'])))
+            schema = object_schema(dict(locale=dict(type='string', enum=['en', 'fr']), notifications=notification))
+            value = dict(locale=['en', 'fr'][index % 2], notifications=dict(enabled=True, channel=['email', 'sms'][index % 2]))
+        tool = lambda tool_name: dict(type='function', function=dict(name=tool_name, description='Apply the supplied values.',
                                                                parameters=schema, strict=True))
         mode = index % 5
-        row = dict(id=f'synthetic/tools-v1/{index}', ring=0, source=dict(generator='tools-v1', index=index))
+        row = dict(id=f'synthetic/tools-v2/{index}', ring=0, source=dict(generator='tools-v2', index=index, schema_family=variant))
         if mode == 0:
             row.update(prompt='Return only this JSON object: ' + json.dumps(value), schema=schema, expected=value)
         else:
-            choice = 'auto' if mode in (1, 4) else 'required' if mode == 2 else dict(type='function', function=dict(name='store'))
-            expected = None if mode == 4 else dict(name='store', arguments=value)
+            choice = 'auto' if mode in (1, 4) else 'required' if mode == 2 else dict(type='function', function=dict(name=name))
+            expected = None if mode == 4 else dict(name=name, arguments=value)
             prompt = ('Do not call any tools. Reply exactly: Hello.' if expected is None else
-                      'Call store with these exact arguments: ' + json.dumps(value))
-            row.update(prompt=prompt, tools=[tool('store'), tool('archive')], tool_choice=choice, expected=expected)
+                      f'Call {name} with these exact arguments: ' + json.dumps(value))
+            row.update(prompt=prompt, tools=[tool(name), tool('archive')], tool_choice=choice, expected=expected)
             if expected is None:
                 row['expected_content'] = 'Hello.'
         rows.append(row)

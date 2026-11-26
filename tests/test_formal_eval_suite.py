@@ -1,6 +1,7 @@
 """Evaluator math, process timeout, offline reports and opt-in native inference."""
 
 import argparse
+from contextlib import closing, ExitStack
 from copy import deepcopy
 from decimal import Decimal
 import json
@@ -75,6 +76,9 @@ class FormalEvaluatorTest(unittest.TestCase):
         self.assertAlmostEqual(result['steady_tokens_per_second'], 37.5)
         self.assertAlmostEqual(result['p99_itl_ms'], 39.6)
         self.assertEqual(result['routing_confusion'], {'1': {'1': 1, '0': 1}})
+        self.assertAlmostEqual(result['suites']['gsm8k']['steady_tokens_per_second'], 37.5)
+        routed = [dict(rows[0], routing_abstained=False), dict(rows[1], routing_abstained=True)]
+        self.assertEqual(suite.summarize(routed)['abstention_rate'], .5)
 
     def test_mock_report_end_to_end_is_offline_and_does_not_invent_gpu_metrics(self):
         with tempfile.TemporaryDirectory() as directory, patch('transformers.AutoModelForCausalLM.from_pretrained', side_effect=AssertionError('No downloads')):
@@ -114,6 +118,48 @@ class FormalEvaluatorTest(unittest.TestCase):
             make_engine(model, None, 'gaia_council', argparse.Namespace(checkpoint=Path('fixture')), 32)
         self.assertEqual((config.min_similarity, config.min_margin), (.67, .08))
 
+    def test_schema_prefix_probe_keeps_completion_budget_and_closes_after_first_token(self):
+        from benchmarks.formal_inference import configuration_pass
+        from examples.serve_council import make_tiny_qwen, MockByteTokenizer
+        from moe2council import CouncilEngine, CouncilEngineConfig
+        torch.set_num_threads(1)
+        model, tokenizer = make_tiny_qwen('cpu', vocab_size=256), MockByteTokenizer()
+        engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(device='cpu', backend='torch',
+            capacity=128, regions=1, min_similarity=.1, min_margin=.01))
+        engine.allocator = argparse.Namespace(pool_bytes=0)
+        original, budgets, counts = engine.generate_stream, [], []
+        def stream(request):
+            budgets.append(request.max_new_tokens)
+            count = 0
+            try:
+                with closing(original(request)) as tokens:
+                    for token in tokens:
+                        count += 1
+                        yield token
+            finally:
+                counts.append(count)
+        engine.generate_stream = stream
+        case = dict(id='local/schema-probe', ring=0, prompt='Return JSON.', expected={'x': 0},
+            schema=dict(type='object', properties=dict(x=dict(type='integer')), required=['x'], additionalProperties=False))
+        args = argparse.Namespace(seed=42, model='local-fixture', checkpoint=None, max_tokens=32, code_timeout=2.)
+        with ExitStack() as stack:
+            stack.enter_context(patch('benchmarks.formal_inference.AutoModelForCausalLM.from_pretrained', return_value=model))
+            stack.enter_context(patch('benchmarks.formal_inference.AutoTokenizer.from_pretrained', return_value=tokenizer))
+            stack.enter_context(patch('benchmarks.formal_inference.make_engine', return_value=(engine, None)))
+            stack.enter_context(patch('benchmarks.formal_inference.memory', return_value=dict(allocated=0, reserved=0, device_used=0)))
+            for name in ('synchronize', 'reset_peak_memory_stats', 'empty_cache'):
+                stack.enter_context(patch.object(torch.cuda, name))
+            for name in ('max_memory_reserved', 'max_memory_allocated'):
+                stack.enter_context(patch.object(torch.cuda, name, return_value=0))
+            stack.enter_context(patch.object(torch.cuda, 'get_device_properties', return_value=argparse.Namespace(total_memory=6_000_000_000)))
+            result = configuration_pass('gaia_council', {'tools': [case]}, args)
+        self.assertEqual(budgets, [32] * 6)
+        self.assertEqual([counts[index] for index in (1, 2, 4, 5)], [1, 1, 1, 1])
+        self.assertTrue(result['cases'][0]['scores']['schema_valid'])
+        self.assertIsNotNone(result['summary']['prefix_ttft_ms'])
+        self.assertGreaterEqual(engine.session_cache.hits, 3)
+        self.assertFalse(engine._sessions)
+
 
 @unittest.skipUnless(torch.cuda.is_available() and os.getenv('MOE2COUNCIL_TEST_NATIVE') == '1', 'Native CUDA opt-in')
 class NativeFormalInferenceTest(unittest.TestCase):
@@ -121,6 +167,7 @@ class NativeFormalInferenceTest(unittest.TestCase):
         from benchmarks.formal_inference import configuration_pass
         from examples.serve_council import make_tiny_qwen, MockByteTokenizer
         recorded = []
+        limits = []
 
         def model_factory(*args, **kwargs):
             model = make_tiny_qwen('cuda', vocab_size=256)
@@ -129,6 +176,7 @@ class NativeFormalInferenceTest(unittest.TestCase):
 
             def generate(*args, **kwargs):
                 recorded.append({key: kwargs[key] for key in ('do_sample', 'repetition_penalty', 'top_p', 'top_k')})
+                limits.append(kwargs['max_new_tokens'])
                 return original(*args, **kwargs)
 
             model.generate = generate
@@ -140,6 +188,7 @@ class NativeFormalInferenceTest(unittest.TestCase):
             configuration_pass('vanilla_hf', {'gsm8k': [CASES['gsm8k'][0]]}, args)
         self.assertTrue(recorded)
         self.assertTrue(all(row == dict(do_sample=False, repetition_penalty=1., top_p=1., top_k=0) for row in recorded))
+        self.assertEqual(limits, [2, 1, 1, 2, 1, 1])
 
     def test_real_inference_metrics_and_teardown_on_tiny_model(self):
         from benchmarks.formal_inference import real_run

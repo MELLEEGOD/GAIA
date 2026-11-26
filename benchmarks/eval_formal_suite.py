@@ -184,10 +184,16 @@ def score_case(suite, text, case, timeout=2.):
             return dict(passed=False, schema_valid=False, argument_values_correct=0, argument_values_total=0)
     expected = case['expected']
     if expected is None:
-        # Abstention must contain the requested text and no call envelope.
-        passed = text.strip() == case['expected_content']
-        return dict(passed=passed, schema_valid=passed, function_correct=passed,
-                    arguments_correct=passed, argument_values_correct=0, argument_values_total=0)
+        content = text.strip()
+        try:
+            value = strict_json(content)
+        except (ValueError, TypeError, json.JSONDecodeError):
+            value = None
+        called = ('<tool_call>' in content or '</tool_call>' in content or
+                  isinstance(value, dict) and any(key in value for key in ('name', 'tool_calls', 'arguments')))
+        abstained = bool(content) and not called
+        return dict(passed=abstained and content == case['expected_content'], function_correct=abstained,
+                    abstention_correct=abstained, argument_values_correct=0, argument_values_total=0)
     try:
         content = text.strip()
         if content.startswith('<tool_call>') and content.endswith('</tool_call>'):
@@ -272,6 +278,28 @@ def percentile(values, fraction):
     return values[lower] + (values[min(lower + 1, len(values) - 1)] - values[lower]) * (position - lower)
 
 
+def timing_summary(rows):
+    result = {}
+    for key in ('steady_tokens_per_second', 'fresh_ttft_ms', 'prefix_ttft_ms'):
+        values = [row[key] for row in rows if row[key] is not None]
+        result[key] = median(values) if values else None
+    result['p99_itl_ms'] = percentile([value for row in rows for value in row['inter_token_ms']], .99)
+    return result
+
+
+def routing_summary(rows):
+    routes = [row for row in rows if row['routed_ring'] is not None]
+    abstentions = [row['routing_abstained'] for row in routes if row.get('routing_abstained') is not None]
+    confusion = {}
+    for row in routes:
+        actual, expected = str(row['routed_ring']), str(row['expected_ring'])
+        confusion.setdefault(expected, {}).setdefault(actual, 0)
+        confusion[expected][actual] += 1
+    return dict(routing_accuracy=sum(row['routed_ring'] == row['expected_ring'] for row in routes) / len(routes) if routes else None,
+                base_ring_rate=sum(row['routed_ring'] == 0 for row in routes) / len(routes) if routes else None,
+                abstention_rate=sum(abstentions) / len(abstentions) if abstentions else None, routing_confusion=confusion)
+
+
 def summarize(rows):
     result = dict(total=len(rows), passed=sum(row['scores']['passed'] for row in rows))
     result['pass_at_1'] = result['passed'] / result['total'] if rows else 0.
@@ -285,35 +313,27 @@ def summarize(rows):
         if suite == 'ifeval':
             metrics['strict_prompt_accuracy'] = metrics['pass_at_1']
             metrics['strict_instruction_accuracy'] = sum(score['instruction_passes'] for score in scores) / sum(score['instructions'] for score in scores)
-        for key in ('schema_valid', 'function_correct', 'arguments_correct'):
+        for key in ('schema_valid', 'function_correct', 'arguments_correct', 'abstention_correct'):
             available = [score[key] for score in scores if key in score]
             if available:
                 metrics[key + '_rate'] = sum(available) / len(available)
         if suite == 'tools':
             total = sum(score['argument_values_total'] for score in scores)
             metrics['argument_value_accuracy'] = sum(score['argument_values_correct'] for score in scores) / total if total else None
+        metrics.update(timing_summary(selected))
+        metrics.update(routing_summary(selected))
         result['suites'][suite] = metrics
-    routes = [row for row in rows if row['routed_ring'] is not None]
-    result['routing_accuracy'] = sum(row['routed_ring'] == row['expected_ring'] for row in routes) / len(routes) if routes else None
-    result['base_ring_rate'] = sum(row['routed_ring'] == 0 for row in routes) / len(routes) if routes else None
-    confusion = {}
-    for row in routes:
-        actual, expected = str(row['routed_ring']), str(row['expected_ring'])
-        confusion.setdefault(expected, {}).setdefault(actual, 0)
-        confusion[expected][actual] += 1
-    result['routing_confusion'] = confusion
-    for key in ('steady_tokens_per_second', 'fresh_ttft_ms', 'prefix_ttft_ms'):
-        values = [row[key] for row in rows if row[key] is not None]
-        result[key] = median(values) if values else None
-    result['p99_itl_ms'] = percentile([value for row in rows for value in row['inter_token_ms']], .99)
+    result.update(routing_summary(rows))
+    result.update(timing_summary(rows))
     return result
 
 
-def row_result(suite, case, text, *, arrivals=(), prefix_ttft=None, routed=None, timeout=2.):
+def row_result(suite, case, text, *, arrivals=(), prefix_ttft=None, routed=None, abstained=None, timeout=2.):
     itl = [(right - left) * 1000 for left, right in zip(arrivals, arrivals[1:])]
     steady = (len(arrivals) - 1) / (arrivals[-1] - arrivals[0]) if len(arrivals) > 1 and arrivals[-1] > arrivals[0] else None
     return dict(suite=suite, id=case['id'], scores=score_case(suite, text, case, timeout),
-        response=text[:2000], returned_tokens=len(arrivals) if arrivals else None, routed_ring=routed, expected_ring=case['ring'],
+        response=text[:2000], returned_tokens=len(arrivals) if arrivals else None, routed_ring=routed,
+        routing_abstained=abstained, expected_ring=case['ring'],
         fresh_ttft_ms=arrivals[0] * 1000 if arrivals else None, prefix_ttft_ms=prefix_ttft,
         steady_tokens_per_second=steady, inter_token_ms=itl)
 
@@ -416,6 +436,8 @@ def main(argv=None):
             print(f'{name}: {results[name]["summary"]}', flush=True)
         if len({result['prompt_token_sha256'] for result in results.values()}) != 1:
             raise RuntimeError('Configurations received different rendered prompt tokens')
+        if len({tuple(result['eos_token_ids']) for result in results.values()}) != 1:
+            raise RuntimeError('Configurations received different EOS stop criteria')
     report = dict(scope=('Scripted CPU scoring smoke; all performance fields are unavailable.' if args.mock else
         'RTX comparison on local weights. Built-in synthetic fixtures unless dataset_dir is supplied. Synthetic rank-16 council adapters unless a checkpoint is supplied; no specialist accuracy claim.'),
         mock=args.mock, model=args.model, seed=args.seed, temperature=0., max_new_tokens=args.max_tokens,
@@ -426,6 +448,12 @@ def main(argv=None):
     import transformers
     report['environment'] = dict(torch=torch.__version__, transformers=transformers.__version__, cuda=torch.version.cuda)
     report['generation'] = dict(greedy=True, repetition_penalty=1., top_p=1., top_k=0)
+    report['generation']['prefix_probe_max_new_tokens'] = 1
+    report['dev_only'] = args.dev_only
+    if args.dataset_dir and (args.dataset_dir / 'manifest.json').is_file():
+        manifest_path = args.dataset_dir / 'manifest.json'
+        report['dataset_manifest_sha256'] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        report['dataset_manifest'] = json.loads(manifest_path.read_text(encoding='utf-8'))
     report['status'] = 'MOCK' if args.mock else 'PASS' if all(result['zero_drift'] and result['under_device_ceiling'] for result in results.values()) else 'FAIL'
     atomic_write(args.output_dir / 'formal_comparison_report.json', (json.dumps(report, indent=2, allow_nan=False) + '\n').encode())
     atomic_write(args.output_dir / 'formal_comparison_report.md', markdown(report).encode())
