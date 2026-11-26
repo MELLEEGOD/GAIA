@@ -104,6 +104,30 @@ class FormalEvaluatorTest(unittest.TestCase):
 
 @unittest.skipUnless(torch.cuda.is_available() and os.getenv('MOE2COUNCIL_TEST_NATIVE') == '1', 'Native CUDA opt-in')
 class NativeFormalInferenceTest(unittest.TestCase):
+    def test_hf_overrides_cached_generation_defaults(self):
+        from benchmarks.formal_inference import configuration_pass
+        from examples.serve_council import make_tiny_qwen, MockByteTokenizer
+        recorded = []
+
+        def model_factory(*args, **kwargs):
+            model = make_tiny_qwen('cuda', vocab_size=256)
+            model.generation_config.repetition_penalty = 1.1
+            original = model.generate
+
+            def generate(*args, **kwargs):
+                recorded.append({key: kwargs[key] for key in ('do_sample', 'repetition_penalty', 'top_p', 'top_k')})
+                return original(*args, **kwargs)
+
+            model.generate = generate
+            return model
+
+        args = argparse.Namespace(seed=123, model='local-test-double', checkpoint=None, max_tokens=2, code_timeout=2.)
+        with patch('benchmarks.formal_inference.AutoModelForCausalLM.from_pretrained', side_effect=model_factory), \
+             patch('benchmarks.formal_inference.AutoTokenizer.from_pretrained', return_value=MockByteTokenizer()):
+            configuration_pass('vanilla_hf', {'gsm8k': [CASES['gsm8k'][0]]}, args)
+        self.assertTrue(recorded)
+        self.assertTrue(all(row == dict(do_sample=False, repetition_penalty=1., top_p=1., top_k=0) for row in recorded))
+
     def test_real_inference_metrics_and_teardown_on_tiny_model(self):
         from benchmarks.formal_inference import real_run
         from examples.serve_council import make_tiny_qwen, MockByteTokenizer

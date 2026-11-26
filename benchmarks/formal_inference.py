@@ -131,6 +131,7 @@ def configuration_pass(name, cases, args, *, warm_only=False):
             streamer = TokenArrivals()
             output = model.generate(input_ids=gpu_ids, attention_mask=torch.ones_like(gpu_ids), past_key_values=past,
                 max_new_tokens=args.max_tokens, do_sample=False, pad_token_id=getattr(tokenizer, 'pad_token_id', None) or 0,
+                repetition_penalty=1., temperature=1., top_p=1., top_k=0,
                 eos_token_id=list(eos) if eos else None, streamer=streamer, use_cache=True)
             tokens = output[0, ids.shape[1]:].cpu().tolist()
             return tokenizer.decode(tokens, skip_special_tokens=True), streamer.arrivals, None
@@ -182,7 +183,9 @@ def configuration_pass(name, cases, args, *, warm_only=False):
         return dict(summary=summarize(rows), cases=rows, prompt_token_sha256=prompt_digest,
             peak_vram_bytes=owned_peak, peak_torch_allocated_bytes=torch.cuda.max_memory_allocated(),
             sampled_peak_device_used_bytes=observed_peak, device_capacity_bytes=capacity_bytes,
-            under_device_ceiling=owned_peak < capacity_bytes and observed_peak < capacity_bytes,
+            under_device_ceiling=owned_peak < capacity_bytes and observed_peak <= capacity_bytes,
+            device_used_saturated=observed_peak == capacity_bytes,
+            ceiling_scope='Tracked owned peak is strictly below physical capacity. WDDM device-used can saturate; saturation alone does not establish available physical headroom.',
             post_close_drift_bytes=close_drift, speculative_acceptance_rate=lookup_status(engine.speculative_stats)['acceptance_rate'] if engine else None,
             adapter_provenance=provenance, gpu_slots=len(engine.session_cache.slots) if engine else None,
             measurement_scope='Client token arrivals; model load and graph capture excluded. Prefix: HF retained FP16 KV; GAIA restored INT8 host prefix in one GPU slot.')

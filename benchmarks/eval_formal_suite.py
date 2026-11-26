@@ -292,7 +292,7 @@ def mock_run(cases, timeout):
 
 def markdown(report):
     lines = ['# Formal comparison', '', report['scope'], '',
-             '| Configuration | Pass@1 | JSON/tool schema validity | Steady tok/s | Fresh TTFT ms | Prefix TTFT ms | p99 ITL ms | Peak owned VRAM bytes | Post-close drift bytes |',
+             '| Configuration | Pass@1 | Tool schema validity | Steady tok/s | Fresh TTFT ms | Prefix TTFT ms | p99 ITL ms | Peak owned VRAM bytes | Post-close drift bytes |',
              '|---|---:|---:|---:|---:|---:|---:|---:|---|']
     def display(value):
         return 'n/a' if value is None else f'{value:.3f}' if isinstance(value, float) else str(value)
@@ -305,10 +305,21 @@ def markdown(report):
     lines += ['', 'Greedy decoding uses identical rendered prompt tokens and token limits. Council alone enables schema/tool constraints; that difference is explicit.',
               'Built-in fixtures are synthetic mini-slices, not published benchmark scores. HumanEval candidates run in a temporary subprocess with a process-tree timeout; this is not a security sandbox.',
               'Steady throughput excludes the first token; TTFT excludes model loading and graph capture. Peak owned VRAM includes the native slab pool. Raw device-wide counters can reflect external desktop activity.',
-              '', '## Per-suite accuracy', '', '| Configuration | Suite | Cases | Pass@1 |', '|---|---|---:|---:|']
+              '', '## Per-suite accuracy', '', '| Configuration | Suite | Cases | Pass@1 | Schema validity | Function accuracy | Argument value accuracy |', '|---|---|---:|---:|---:|---:|---:|']
     for name, result in report['configurations'].items():
         for suite, metrics in result['summary']['suites'].items():
-            lines.append(f"| {name} | {suite} | {metrics['total']} | {metrics['pass_at_1']:.3f} |")
+            lines.append(f"| {name} | {suite} | {metrics['total']} | {metrics['pass_at_1']:.3f} | "
+                         + ' | '.join(display(metrics.get(key)) for key in ('schema_valid_rate', 'function_correct_rate', 'argument_value_accuracy')) + ' |')
+    lines += ['', '## Routing and memory limits', '']
+    for name, result in report['configurations'].items():
+        lines.append(f"{name}: routing accuracy {display(result['summary']['routing_accuracy'])}; "
+                     f"lookup acceptance {display(result['speculative_acceptance_rate'])}; "
+                     f"teardown drift {result['teardown_drift_bytes']}; "
+                     f"device-used saturated: {result.get('device_used_saturated', 'n/a')}.")
+    lines += ['', 'WDDM device-used saturation cannot exclude paging. The owned-memory gate remains strictly below physical capacity. ',
+              'Post-close drift is sampled raw. Full teardown separately releases models/graphs/slabs, collects garbage, synchronizes CUDA, clears cuBLAS workspaces when available, and empties the allocator cache.']
+    for attempt in report.get('invalidated_attempts', []):
+        lines += ['', attempt['reason']]
     return '\n'.join(lines) + '\n'
 
 
@@ -365,6 +376,10 @@ def main(argv=None):
         dataset_dir=str(args.dataset_dir) if args.dataset_dir else None,
         dataset_sha256=hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest(),
         suite_sizes={suite: len(entries) for suite, entries in cases.items()}, configurations=results)
+    import torch
+    import transformers
+    report['environment'] = dict(torch=torch.__version__, transformers=transformers.__version__, cuda=torch.version.cuda)
+    report['generation'] = dict(greedy=True, repetition_penalty=1., top_p=1., top_k=0)
     report['status'] = 'MOCK' if args.mock else 'PASS' if all(result['zero_drift'] and result['under_device_ceiling'] for result in results.values()) else 'FAIL'
     atomic_write(args.output_dir / 'formal_comparison_report.json', (json.dumps(report, indent=2, allow_nan=False) + '\n').encode())
     atomic_write(args.output_dir / 'formal_comparison_report.md', markdown(report).encode())
