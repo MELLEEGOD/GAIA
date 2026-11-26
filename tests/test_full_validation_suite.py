@@ -62,6 +62,20 @@ def v3_report():
 
 
 class FullValidationDriverTest(unittest.TestCase):
+    def test_retry_compaction_preserves_raw_failures_without_old_datasets(self):
+        data = local_report()
+        data['results']['cold']['cases'][0]['drift_bytes']['device_used'] = 1
+        stage = dict(status='FAIL', returncode=1, data=data, log='original.log')
+        compact = driver.compact_attempt(stage)
+        self.assertNotIn('data', compact)
+        self.assertEqual(len(compact['data_sha256']), 64)
+        self.assertIn(dict(allocated=0, reserved=0, device_used=1), compact['failure_metrics'].values())
+        self.assertLess(len(json.dumps(compact)), 2000)
+        previous = dict(stages={'local': dict(stage, previous_attempts=[deepcopy(stage)])})
+        records = driver.retained_attempts(previous)['local']
+        self.assertEqual(records, [compact])
+        self.assertEqual(data['results']['cold']['cases'][0]['drift_bytes']['device_used'], 1)
+
     def test_script_import_resolves_benchmarks_outside_repository(self):
         environment = dict(os.environ)
         environment.pop("PYTHONPATH", None)
@@ -153,6 +167,9 @@ class FullValidationDriverTest(unittest.TestCase):
                 data = http_report()
             elif "v3_runtime" in command[1]:
                 data = v3_report()
+            elif 'v4_engine' in command[1]:
+                from tests.test_v4_benchmark import report
+                data = report()
             else:
                 data = local_report()
             (destination / "summary.json").write_text(json.dumps(data), encoding="utf-8")
@@ -166,7 +183,7 @@ class FullValidationDriverTest(unittest.TestCase):
             self.assertEqual(result["stages"]["tests"]["counts"]["passed"], 1)
             self.assertEqual(result["stages"]["streaming"]["status"], "PASS")
             self.assertEqual(result["stages"]["local"]["status"], "PASS")
-            self.assertEqual(len(calls), 18)
+            self.assertEqual(len(calls), 24)
             cpu = calls[0][1]["env"]
             self.assertEqual(cpu["CUDA_VISIBLE_DEVICES"], "")
             self.assertNotIn("MOE2COUNCIL_TEST_NATIVE", cpu)

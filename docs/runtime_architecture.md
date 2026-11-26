@@ -81,6 +81,38 @@ when explicit host completion is needed. `get_marker` uses the compute stream.
 Rollback goes through the same transaction path and preserves neighboring targets.
 Raw external writes are outside this engine transaction/ownership contract.
 
+## Feedback micro-updates and rollback
+
+`nrem_updates.py` owns the host history and bounded feedback controller. Each
+publication records the complete canonical CPU FP16 adapter prefix, including
+partial manual patches, before its GPU transfer. The ledger keeps eight versions
+per ring, at most 256 records and 32 MiB globally. Eviction drops that ring's
+records; checkpoint replacement starts new histories for replaced rings. IDs
+never reset within an engine, so an old ID cannot select a recycled ring's state.
+Rollback republishes the old factors atomically with a new marker/history ID.
+
+The controller reuses the existing NREM worker implementation in a separate
+eight-episode CPU queue, keeping learning off the publisher's queue and avoiding
+recursive waits. It retains 64 CPU receipts, no Futures, CUDA events or exception
+tracebacks. HTTP shutdown drains feedback before shutting down its publisher.
+Prompt/target fields are nonempty and bounded to 4096 characters, with at most
+128 tokens each used by the learner. Existing HTTP body and local trust limits
+apply; no authentication is added.
+
+One normalized embedding-regression step adjusts B (initializing A only when the
+old effective matrix is zero). Its CPU surrogate predicts a normalized target
+embedding from the prompt embedding, lifted to projection dimensions. This is
+not a token-likelihood training step. FP16 proposals are checked after rounding;
+rank-sized Gram matrices bound the actual scaled effective-weight Frobenius
+delta across all layers to 0.05, without constructing full weight matrices.
+Nonfinite, non-improving or unrepresentable steps fail before publication.
+
+Learning snapshots the publication epoch/revision under the engine lock, then
+runs outside it. The publisher checks that pair again inside its existing atomic
+transaction. A manual patch, eviction or checkpoint that wins the race causes
+the learned update to fail without modifying any layer. Histories and job status
+appear in `/v1/council/status` and the dashboard; acceptance is not publication.
+
 ## Lifetimes and native dispatch
 
 A per-engine nonblocking generation lock owns model hooks. Kernel contexts restore
@@ -131,7 +163,7 @@ preserves immediate rejection. Queued disconnects are checked every 25 ms.
 Only the dedicated admission exception maps to 429. Busy checkpoint controls and
 other unavailable resources return 503; they do not masquerade as queue rejection.
 
-The API supports text-only JSON/SSE chat, model listing, health, telemetry and
+The API supports text and function-call JSON/SSE chat, model listing, health, telemetry and
 asynchronous bundle jobs. It validates JSON/body size and request types before
 inference. `X-Council-Session` retains KV. The server encodes the full transcript
 and appends only a matching uncached suffix; incompatible prefixes close/reset
@@ -157,12 +189,100 @@ Temperature, top-k, shifted-nucleus filtering and repetition masks use device
 tensor operations outside capture. Temperature zero with default penalty bypasses
 sampling and preserves existing greedy bits. Token delivery still requires host
 polling; this is not a claim that the entire generation call is synchronization-free.
-Persistent CPU token history contributes to repetition masking after slot swaps.
+Persistent CPU token history mirrors processed KV tokens. The next prompt delta
+supplies any previous unevaluated output token once, avoiding double frequency
+counts. The HTTP transcript path handles this automatically.
+
+Bias, frequency and presence adjustments run on FP32 post-forward scores. Optional
+logprobs describe that effective distribution after temperature, filtering and
+constraints (temperature zero retains the pre-argmax distribution). A selected
+token outside the top 20 uses -9999; top alternatives may be fewer than requested
+when the grammar/filter allows fewer tokens. Metadata reads occur only after token
+delivery already synchronizes, never inside graph capture. SSE emits one logprob
+record per generated token, including events where word/stop buffering withholds
+visible text. Usage counts generated tokens; text stops may hide their text.
 
 `StopBuffer` withholds the longest text suffix that could begin any stop string.
 Full matches terminate text at the earliest stop. A partial suffix flushes only at
 normal end. Engine/HTTP finish reasons distinguish EOS/text stop from length.
 Optional SSE usage follows the finish chunk, precedes `[DONE]`, and has no choices.
+
+## Constrained JSON
+
+`structured_output.py` compiles a supported schema into an incremental byte-level
+pushdown grammar. A CPU vocabulary trie covers Qwen ByteLevel BPE and the byte mock;
+UTF-8 continuation state survives token boundaries. Token masks are copied into a
+fixed request-local GPU buffer after the forward. Captured graph identity and KV
+addresses are unchanged. Output property order follows the schema; optional fields
+may be omitted, and declared-object schemas generate only declared properties.
+Free JSON objects permit arbitrary keys and nested values. Integer/number syntax
+excludes NaN/Infinity and conservatively bounds floating exponents/digits so ordinary
+client parsers produce finite floats; finite enum literals retain their values.
+
+Every admitted token leaves a grammar prefix with an encodable completion within
+the remaining budget. A conservative short completion plan closes the value when necessary;
+it samples constrained model tokens rather than appending text after generation.
+Budgets too small for the schema fail before slot admission. Structured requests
+cannot use text stops that would truncate JSON, and terminate once the value is
+complete. Unsupported schema keywords fail rather than being silently ignored.
+Limits are depth <16 for schemas, 256 schema nodes, 64 properties/required keys,
+128 enum alternatives and 64 KiB encoded enums. Per-request transition/plan caches
+are bounded at 4096 entries and token-state tables at four entries. The engine
+retains one CPU vocabulary trie; no extra model or attention slot is created.
+The HTTP mock uses a byte vocabulary; its checkpoint architecture differs from
+the legacy word mock. Default real-model decoding and checkpoints retain their
+existing architecture.
+
+## Function calling
+
+`tool_calls.py` validates function definitions, choices and conversation pairing
+before admission. SDK history argument strings become parsed objects for Qwen's
+cached template, which itself serializes them with `tojson`. Tool response IDs
+must match unanswered assistant calls. Ordinary content remains text-only.
+The byte mock renders compact tool definitions/envelopes; the real model uses its
+own installed chat template. No function is executed by this server.
+
+Named/required calls prefill `<tool_call>` and constrain a JSON envelope with a
+known name and its matching argument object. A standalone `anyOf` schema union
+supports required selection among functions with different parameter schemas.
+Auto mode accepts natural text or Qwen tags; raw UTF-8 decoding preserves token
+boundaries instead of waiting for word streaming. Tag prefixes are withheld and
+closing tags inside JSON strings are treated as data. Stable call IDs appear once
+in initial deltas, and subsequent argument deltas append without repetition.
+Noncanonical field order is buffered until it can be safely parsed. Final parsing
+rejects duplicate keys, non-finite data, unknown functions, invalid argument
+schemas and incomplete calls; a streaming failure emits an error rather than a
+successful tool finish. Pure formatting whitespace around calls is suppressed.
+Tool JSON is bounded at 64 KiB, calls at eight per message/response, and definitions
+at 128 subject to the shared schema-node/context caps. JSON response formatting
+with auto constrains content; forced tools own their argument grammar. Logical
+session reuse still requires exact templated prefixes, so a changed representation
+may cause a safe full-transcript prefill.
+
+## Prompt-lookup verification
+
+`speculative.py` searches 2..4-token suffixes in the bounded prompt/session
+history. It proposes up to `speculative_k` (1..8) known continuation tokens. A
+single target forward processes the current input plus draft inputs in the same
+regional KV slot. Each actual target draw accepts an equal draft or rejects it;
+on rejection that same draw is the correction token. This preserves the target
+distribution without consuming RNG for unused rows. Penalties, JSON constraints,
+logprobs and seeded sampling use the existing sequential sampler.
+
+The native opt-in path captures verification shapes in the existing graph pool
+and KV storage, with dynamic positions and full-capacity causal masks. The
+default one-token graph identity is unchanged. Shape setup uses unused tail rows,
+restores live state, and is excluded from steady-state throughput. Temporary
+target activations and bounded graph/logit buffers still consume memory; this is
+not a claim that batching has no workspace cost. CPU uses ordinary target batches.
+Page/trigger boundaries limit batches; missing matches and uncaptured short native
+shapes fall back to the one-token graph. No draft weights or second KV slot exist.
+
+Unaccepted KV/context rows are zeroed and lengths/handoffs rewound on rejection,
+EOS, cancellation or close, on the owner compute stream. A weights revision change
+between streamed deliveries discards the remaining verified rows before continuing.
+The generation lock prevents another request from observing private future rows.
+Counters include all target steps in enabled requests, including fallback/prefill.
 
 ## Text routing and checkpoint transactions
 
@@ -198,6 +318,21 @@ respects eight maximum offloaded sessions plus prefix capacity and scratch. The
 byte cap can reduce effective session/prefix capacity. Metadata is separately
 bounded; session histories cannot exceed the context limit.
 
+`kv_offload_dtype="fp16"` remains bit-exact. Opt-in `int8` symmetrically quantizes
+each token/head vector, using one FP16 scale alongside signed byte codes. Context
+and saved logits retain their original precision. CUDA native offload packs all
+layer/head rows with one fused kernel and one contiguous D2H transfer; restore
+uses one H2D transfer and dequantizes into the same FP16 attention banks. Only
+valid rows transfer. The bounded compressed scratch buffer is neither an extra
+attention slot nor a draft model. FP16 saturation prevents dequantization overflow.
+CPU uses the same row format with a reference tensor codec. INT8 requires FP16
+attention storage and even head dimensions; it is lossy and can change tokens.
+`host_compression_ratio` compares complete frame payloads (including scales,
+context and logits); `host_saved_bytes` counts payload capacity saved, excluding
+allocator rounding. `host_bytes` reports the actual bounded arena reservation.
+Pinned allocation size classes can reduce physical savings or admit more frames;
+payload savings are not a promise that process RAM falls by the same amount.
+
 Each snapshot contains used per-layer/head KV, context, logits, position, native
 length/update/projection/handoff state, selected intent and triggers. Contiguous
 per-head copies avoid temporary GPU packing. Scratch frame zero preserves an
@@ -209,9 +344,14 @@ sessions when space is needed. Evicted delta-only clients must resend full input
 HTTP transcript bookkeeping discards stale entries and recovers from full messages.
 
 HTTP extracts an exact leading system/developer token prefix. A miss prefills that
-prefix separately and snapshots it before the user suffix; a hit restores those
-same bits. This split on both paths avoids a prefill-shape numerical mismatch.
+prefix separately and snapshots it before the user suffix; an FP16 hit restores
+those same bits. INT8 hits dequantize the cached state. This split on both paths
+avoids a prefill-shape numerical mismatch in the FP16 mode.
 Keys contain exact token IDs, routed intent, effective triggers and weight revisions.
+An optional nonempty `prompt_cache_key` (up to 128 characters) namespaces these
+exact keys. It never substitutes for token matching. Named namespaces have
+eviction priority over anonymous prefixes; entries within a priority remain LRU.
+The field is accepted by the HTTP API and `GenerationRequest`.
 Weight changes remove stale entries on the next shared-prefix request. Prefix
 admission never evicts a retained session merely to cache an optimization.
 `cached_tokens` counts retained or shared-hit tokens, excluding newly computed misses.
@@ -227,6 +367,13 @@ are exposed. `/dashboard` polls status and metrics and posts text-intent registr
 all values use text content, with no external assets or script dependencies.
 
 ## Evidence
+
+The v4 driver adds isolated real-weight INT8/JSON/tools/lookup/feedback stages and
+`benchmark_v4_engine.py` to the existing qualification. The full-model HTTP stress
+also uses one GPU KV slot, comparing independent inactive host snapshots and
+restored prefixes rather than requiring separate GPU pointers. Reports retain
+complete latest-stage data; prior attempts are compact metadata/failure metrics
+plus SHA-256 digests, avoiding recursively embedded historical datasets.
 
 - `test_intent_decode.py`: full-logit/token parity, post-capture admission,
   graph identity and three-counter multi-intent close drift, including cached Qwen.

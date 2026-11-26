@@ -68,6 +68,9 @@ class CouncilEngineConfig:
     max_active_sessions: int = 1
     max_offloaded_sessions: int = 8
     max_host_bytes: int = 256 * 1024 * 1024
+    kv_offload_dtype: str = "fp16"
+    speculative_lookup: bool = False
+    speculative_k: int = 4
 
 
 @dataclass
@@ -88,10 +91,21 @@ class GenerationRequest:
     top_k: int = 0
     repetition_penalty: float = 1.0
     seed: Optional[int] = None
+    logit_bias: Optional[dict] = None
+    frequency_penalty: float = 0.0
+    presence_penalty: float = 0.0
+    logprobs: bool = False
+    top_logprobs: int = 0
+    response_format: Optional[dict] = None
+    logprob_records: List[dict] = field(default_factory=list, init=False)
+    _constraint: Any = field(default=None, init=False, repr=False)
     stop: Optional[Union[str, Sequence[str]]] = None
     intent_text: Optional[str] = None
     finish_reason: Optional[str] = field(default=None, init=False)
     shared_prefix: Sequence[int] = ()
+    prompt_cache_key: Optional[str] = None
+    speculative_lookup: Optional[bool] = None
+    speculative_k: Optional[int] = None
     cached_tokens: int = field(default=0, init=False)
 
 
@@ -108,6 +122,7 @@ class GenerationResult:
     handoffs: List[Dict[str, Any]] = field(default_factory=list)
     metrics: Dict[str, Any] = field(default_factory=dict)
     finish_reason: str = "length"
+    logprobs: Optional[List[dict]] = None
 
 
 class CouncilEngine:
@@ -146,7 +161,13 @@ class CouncilEngine:
         self._request_ring = None
         self._publication_epoch = 0
         self._weights_revision = 0
+        from .speculative import validate_lookup
+        validate_lookup(self.config.speculative_lookup, self.config.speculative_k)
+        self.speculative_stats = dict(drafted=0, accepted=0, target_steps=0, generated=0)
         self._patch_count = 0
+        self._token_vocabulary = None
+        if self.config.kv_offload_dtype not in ("fp16", "int8"):
+            raise ValueError("kv_offload_dtype must be fp16 or int8")
         for name in ("max_active_sessions", "max_offloaded_sessions", "max_host_bytes"):
             value = getattr(self.config, name)
             if type(value) is not int or value < (1 if name == "max_active_sessions" else 0):
@@ -216,6 +237,9 @@ class CouncilEngine:
 
         # Per-adapter monotonic version tracking: (ring_id, target_layer, target_proj) -> float
         self._adapter_versions: Dict[Tuple[int, int, str], float] = {}
+        from .nrem_updates import AdapterHistory
+        self.adapter_history = AdapterHistory(self._adapter_layouts)
+        self._nrem_updates = None
 
         # Multi-turn persistent sessions: session_id -> {"kernel": kernel, "ring_id": ring_id, "active": True}
         self._sessions: Dict[str, Dict[str, Any]] = {}
@@ -297,7 +321,12 @@ class CouncilEngine:
             if view.numel() < self._total_adapter_numel:
                 self.control_plane.evict_ring_slab(ring_id)
                 raise ValueError("Adapter layout exceeds the physical slab page")
+            fresh = ring_id not in self._ring_pages
             self._ring_pages[ring_id] = view
+            if fresh:
+                with self.compute_stream_context():
+                    payload = self.adapter_history.prepare(view[:self._total_adapter_numel])
+                self.adapter_history.record(ring_id, payload, 'initial')
             self._weights_revision += 1
             self.control_plane._next_dynamic_ring_id = max(self.control_plane._next_dynamic_ring_id, ring_id + 1)
             return view
@@ -360,6 +389,7 @@ class CouncilEngine:
 
         # Remove from local ring pages dict
         self._ring_pages.pop(ring_id, None)
+        self.adapter_history.drop(ring_id)
         self.intent_matcher.remove_prototype(ring_id)
 
     def evict_ring(self, ring_id: int) -> bool:
@@ -373,7 +403,7 @@ class CouncilEngine:
 
     def patch_bundle(self, ring_id: int, patches: Sequence[Dict[str, Any]], *,
                      version: Optional[float] = None, wait: bool = False,
-                     timeout: Optional[float] = None) -> Any:
+                     timeout: Optional[float] = None, _feedback=None) -> Any:
         """Validate every adapter before publishing the bundle as one slab transfer.
 
         A is [rank, in], B is [out, rank]; rank-one vectors remain supported.
@@ -427,6 +457,8 @@ class CouncilEngine:
             with self._patch_lock:
                 if self._publication_epoch != epoch:
                     raise RuntimeError("Council state changed before NREM publication")
+                if _feedback is not None and _feedback['expected_revision'] != (self._publication_epoch, self._weights_revision):
+                    raise RuntimeError('Adapter state changed while computing feedback; resubmit the episode')
                 if self._ring_pages.get(ring_id) is not page:
                     raise RuntimeError("Adapter slab lease changed before publication")
                 next_version = (max(self._adapter_versions.get((ring_id, *key), 0.0)
@@ -450,6 +482,7 @@ class CouncilEngine:
                         payload = payload.clone()
                         payload[-1] = marker
                         staging[off:off + num].copy_(payload.to(staging.device))
+                    history_payload = self.adapter_history.prepare(staging)
                     if complete and producer is not None:
                         staging = staging.pin_memory().to(self.device, non_blocking=True)
                     if entry is not None:
@@ -468,6 +501,9 @@ class CouncilEngine:
                     self._adapter_versions[(ring_id, *key)] = next_version
                 self._weights_revision += 1
                 self._patch_count += 1
+                history_id = self.adapter_history.record(ring_id, history_payload, _feedback['source'] if _feedback else 'manual')
+                if _feedback is not None:
+                    _feedback['version'] = history_id
                 return event
 
         worker = self.hot_patch_bridge.worker
@@ -491,6 +527,32 @@ class CouncilEngine:
         if wait and event is not None:
             event.synchronize()
         return event
+
+    def submit_feedback(self, prompt, target_text, ring_id):
+        return self._update_controller().submit(ring_id, prompt=prompt, target_text=target_text)
+
+    def submit_rollback(self, ring_id, version):
+        if type(version) is not int or version < 1:
+            raise ValueError('version must be an available history ID')
+        return self._update_controller().submit(ring_id, version=version)
+
+    def _update_controller(self):
+        from .nrem_updates import NREMUpdateController
+        with self._patch_lock:
+            if self._nrem_updates is None or self._nrem_updates.closed:
+                self._nrem_updates = NREMUpdateController(self)
+            return self._nrem_updates
+
+    def nrem_status(self):
+        with self._patch_lock:
+            return dict(history=self.adapter_history.status(),
+                        jobs=self._nrem_updates.status() if self._nrem_updates is not None else [])
+
+    def close_nrem_updates(self):
+        with self._patch_lock:
+            controller = self._nrem_updates
+        if controller is not None:
+            controller.close()
 
     def patch_adapter(self, ring_id: int, a: torch.Tensor, b: torch.Tensor, *,
                       target_proj: str = "down_proj", target_layer: int = -1,
@@ -808,7 +870,10 @@ class CouncilEngine:
             gc.collect()
 
     def _prepare_request(self, request):
-        SamplingConfig.from_request(request)
+        self._lookup_options(request)
+        sampling = SamplingConfig.from_request(request)
+        if any(token >= self.model.config.vocab_size for token in sampling.logit_bias or {}):
+            raise ValueError('logit_bias token ID is outside the model vocabulary')
         stops = validate_stop(request.stop)
         if stops and self.tokenizer is None:
             raise ValueError("Tokenizer required for text stop sequences")
@@ -824,7 +889,6 @@ class CouncilEngine:
         else:
             raise ValueError("GenerationRequest must supply either input_ids or prompt")
 
-        input_ids = input_ids.to(self.device)
         max_new_tokens = self.config.max_new_tokens if request.max_new_tokens is None else request.max_new_tokens
         eos = self.config.eos_token_ids if request.eos_token_ids is None else request.eos_token_ids
 
@@ -834,6 +898,9 @@ class CouncilEngine:
                 or input_ids.dtype != torch.long):
             raise ValueError("Use a nonempty single prompt of integer token IDs")
         prefix = request.shared_prefix
+        if request.prompt_cache_key is not None and (not isinstance(request.prompt_cache_key, str)
+                or not 1 <= len(request.prompt_cache_key) <= 128):
+            raise ValueError("prompt_cache_key must be a nonempty string of at most 128 characters")
         if not isinstance(prefix, (list, tuple)) or any(type(token) is not int for token in prefix):
             raise ValueError("Use integer shared prefix tokens")
         if prefix and (len(prefix) >= input_ids.shape[1] or input_ids[0, :len(prefix)].tolist() != list(prefix)):
@@ -845,8 +912,29 @@ class CouncilEngine:
             raise ValueError("Prompt plus generation exceeds the cache capacity")
         if prefix and length:
             raise ValueError("Shared prefixes require a fresh session")
+        from .structured_output import JSONConstraint, TokenVocabulary, response_schema
+        schema = response_schema(request.response_format)
+        request._constraint = None
+        request.logprob_records.clear()
+        if schema is not None or request.logprobs:
+            if self.tokenizer is None:
+                raise ValueError('Tokenizer required for structured outputs or logprobs')
+            if self._token_vocabulary is None:
+                self._token_vocabulary = TokenVocabulary(self.tokenizer, self.model.config.vocab_size)
+            if schema is not None:
+                if request.stop:
+                    raise ValueError('stop cannot truncate structured output; omit stop for JSON response formats')
+                request._constraint = JSONConstraint(schema, self._token_vocabulary, max_new_tokens)
         request.cached_tokens = 0
-        return input_ids, max_new_tokens, eos
+        return input_ids.to(self.device), max_new_tokens, eos
+
+    def _lookup_options(self, request):
+        from .speculative import validate_lookup
+        enabled = self.config.speculative_lookup if request.speculative_lookup is None else request.speculative_lookup
+        k = self.config.speculative_k if request.speculative_k is None else request.speculative_k
+        validate_lookup(enabled, k)
+        return dict(speculative_lookup=enabled, speculative_k=k, speculative_stats=self.speculative_stats,
+                    revision=lambda: self._weights_revision)
 
     def generate_stream(self, request: GenerationRequest) -> Iterator[int]:
         """Execute a streaming council generation request yielding token IDs."""
@@ -884,6 +972,8 @@ class CouncilEngine:
                         tokens = greedy_generate_stream(
                             self.model, input_ids, kernel=kernel,
                             max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history,
+                            constraint=request._constraint, vocabulary=self._token_vocabulary, logprob_records=request.logprob_records,
+                            **self._lookup_options(request),
                         )
                         request.finish_reason = "length"
                         while True:
@@ -894,11 +984,12 @@ class CouncilEngine:
                                     break
                             generated.append(token)
                             stop_hit = bool(request.stop) and stopped_text(self.tokenizer, generated, validate_stop(request.stop))[1]
-                            if token in eos or stop_hit:
+                            if token in eos or stop_hit or request._constraint is not None and request._constraint.complete:
                                 request.finish_reason = "stop"
                             yield token
                             if stop_hit:
-                                tokens.close()
+                                with self.compute_stream_context():
+                                    tokens.close()
                                 break
 
                         with self.compute_stream_context():
@@ -912,13 +1003,14 @@ class CouncilEngine:
                             self.control_plane.route(transitions, region_probabilities=region_probs)
                 finally:
                     if tokens is not None:
-                        tokens.close()
+                        with self.compute_stream_context():
+                            tokens.close()
                     self._active_kernel = None
                     self.control_plane.end_request()
                     if is_persistent and request.session_id in self._sessions:
                         self._sessions[request.session_id].pop("stream", None)
                         if generated:
-                            self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + generated
+                            self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + generated[:-1]
                     if not is_persistent:
                         with self.compute_stream_context():
                             self.session_cache.release(None)
@@ -974,7 +1066,9 @@ class CouncilEngine:
                     if request.stop:
                         gen_tokens = []
                         iterator = greedy_generate_stream(self.model, input_ids, kernel=kernel,
-                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history)
+                            max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history,
+                            constraint=request._constraint, vocabulary=self._token_vocabulary, logprob_records=request.logprob_records,
+                            **self._lookup_options(request))
                         try:
                             for token in iterator:
                                 gen_tokens.append(token)
@@ -991,6 +1085,8 @@ class CouncilEngine:
                             eos_token_ids=eos,
                             sampling=SamplingConfig.from_request(request),
                             sampling_history=sampling_history,
+                            constraint=request._constraint, vocabulary=self._token_vocabulary, logprob_records=request.logprob_records,
+                            **self._lookup_options(request),
                         )
                     try:
                         ver_metrics = kernel.verify()
@@ -1013,7 +1109,7 @@ class CouncilEngine:
 
                 active_ring = act_ring if act_ring is not None else (routed_ring or 0)
                 if is_persistent:
-                    self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + tokens
+                    self._sessions[request.session_id]["token_history"] = history + full_input_ids[0].tolist() + tokens[:-1]
             finally:
                 self._active_kernel = None
 
@@ -1034,12 +1130,13 @@ class CouncilEngine:
         # 5. Decode text if tokenizer is present
         text = None
         if self.tokenizer is not None and tokens:
-            text = self.tokenizer.decode(tokens, skip_special_tokens=True)
+            text = self.tokenizer.decode(tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
 
         stop_hit = False
         if self.tokenizer is not None and request.stop:
             text, stop_hit = stopped_text(self.tokenizer, tokens, validate_stop(request.stop))
-        request.finish_reason = "stop" if stop_hit or tokens and tokens[-1] in eos else "length"
+        request.finish_reason = "stop" if (stop_hit or tokens and tokens[-1] in eos
+            or request._constraint is not None and request._constraint.complete) else "length"
         return GenerationResult(
             tokens=tokens,
             finish_reason=request.finish_reason,
@@ -1050,6 +1147,7 @@ class CouncilEngine:
             is_new_ring=is_new_ring,
             handoffs=handoffs,
             metrics=metrics,
+            logprobs=request.logprob_records if request.logprobs else None,
         )
 
 

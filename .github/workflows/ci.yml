@@ -54,3 +54,7 @@ jobs:
       - name: Run moe2council-serve mock smoke test
         run: |
           moe2council-serve --mock --stream --turns 1 --device cpu --backend torch
+
+      - name: Smoke v4 JSON tools INT8 host tier and feedback rollback on CPU
+        run: |
+          python -m pytest tests/test_structured_output.py::StructuredEngineTest::test_localhost_schema_and_streaming_logprobs tests/test_tool_calls.py::ToolHTTPTest::test_named_and_required_calls_with_real_mock_generation tests/test_int8_offload.py::Int8OffloadTest tests/test_nrem_updates.py::FeedbackTest::test_localhost_feedback_rollback_status_and_validation -q

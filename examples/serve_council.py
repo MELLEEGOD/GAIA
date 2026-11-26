@@ -66,11 +66,50 @@ class MockTokenizer:
         return self.encode(text, return_tensors=return_tensors)
 
 
-def make_tiny_qwen(device: str = "cpu") -> Qwen2ForCausalLM:
+class MockByteTokenizer(MockTokenizer):
+    """Byte-complete mock vocabulary for constrained JSON and tool protocols."""
+    all_special_ids = ()
+
+    def __init__(self):
+        super().__init__(256)
+
+    def token_bytes(self, token):
+        return bytes([token])
+
+    def encode(self, text, return_tensors=None, **kwargs):
+        tokens = list(text.encode('utf-8'))
+        return torch.tensor([tokens], dtype=torch.long) if return_tensors else tokens
+
+    def decode(self, tokens, **kwargs):
+        return bytes(tokens).decode('utf-8', errors='replace')
+
+    def apply_chat_template(self, messages, *, add_generation_prompt=True, return_tensors='pt', tools=None):
+        import json
+        rows = []
+        if tools:
+            rows.append('tools:' + json.dumps(tools, ensure_ascii=True, separators=(',', ':')))
+        for message in messages:
+            content = message.get('content') or ''
+            if message.get('tool_calls'):
+                for call in message['tool_calls']:
+                    function = call['function']
+                    args = function['arguments']
+                    if isinstance(args, str):
+                        args = json.loads(args)
+                    content += '\n<tool_call>\n' + json.dumps(dict(name=function['name'], arguments=args), separators=(',', ':')) + '\n</tool_call>'
+            if message['role'] == 'tool':
+                content = '<tool_response>' + content + '</tool_response>'
+            rows.append(message['role'] + ': ' + content)
+        if add_generation_prompt:
+            rows.append('assistant:')
+        return self.encode('\n'.join(rows), return_tensors=return_tensors)
+
+
+def make_tiny_qwen(device: str = "cpu", *, vocab_size=32) -> Qwen2ForCausalLM:
     """Construct tiny 2-layer Qwen model for fast testing without downloads."""
     torch.manual_seed(42)
     config = Qwen2Config(
-        vocab_size=32,
+        vocab_size=vocab_size,
         hidden_size=16,
         intermediate_size=32,
         num_hidden_layers=2,

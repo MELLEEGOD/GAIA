@@ -37,7 +37,7 @@ class HostStatePool:
     """
 
     @torch.inference_mode()
-    def __init__(self, kernel, max_bytes, max_offloaded):
+    def __init__(self, kernel, max_bytes, max_offloaded, dtype="fp16"):
         cache = kernel.cache
         self.layers, self.heads, self.capacity, self.dim = len(cache.keys), cache.heads, cache.capacity, cache.head_dim
         self.hidden = kernel.model.config.hidden_size
@@ -49,10 +49,18 @@ class HostStatePool:
         self.logit_dtype = logits.dtype if logits is not None else kernel.model.lm_head.weight.dtype
         item_bytes = torch.empty((), device="cpu", dtype=self.dtype).element_size()
         logit_bytes = torch.empty((), device="cpu", dtype=self.logit_dtype).element_size()
-        kv_bytes = self.layers * 2 * self.heads * self.capacity * self.dim * item_bytes
+        self.quantized = dtype == "int8"
+        if self.quantized and self.dtype != torch.float16:
+            raise ValueError("INT8 host offload requires FP16 attention storage")
+        self.kv_dtype = torch.uint8 if self.quantized else self.dtype
+        elements = self.layers * 2 * self.heads * self.capacity * self.dim
+        kv_bytes = self.layers * 2 * self.heads * self.capacity * (self.dim + 2) if self.quantized else elements * item_bytes
+        self.context_offset = ((kv_bytes + item_bytes - 1) // item_bytes) * item_bytes
         context_bytes = self.capacity * self.hidden * item_bytes
-        self.logit_offset = ((kv_bytes + context_bytes + logit_bytes - 1) // logit_bytes) * logit_bytes
+        self.logit_offset = ((self.context_offset + context_bytes + logit_bytes - 1) // logit_bytes) * logit_bytes
         self.frame_bytes = ((self.logit_offset + self.vocab * logit_bytes + 7) // 8) * 8
+        fp16_offset = ((elements * item_bytes + context_bytes + logit_bytes - 1) // logit_bytes) * logit_bytes
+        self.fp16_frame_bytes = ((fp16_offset + self.vocab * logit_bytes + 7) // 8) * 8
         # Account for the pinned allocator's power-of-two size classes in the cap.
         ceiling = 1 << (max_bytes.bit_length() - 1) if max_bytes else 0
         self.frames = min(max_offloaded + PREFIX_ENTRIES + 1, ceiling // self.frame_bytes)
@@ -66,10 +74,34 @@ class HostStatePool:
         self.views = []
         for index in range(self.frames):
             frame = self.arena[index * self.frame_bytes:(index + 1) * self.frame_bytes]
-            kv = frame[:kv_bytes].view(self.dtype).view(self.layers, 2, self.heads, self.capacity, self.dim)
-            context = frame[kv_bytes:kv_bytes + context_bytes].view(self.dtype).view(1, self.capacity, self.hidden)
+            kv = frame[:kv_bytes].view(self.kv_dtype).view(self.layers, 2, self.heads, self.capacity,
+                                                        self.dim + 2 if self.quantized else self.dim)
+            context = frame[self.context_offset:self.context_offset + context_bytes].view(self.dtype).view(1, self.capacity, self.hidden)
             logits = frame[self.logit_offset:self.logit_offset + self.vocab * logit_bytes].view(self.logit_dtype).view(1, self.vocab)
             self.views.append((kv, context, logits))
+        self.codec = None
+        if self.quantized and self.frames:
+            if self.pinned and cache._native is not None:
+                from .native_slab import load_native
+                self.codec = load_native()
+            if self.dim % 2:
+                raise ValueError("INT8 offload requires an even head dimension for aligned FP16 scales")
+            self.packed = torch.empty((self.layers * 2 * self.heads if self.codec else self.heads, self.capacity, self.dim + 2),
+                                      dtype=torch.uint8, device=kernel.context.device)
+            self.scales = self.packed[:, :, self.dim:].view(torch.float16).squeeze(-1)
+
+    @torch.inference_mode()
+    def quantize(self, bank, length):
+        rows = bank[:, :length].float()
+        scale = (rows.abs().amax(-1) / 127).clamp_min(2**-24).half()
+        self.scales[:, :length].copy_(scale)
+        self.packed[:, :length, :self.dim].view(torch.int8).copy_(
+            (rows / scale.float().unsqueeze(-1)).round().clamp(-127, 127).to(torch.int8))
+
+    @torch.inference_mode()
+    def dequantize(self, bank, length):
+        values = self.packed[:, :length, :self.dim].view(torch.int8).float() * self.scales[:, :length].float().unsqueeze(-1)
+        bank[:, :length].copy_(values.clamp(-65504, 65504))
 
     @torch.inference_mode()
     def release(self, slot):
@@ -101,11 +133,20 @@ class HostStatePool:
             cache = kernel.cache
             length = cache.get_seq_length()
             kv, context, logits = self.views[slot]
-            for layer in range(self.layers):
-                for kind in (0, 1):
-                    bank = cache.bank_view(layer, kind)
-                    for head in range(self.heads):
-                        kv[layer, kind, head, :length].copy_(bank[head, :length], non_blocking=self.pinned)
+            if self.codec:
+                bank = cache._native.kv_storage().view(self.layers * 2 * self.heads, self.capacity, self.dim)
+                self.codec.kv_host_quantize(bank, self.packed, length)
+                size = self.layers * 2 * self.heads * length * (self.dim + 2)
+                kv.view(-1)[:size].copy_(self.packed.view(-1)[:size], non_blocking=True)
+            else:
+                for layer in range(self.layers):
+                    for kind in (0, 1):
+                        bank = cache.bank_view(layer, kind)
+                        if self.quantized:
+                            self.quantize(bank, length)
+                        for head in range(self.heads):
+                            source = self.packed if self.quantized else bank
+                            kv[layer, kind, head, :length].copy_(source[head, :length], non_blocking=self.pinned)
             source = kernel.context.storage().view(1, self.capacity, self.hidden)
             context[:, :length].copy_(source[:, :length], non_blocking=self.pinned)
             has_logits = kernel.last_decode_logits is not None
@@ -132,11 +173,20 @@ class HostStatePool:
         cache = kernel.cache
         length = snapshot.length
         kv, context, logits = self.views[snapshot.slot]
-        for layer in range(self.layers):
-            for kind in (0, 1):
-                bank = cache.bank_view(layer, kind)
-                for head in range(self.heads):
-                    bank[head, :length].copy_(kv[layer, kind, head, :length], non_blocking=self.pinned)
+        if self.codec:
+            size = self.layers * 2 * self.heads * length * (self.dim + 2)
+            self.packed.view(-1)[:size].copy_(kv.view(-1)[:size], non_blocking=True)
+            bank = cache._native.kv_storage().view(self.layers * 2 * self.heads, self.capacity, self.dim)
+            self.codec.kv_host_restore(self.packed, bank, length)
+        else:
+            for layer in range(self.layers):
+                for kind in (0, 1):
+                    bank = cache.bank_view(layer, kind)
+                    for head in range(self.heads):
+                        target = self.packed if self.quantized else bank
+                        target[head, :length].copy_(kv[layer, kind, head, :length], non_blocking=self.pinned)
+                    if self.quantized:
+                        self.dequantize(bank, length)
         target = kernel.context.storage().view(1, self.capacity, self.hidden)
         target[:, :length].copy_(context[:, :length], non_blocking=self.pinned)
         cache.restore_state(length, snapshot.updates, snapshot.projections, snapshot.native_state)
@@ -147,9 +197,10 @@ class HostStatePool:
         for adapter, trigger in zip(kernel.adapters, snapshot.triggers):
             adapter.set_trigger(trigger)
         if snapshot.has_logits:
-            if kernel._intent_decode_logits is not None:
-                kernel._intent_decode_logits.copy_(logits, non_blocking=self.pinned)
-                kernel.last_decode_logits = kernel._intent_decode_logits
+            target = kernel._intent_decode_logits if kernel._intent_decode_logits is not None else kernel._logit_buffer
+            if target is not None:
+                target.copy_(logits, non_blocking=self.pinned)
+                kernel.last_decode_logits = target
             else:
                 kernel.last_decode_logits = logits.clone()
         if snapshot.graph_input is not None:
@@ -192,7 +243,9 @@ class SessionCacheManager:
         self.evictions += 1
 
     def _drop_prefix(self):
-        _, snapshot = self.prefixes.popitem(last=False)
+        # Explicit cache namespaces get admission priority over anonymous prefixes.
+        key = next((key for key in self.prefixes if key[-1] is None), next(iter(self.prefixes)))
+        snapshot = self.prefixes.pop(key)
         self.pool.release(snapshot.slot)
 
     def _drop_session(self):
@@ -244,10 +297,13 @@ class SessionCacheManager:
             with kernel:
                 if self.engine.backend == "native":
                     kernel.prepare_decode_graphs(staged=True)
+                else:
+                    kernel._logit_buffer = torch.empty((1, kernel.model.config.vocab_size),
+                        dtype=kernel.model.lm_head.weight.dtype, device=self.engine.device)
             kernel.reset_session_state()
             if self.pool is None:
                 self.pool = HostStatePool(kernel, self.engine.config.max_host_bytes,
-                                          self.engine.config.max_offloaded_sessions)
+                                          self.engine.config.max_offloaded_sessions, self.engine.config.kv_offload_dtype)
             self.slots.append(kernel)
         elif kernel is None:
             outgoing, kernel = self.active.popitem(last=False)
@@ -286,7 +342,7 @@ class SessionCacheManager:
             while self.prefixes:
                 self._drop_prefix()
             self.revision = revision
-        key = (tuple(prefix), kernel.intent_ring, tuple(adapter.trigger for adapter in kernel.adapters), revision)
+        key = (tuple(prefix), kernel.intent_ring, tuple(adapter.trigger for adapter in kernel.adapters), revision, request.prompt_cache_key)
         snapshot = self.prefixes.pop(key, None)
         if snapshot is not None:
             self.pool.restore(kernel, snapshot)
@@ -299,8 +355,7 @@ class SessionCacheManager:
                 output = kernel.model(input_ids=input_ids[:, :len(prefix)], use_cache=True,
                                       past_key_values=kernel.cache,
                                       cache_position=kernel.cache.step_positions(len(prefix)), num_logits_to_keep=1)
-                kernel.last_decode_logits = output.logits[:, -1]
-                kernel.last_was_graph = False
+                kernel.retain_logits(output.logits[:, -1])
             while len(self.prefixes) >= PREFIX_ENTRIES:
                 self._drop_prefix()
             if self.pool.frames:
@@ -317,6 +372,10 @@ class SessionCacheManager:
                     host_bytes=self.pool.reserved_bytes if self.pool else 0,
                     max_host_bytes=self.engine.config.max_host_bytes,
                     host_frames=self.pool.frames if self.pool else 0,
+                    kv_offload_dtype=self.engine.config.kv_offload_dtype,
+                    host_frame_bytes=self.pool.frame_bytes if self.pool else 0,
+                    host_compression_ratio=self.pool.fp16_frame_bytes / self.pool.frame_bytes if self.pool else 1.0,
+                    host_saved_bytes=(self.pool.fp16_frame_bytes - self.pool.frame_bytes) * self.pool.frames if self.pool else 0,
                     pinned=self.pool.pinned if self.pool else False,
                     prefix_entries=len(self.prefixes), prefix_hits=self.hits, prefix_misses=self.misses,
                     evictions=self.evictions, offloads=self.offloads, reloads=self.reloads,

@@ -8,13 +8,175 @@ Qwen2.5-1.5B-Instruct, plus explicitly identified synthetic projection probes.
 
 ## Workloads and proof
 
+### Final v4 sustained qualification
+
+The full driver completed all 24 stages with `status: PASS` in one sustained
+invocation, without `--quick`. CPU pytest passed 278 tests (109 skipped), native
+pytest 372 (15 skipped), and native unittest 300 of 315 (15 skipped). All 13
+isolated real-weight tests and both CLI help stages passed. Every measured raw
+close, swap, rollback and teardown drift was exactly zero for allocated,
+reserved and device-used counters. V4 tracked owned peak was 5,435,134,976 bytes
+against a 6,442,123,264-byte device, using one GPU KV slot and no draft model.
+
+| Measurement | RTX 2060 result |
+| --- | ---: |
+| FP16 / INT8 complete swap | 8.322 / 1.926 ms |
+| Complete-frame / pinned-arena reduction | 1.774x / 2.000x |
+| Restored logit cosine / maximum error | 0.999927 / 0.226563 |
+| Minimum per-bank KV cosine | 0.999841 |
+| Raw / schema end-to-end token rate | 59.439 / 52.583 tok/s |
+| Raw / schema steady decode | 60.978 / 59.931 tok/s |
+| Supported-schema validity | 100% |
+| Standard / lookup copy rate | 59.380 / 181.452 tok/s (3.056x) |
+| Draft acceptance / tokens per target step | 100% / 3.368 |
+| Feedback update/publish / rollback | 5.597 / 1.901 ms |
+| 16-ring serving / cold admission | 4,168.40 / 2,126.98 req/s |
+| Single-layer Graph / NREM end-to-end decode | 62.466 / 64.051 tok/s |
+| Single-layer Graph / NREM steady decode | 64.797 / 66.501 tok/s |
+
+Schema outputs contain 16 tokens versus 96 for raw requests: the 11.53%
+end-to-end difference includes prefill amortization. Steady delivered decode
+differs by 1.72%; neither number isolates just the grammar kernel. Copy tests use
+two deliberately repetitive text/source prompts, exact greedy token comparisons
+and four balanced trials. Feedback medians describe one short embedding episode;
+changed logits and exact rollback do not establish improved language-model quality.
+
+Two-layer rank-1/4/8 Graph/NREM rates were 63.20/62.73, 62.69/62.73 and
+62.87/63.00 tok/s, with overlapping throughput/p99 ranges at every rank. The
+one-slot rank-4/8 HTTP stress passed six-turn prefix/host-state and fixed-logit
+checks; server-token p99 was 40.19/78.82 ms, including live publication and swaps.
+Local decode had zero deadline misses or missing tokens.
+
+The latest JSON contains complete current stage data in 392,876 bytes, down from
+the previous 2,288,361-byte report. It also retains 12 compact prior-stage attempt
+records and the initial failed/passing milestone-five rank-8 timing records.
+Prior full datasets remain in Git history; hashes, provenance and failure metrics
+remain in the current report. No failed memory counter was normalized or replaced
+with a post-GC diagnostic.
+
+### v4 feedback/rollback qualification
+
+The isolated Qwen rank-4/two-layer test repeated feedback, changed-logit probes
+and rollback four times (two warmup, two measured), using one GPU KV slot.
+The last measured CPU surrogate update/publish took 5.694 ms, rollback 1.712 ms;
+actual effective-weight delta norm was 0.047500 against the fixed 0.05 bound.
+Surrogate loss changed from 2.000000 to 1.868027 and full-model logit L2 changed
+by 0.686194. Rollback restored logits and tokens bit-exactly, with identical graph
+and storage identity and zero raw allocated/reserved/device-used drift.
+These timings describe that episode, not a latency percentile or a quality gain.
+
+CPU/native checks also cover ranks 1/4/8, actual rounded-factor norm bounds,
+manual publication history, eight-episode queue rejection, history eviction,
+stale feedback after manual/checkpoint changes, localhost endpoints, and live
+feedback invalidating a speculative stream's unconsumed rows. The learner uses
+bounded embedding regression rather than language-model backpropagation. Its
+surrogate loss and changed logits do not establish better generated answers.
+CPU/native discovery passed 275/369 tests (109/15 skipped). The bundle timing
+gate passed at ranks 1 and 4; rank 8 initially failed range overlap at -2.38%
+throughput and +3.89% p99 despite zero drift and valid logit proofs. An isolated
+rank-8 retry after CPU inspection passed the unchanged gate at Graph/NREM
+63.12/63.31 tok/s and 16.00/15.91 ms p99. Both attempts remain qualification
+evidence; the retry does not erase the initial result or establish a speedup.
+The full v4 result above supersedes this milestone-only timing check.
+
+### v4 prompt-lookup qualification
+
+On two warmed 96-token copy workloads (repetitive Greek-letter text and Python
+`print` source with repeated lines), ordinary/speculative median rates were
+61.19/190.62 and 60.34/174.17 tok/s respectively. Two balanced AB/BA rounds
+measured an aggregate median speedup of 2.996x, 100% acceptance of the 360
+proposed tokens, and 3.368 generated tokens per target step including prefill and
+fallback. Tokens matched ordinary greedy decode exactly. Default graph identity
+and storage pointers stayed fixed; repeated close cycles had zero raw allocated,
+reserved and device-used drift. Tracked owned peak was 5,433,037,824 bytes, below
+the device ceiling. Setup/capture and model loading are excluded from these rates.
+
+These deliberately high-copy prompts do not establish a general speedup. The
+first eager-batch implementation reached only 0.963x across a text prompt and a
+low-acceptance function-copy prompt. Native verification now uses an additional
+opt-in graph shape in the existing KV/graph pool; unmatched short shapes use the
+one-token graph. Low acceptance can still cost throughput. FP16 batch arithmetic
+can differ from single-token arithmetic; tests establish exact token parity on
+the measured workloads, rather than universal bit-identical logits.
+
+CPU discovery passed 268 tests (99 skipped), native discovery 351 (14 skipped),
+followed by seven focused native passes on the final rewind implementation.
+Focused native checks cover accepted/rejected seeded target draws, penalties,
+logprobs, JSON completion, EOS, cancellation, private-tail cleanup and revision
+changes between deliveries, draft lengths 2/4/8 and partially failed forwards.
+Sustained serving/cold/decode passed with raw zero drift; default Graph/NREM
+median rates were 63.25/63.29 tok/s with zero missed deadlines. This is milestone
+evidence; the full v4 result is recorded above.
+
+### v4 tool-calling qualification
+
+CPU socket tests cover forced and automatic calls, incremental argument assembly,
+tool responses and history validation. Parser tests split envelopes at every
+character, including escaped quotes and closing-tag text inside JSON strings.
+The isolated real Qwen rank-4/two-layer test completed eight forced JSON/SSE calls
+with correct arguments, stable call IDs, unchanged graph/pointers and zero raw
+allocated/reserved/device-used drift (20.75 seconds including model load).
+
+CPU discovery passed 261 tests (91 skipped); native discovery passed 337
+(13 skipped), followed by three focused native passes for structured/sampled
+decode, including extreme finite temperature and nucleus settings. The latter
+checks cover a float32 overflow/underflow fix in post-forward sampling.
+Sustained serving, cold admission and decode passed; Graph/NREM median end-to-end
+rates were 63.19/63.93 tok/s, with zero missed deadlines. These milestone checks
+do not replace the pending full v4 qualification. Functions are returned to the
+client for execution; the server does not execute them.
+
+### v4 structured-output qualification
+
+The schema masker was checked with byte-level syntax/UTF-8 boundary cases and 60
+random, budget-limited completions. CPU localhost tests assemble both JSON and SSE
+logprobs and compare batch/stream seeded tokens. The actual byte-mock CLI also
+preloads a matching checkpoint and returns constrained JSON with logprobs.
+Known-score tests verify exact bias/frequency/presence adjustments and logprobs.
+
+The isolated real Qwen test completed eight JSON-object/schema requests, including
+two warmup cycles and two measured cycles, with 100% valid supported-schema output,
+deterministic repeated tokens, unchanged graph identity/pointers and zero raw
+allocated/reserved/device-used drift. It passed in 51.26 seconds; this duration
+includes model loading, CPU vocabulary/grammar work and checks, not a decode-rate
+measurement. Structured-output overhead is measured separately in the final v4
+benchmark above. CPU pytest passed 253 tests (89 skipped), native pytest 330 (12 skipped); the existing sustained
+serving, cold-admission and Graph/NREM decode gates passed. Default unconstrained
+forward/capture behavior is unchanged. These are milestone checks, not full v4
+completion or a guarantee about factual content.
+
+### v4 INT8 host tier qualification
+
+Milestone-one tests retain one FP16 GPU attention slot. Four warmed snapshot/restore
+round trips of a natural-language Qwen2.5-1.5B context measured median FP16/INT8
+latencies of 8.022/1.990 ms. Complete frame payloads were 1.774x smaller, including
+FP16 scales, context and logits; arenas were 256/128 MiB with two allowed offloaded
+sessions and up to eight prefixes. The corresponding mock geometry measured 1.777x
+smaller frames and 2x smaller arenas. These ratios depend on geometry and allocator
+rounding, rather than promising identical savings for every configured cap.
+
+Real restored-logit cosine was 0.999927; maximum absolute logit error was 0.226563.
+Minimum per-bank KV cosine was 0.999841. FP16 control replay was bit-exact. Repeated
+codec and production-manager swap/eviction/close cycles had zero raw allocated,
+reserved and device-used drift; tracked owned peak was 5,430,940,672 bytes.
+CPU pytest passed 244 tests (87 skipped), native pytest 320 (11 skipped), and the
+isolated real test passed. Existing sustained serving, cold and decode gates passed.
+This is milestone qualification; the full v4 sustained result is recorded above.
+
+INT8 does not guarantee these fidelity bounds for arbitrary contexts. An adversarial
+256-token repetition of token IDs 1 and 4 produced logit cosine 0.776 and maximum
+error 7.578 despite KV cosine 0.999842. Keep the default FP16 mode where exact
+continuations are required. The first per-layer transfer implementation was also
+slower (14.273 vs 8.260 ms); the final native implementation batches the existing
+contiguous KV banks into one packed transfer without adding another attention slot.
+
 | Stage | Workload | Evidence |
 | --- | --- | --- |
 | CPU tests | Driver-hidden pytest and CLI help/mock sockets | Zero failures; no native/GPU requirement for unguarded tests |
 | Native tests | Pytest and unittest discovery | Unit/native parity, stream order, malformed inputs, ownership and cleanup; skips reported |
 | Intent decode | Tiny and cached real Qwen | Exact tokens, full logits within FP16 tolerance, fixed graphs/buffers, post-capture admission and zero three-counter session drift |
 | Adapter bundles | Two final MLP layers, ranks 1/4/8, alternating graph/NREM trials | Complete matching markers, live fixed-input logit transition, unchanged graphs, raw zero drift |
-| HTTP multi-session | Two retained sessions interleaved over three turns, ranks 4/8 | Full-prefix reuse, independent KV storage, intent changes, live JSON patch jobs and SSE, fixed-input logit controls, zero post-close drift |
+| HTTP multi-session | Two retained sessions interleaved through one GPU slot over three turns, ranks 4/8 | Full-prefix reuse, independent inactive FP16 host state, intent changes, live JSON patch jobs and SSE, fixed-input logit controls, zero post-close drift |
 | Decode | Eager/Graph/NREM, one full-model sequence | Existing token/logit/argmax, deadline and missing-token gates |
 | Sampling/text | Fixed-seed batch/stream, stop holdback, pooled own-table prototypes | Greedy bit parity, deterministic sampling, actual selected adapter logits, no encoder GPU allocation |
 | Checkpoints | Strict corruption tests and separate rank-4/8 real process restarts | Exact adapter/catalog/logit bits and raw three-counter drift on save/load/rejection |
@@ -41,7 +203,7 @@ every layer, and actual final-token logits. Untimed same-input/position replays
 repeat the timed logits exactly, distinguish the opposite bundle, then restore
 the original factors and current KV slot before the next turn.
 
-## v3 benchmark protocol
+## v3 protocol and historical v0.3.0 results
 
 `benchmark_v3_runtime.py` uses the default one active slot, 512-token capacity,
 rank four on the two final MLP layers, and a bounded 256 MiB pinned host arena.
@@ -68,7 +230,7 @@ unchanged baseline. Test-owner teardown releases the legacy native fixture's
 through unrelated later cases. These cleanup barriers follow the assertions and
 do not replace a failed raw memory measurement.
 
-The sustained v3 stage measured the following medians (four 64-token trials):
+The v0.3.0 qualification measured the following medians (four 64-token trials):
 
 | Measurement | RTX 2060 result |
 | --- | ---: |
@@ -92,9 +254,10 @@ native unittest ran 251 tests (241 passed, 10 skipped). Eight isolated real-weig
 tests passed, including separate rank-4/8 checkpoint process restarts.
 The linked signoff retains failed qualification attempts as well as final stage
 results; a successful retry does not erase a failed raw measurement.
-The local evidence identifies complete worker sources when a failed sustained
-worker is repeated. Its final aggregate is not a claim that one uninterrupted
-invocation passed every workload; no individual timing windows are discarded.
+That historical qualification identified complete worker sources when a failed
+sustained worker was repeated; its aggregate did not represent one uninterrupted
+invocation passing every workload. The current v4 invocation above passed all
+stages without a retry. No individual timing windows were discarded.
 
 At committed v2 baseline `eede159`, the two-slot HTTP workload's owned peak was
 5,535,798,272 bytes. The v3 one-slot workload above uses a different context size;
@@ -173,14 +336,14 @@ The final qualification report records any later sustained rerun separately.
 
 ## Historical v2 sustained signoff
 
-The final report includes 200 CPU pytest passes (66 skips), 261 native pytest
+The historical v2 report includes 200 CPU pytest passes (66 skips), 261 native pytest
 passes (5 skips), 189 unittest passes (5 skips), and four isolated real-weight
 intent/bundle/CLI/HTTP passes. Installed CLI help and the mock CPU serving command
 also pass with CUDA hidden. These modes overlap; their counts are not unique tests.
 
 The first sustained local attempt failed eight-ring cold p99 stability despite
 zero drift. Repeating the entire local suite with unchanged code, settings and
-gates passed. Both attempts remain embedded in the JSON signoff. The latest
+gates passed. Both attempts remain in Git history and compact retry records. At that signoff, the
 16-ring serving/cold rates are 3,844.88/2,047.27 req/s; the first attempt measured
 4,018.80/1,969.94. This spread limits claims about a repeatable serving speedup.
 
@@ -251,6 +414,7 @@ Remove-Item Env:MOE2COUNCIL_TEST_REAL_WEIGHTS -ErrorAction SilentlyContinue
 .\.venv\Scripts\python.exe benchmarks/benchmark_adapter_bundles.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_full_model_sessions.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_v3_runtime.py
+.\.venv\Scripts\python.exe benchmarks/benchmark_v4_engine.py
 ```
 
 Set `MOE2COUNCIL_TEST_REAL_WEIGHTS=1` for the isolated real intent/bundle/CLI/server
@@ -263,7 +427,10 @@ and the scripted mock serving demo. It cannot certify native hardware behavior.
 
 The final signoff driver now includes CPU/native discovery, isolated real-weight
 intent/bundle/CLI/HTTP/sampling/text/checkpoint/session tests, both CLI help commands,
-and the bundle, HTTP and v3 benchmark stages. CI also explicitly smokes metrics,
+and the bundle, HTTP and v3/v4 benchmark stages (24 stages total). CI also explicitly smokes metrics,
 dashboard, seeded sampling and terminal SSE usage on mock CPU serving.
 Its subprocess environment clears inherited real-weight opt-ins for general discovery
 to avoid keeping a parent checkpoint alive while a CLI subprocess loads another.
+V4 CPU smokes explicitly exercise JSON schemas, tools, INT8 host frames and NREM
+rollback. Latest stage data are retained in full; prior attempts retain compact
+provenance/failure metrics and SHA-256 digests rather than nested raw datasets.

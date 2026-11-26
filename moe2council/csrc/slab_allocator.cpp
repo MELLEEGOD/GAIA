@@ -10,6 +10,7 @@
 #include <array>
 #include <vector>
 #include <tuple>
+#include <algorithm>
 
 torch::Tensor ring_forward_cuda(torch::Tensor hidden, torch::Tensor weight);
 void ring_kv_append_cuda(torch::Tensor key, torch::Tensor value,
@@ -134,6 +135,7 @@ public:
     }
     torch::Tensor position_table() { check(); return positions; }
     torch::Tensor context_storage() { check(); return context; }
+    torch::Tensor kv_storage() { check(); return kv; }
     torch::Tensor bank(int64_t layer, int64_t kind) {
         check();
         TORCH_CHECK(layer >= 0 && layer < kv.size(0) && (kind == 0 || kind == 1), "Invalid KV bank");
@@ -239,6 +241,19 @@ public:
         context_start = start;
         transitions.swap(restored_transitions);
     }
+    void truncate(int64_t length) {
+        std::lock_guard<std::mutex> lock(mutex);
+        check();
+        TORCH_CHECK(length >= 0, "Invalid KV rewind");
+        for (const auto current : lengths) TORCH_CHECK(length <= current, "Invalid KV rewind");
+        kv.narrow(3, length, kv.size(3) - length).zero_();
+        context.narrow(1, length, context.size(1) - length).zero_();
+        std::fill(lengths.begin(), lengths.end(), length);
+        transitions.erase(std::remove_if(transitions.begin(), transitions.end(),
+            [length](const auto& row) { return row[0] >= length; }), transitions.end());
+        active_ring = length ? ((length - 1) / page_size) % regions : -1;
+        context_start = std::max(int64_t(0), length - 1);
+    }
     void clear() {
         std::lock_guard<std::mutex> lock(mutex);
         check();
@@ -253,10 +268,10 @@ public:
     // Graph capture freezes addresses/shapes; positions remain device tensors.
     torch::Tensor graph_context(torch::Tensor source, torch::Tensor pos) {
         check();
-        TORCH_CHECK(source.dim() == 3 && source.size(0) == 1 && source.size(1) == 1
+        TORCH_CHECK(source.dim() == 3 && source.size(0) == 1 && source.size(1) >= 1
                     && source.size(2) == context.size(2) && source.device() == context.device()
                     && source.scalar_type() == context.scalar_type() && !source.requires_grad()
-                    && !source.is_alias_of(context) && pos.dim() == 1 && pos.numel() == 1
+                    && !source.is_alias_of(context) && pos.dim() == 1 && pos.numel() == source.size(1)
                     && pos.device() == context.device() && pos.scalar_type() == at::kLong,
                     "Invalid graph context inputs");
         context.index_copy_(1, pos, source);
@@ -266,10 +281,10 @@ public:
                                           torch::Tensor value, torch::Tensor pos) {
         check();
         auto k = bank(layer, 0), v = bank(layer, 1);
-        TORCH_CHECK(pos.dim() == 1 && pos.numel() == 1 && pos.device() == kv.device()
+        TORCH_CHECK(pos.dim() == 1 && pos.numel() >= 1 && pos.device() == kv.device()
                     && pos.scalar_type() == at::kLong, "Invalid graph position");
         TORCH_CHECK(key.sizes() == value.sizes() && key.dim() == 4 && key.size(0) == 1
-                    && key.size(1) == kv.size(2) && key.size(2) == 1 && key.size(3) == kv.size(4)
+                    && key.size(1) == kv.size(2) && key.size(2) == pos.numel() && key.size(3) == kv.size(4)
                     && key.scalar_type() == kv.scalar_type() && value.scalar_type() == kv.scalar_type()
                     && key.device() == kv.device() && value.device() == kv.device()
                     && !key.requires_grad() && !value.requires_grad()
@@ -284,13 +299,13 @@ public:
         context_start = ring * page_size;
     }
     void graph_restore(int64_t projection_calls) { projections = projection_calls; }
-    void graph_commit(int64_t position) {
+    void graph_commit(int64_t position, int64_t count = 1) {
         check();
-        TORCH_CHECK(position == lengths[0] && position < kv.size(3), "Invalid graph decode position");
+        TORCH_CHECK(position == lengths[0] && count >= 1 && count <= kv.size(3) - position, "Invalid graph decode position");
         for (const auto length : lengths) {
             TORCH_CHECK(length == position, "Graph layer lengths diverged");
         }
-        for (auto& length : lengths) ++length;
+        for (auto& length : lengths) length += count;
         updates += kv.size(0);
         projections += 2 * kv.size(0);
         const auto page = position / page_size, ring = page % regions;
@@ -315,6 +330,7 @@ void bind_ring_pages(pybind11::module_& m) {
         .def(pybind11::init<int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, bool>())
         .def("position_table", &RegionalCache::position_table)
         .def("context_storage", &RegionalCache::context_storage)
+        .def("kv_storage", &RegionalCache::kv_storage)
         .def("bank", &RegionalCache::bank)
         .def("append_context", &RegionalCache::append_context)
         .def("project", &RegionalCache::project)
@@ -326,8 +342,9 @@ void bind_ring_pages(pybind11::module_& m) {
         .def("graph_update", &RegionalCache::graph_update)
         .def("graph_ring", &RegionalCache::graph_ring)
         .def("graph_restore", &RegionalCache::graph_restore)
-        .def("graph_commit", &RegionalCache::graph_commit)
+        .def("graph_commit", &RegionalCache::graph_commit, pybind11::arg("position"), pybind11::arg("count") = 1)
         .def("state", &RegionalCache::state)
         .def("restore_state", &RegionalCache::restore_state)
+        .def("truncate", &RegionalCache::truncate)
         .def("clear", &RegionalCache::clear);
 }
