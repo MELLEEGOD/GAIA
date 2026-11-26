@@ -368,6 +368,13 @@ all values use text content, with no external assets or script dependencies.
 
 ## Evidence
 
+The v4 driver adds isolated real-weight INT8/JSON/tools/lookup/feedback stages and
+`benchmark_v4_engine.py` to the existing qualification. The full-model HTTP stress
+also uses one GPU KV slot, comparing independent inactive host snapshots and
+restored prefixes rather than requiring separate GPU pointers. Reports retain
+complete latest-stage data; prior attempts are compact metadata/failure metrics
+plus SHA-256 digests, avoiding recursively embedded historical datasets.
+
 - `test_intent_decode.py`: full-logit/token parity, post-capture admission,
   graph identity and three-counter multi-intent close drift, including cached Qwen.
 - `test_adapter_bundles.py`: rank 1/4/8 math, all-or-nothing rejection, queued-input

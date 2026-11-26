@@ -29,6 +29,14 @@ background NREM publication and a local OpenAI-compatible HTTP/SSE server.
    catalog checkpoints preserve committed factors and reject invalid state before publication.
 8. Bounded host snapshots multiplex logical sessions onto fixed GPU slots. Exact
    system-prefix snapshots reduce repeated prefill; revisions invalidate stale entries.
+9. Optional INT8 host KV rows use per-token/head FP16 scales; live attention stays
+   FP16. Named prompt-cache keys namespace/prioritize otherwise exact prefixes.
+10. A bounded CPU JSON grammar masks post-forward scores. Tool templates and a
+    streaming envelope parser share that validator for forced function arguments.
+11. Prompt-lookup drafts are verified by the same target model and existing KV
+    slot, with sequential target draws and rewind on rejection/cancellation.
+12. Bounded CPU embedding-regression feedback publishes through the atomic bundle
+    transaction. Host histories permit factor rollback with new publication IDs.
 
 ## Implemented and measured
 
@@ -40,6 +48,10 @@ background NREM publication and a local OpenAI-compatible HTTP/SSE server.
 | HTTP JSON/SSE, queue and telemetry | FIFO/full/timeout/disconnect sockets, stop/usage/sampling tests, metrics/dashboard smoke | Text-only, bounded sequential scheduling; no continuous batching or authentication |
 | Persistent multi-session and shared prefixes | Three-session exact KV/context restoration, independent graph-logit replay, prefix timing and raw drift | One GPU slot by default; host budget can evict idle sessions, and first use still allocates/captures |
 | Adapter/catalog checkpoints | Real rank-4/8 process restart, corruption rejection, atomic replacement and rollback tests | Pretrained model/tokenizer and session KV excluded; architectural checks do not fingerprint all base weights |
+| INT8 host KV and named prefixes | Mock/real frame savings, swap timing, graph replay fidelity and raw drift | Lossy and opt-in; pathological contexts can amplify logit error, so FP16 remains default |
+| JSON constraints and tool loops | Supported-schema validity, CPU/real HTTP/SSE calls and incremental assembly | Bounded schema subset; the server returns calls for client execution, with no factual-content guarantee |
+| Prompt-lookup verification | Exact greedy/seeded token tests, copy-workload speedup and one-slot raw drift | High acceptance helps; low acceptance may be slower, and batch FP16 arithmetic need not produce identical logits |
+| Feedback and host rollback | Actual FP16 norm bounds, changed real logits and exact restoration | Embedding-regression surrogate is not language-model backpropagation or evidence of better answers; histories are bounded/volatile |
 | Native dispatch optimization | Profiled 8/16-ring/cold probes, scalar/projection/event parity | Projection req/s is separate from language-model or HTTP throughput |
 | Hardware qualification | [Latest signoff](../benchmarks/final_hardware_signoff.md) | Profile/status and all three raw counters matter; quick smoke is insufficient |
 

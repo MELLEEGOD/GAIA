@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -51,6 +52,9 @@ def zero_drift(values):
 
 
 def benchmark_passes(name, data):
+    if name == 'v4_engine':
+        from benchmarks.benchmark_v4_engine import passes
+        return data['status'] == 'PASS' and data['profile'] != 'tiny_smoke' and passes(data)
     if name == "v3_runtime":
         from benchmarks.benchmark_v3_runtime import passes
         return data["status"] == "PASS" and passes(data)
@@ -80,11 +84,11 @@ def benchmark_passes(name, data):
                     return False
             else:
                 for case in cases:
-                    if not (case["under_device_ceiling"] and case["tracked_owned_peak_bytes"] <= case["device_capacity_bytes"] and len(case["turns"]) == 6):
+                    if not (case["under_device_ceiling"] and case["tracked_owned_peak_bytes"] <= case["device_capacity_bytes"] and len(case["turns"]) == 6 and case['gpu_slots'] == 1):
                         return False
                     for row in case["turns"]:
                         if not (row["same_kernel_graph_and_storage"] and row["prefix_preserved"] and row["final_logits_repeat_exact"]
-                                and row["alternative_logits_delta_l2"] > 0 and row["consumed_markers"] == [row["published_version"]] * 2
+                                and row["alternative_logits_delta_l2"] > 0 and row['independent_host_state'] and row["consumed_markers"] == [row["published_version"]] * 2
                                 and (row["turn"] == 1 or row["cached_tokens"] > 0)):
                             return False
         return True
@@ -99,6 +103,58 @@ def benchmark_passes(name, data):
     return results["decode"]["status"] == "PASS"
 
 
+def compact_attempt(stage):
+    """Keep retry provenance and failures, without nesting old benchmark datasets."""
+    result = {key: stage[key] for key in ('status', 'returncode', 'seconds', 'command', 'log', 'artifact', 'error',
+        'retry_reason', 'counts', 'data_sha256', 'failure_metrics') if key in stage}
+    if 'data' in stage:
+        data = stage['data']
+        result['data_sha256'] = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        failures = {}
+        def walk(value, path='data'):
+            if len(failures) >= 32:
+                return
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    label = path + '.' + key
+                    if key in ('passed', 'strict_zero_drift', 'stable_p99', 'under_device_ceiling') and item is False:
+                        failures[label] = item
+                        for metric in ('throughput_change_pct', 'p99_change_pct'):
+                            if metric in value:
+                                failures[path + '.' + metric] = value[metric]
+                    elif key == 'status' and item in ('FAIL', 'ERROR'):
+                        failures[label] = item
+                    elif 'drift' in key and isinstance(item, dict) and set(item) == {'allocated', 'reserved', 'device_used'} and any(item.values()):
+                        failures[label] = item
+                    else:
+                        walk(item, label)
+            elif isinstance(value, list):
+                for index, item in enumerate(value):
+                    walk(item, path + f'[{index}]')
+        walk(data)
+        result['failure_metrics'] = failures
+    return result
+
+
+def retained_attempts(previous):
+    result = {}
+    for name, stage in previous.get('stages', {}).items():
+        records = []
+        def collect(attempt):
+            for older in attempt.get('previous_attempts', []):
+                collect(older)
+            compact = compact_attempt(attempt)
+            if compact not in records:
+                records.append(compact)
+        for attempt in stage.get('previous_attempts', []):
+            collect(attempt)
+        if stage.get('status') in ('FAIL', 'ERROR'):
+            collect(stage)
+        if records:
+            result[name] = records
+    return result
+
+
 def markdown(report):
     lines = ["# Local hardware signoff", "", f"Status: **{report['status']}**; profile: **{report['profile']}**.",
              "Quick is a smoke check, not a replacement for sustained qualification.", "",
@@ -108,7 +164,7 @@ def markdown(report):
     for name, stage in report["stages"].items():
         for attempt in stage.get("previous_attempts", []):
             lines.extend(("", f"Prior {name} attempt: **{attempt['status']}**, exit {attempt['returncode']}; "
-                          f"{attempt.get('retry_reason', 'see retained raw evidence')}. Raw data remain embedded in JSON."))
+                          f"{attempt.get('retry_reason', 'see retained failure metrics')}. Compact metadata, hashes and failing metrics remain in JSON."))
     tests = report["stages"].get("tests", {}).get("counts")
     if tests:
         lines.extend(("", "## Unittest discovery", "", ", ".join(f"{key}: {tests[key]}" for key in
@@ -163,6 +219,10 @@ def markdown(report):
     if v3:
         from benchmarks.benchmark_v3_runtime import markdown as v3_markdown
         lines.extend(("", v3_markdown(v3)))
+    v4 = report['stages'].get('v4_engine', {}).get('data')
+    if v4:
+        from benchmarks.benchmark_v4_engine import markdown as v4_markdown
+        lines.extend(('', v4_markdown(v4)))
     lines.extend(("", "## Evidence and limits", "", f"Per-run evidence: `{report['run_directory']}`.",
                   "CPU pytest, native pytest/unittest, and isolated real-weight tests are included; skips are reported.",
                   "WDDM device-used saturation cannot exclude paging; full-model owned peak budgets are reported separately.",
@@ -192,7 +252,7 @@ def atomic_text(path, value):
 
 
 def save_report(report, run_directory):
-    serialized = json.dumps(report, indent=2, allow_nan=False) + "\n"
+    serialized = json.dumps(report, separators=(',', ':'), allow_nan=False) + "\n"
     rendered = markdown(report)
     for directory in (run_directory, BENCHMARKS):
         atomic_text(directory / "final_hardware_signoff.json", serialized)
@@ -203,6 +263,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--quick", action="store_true", help="Shorten measurements, not checks; keep full unittest discovery")
     args = parser.parse_args(argv)
+    try:
+        previous = json.loads((BENCHMARKS / 'final_hardware_signoff.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        previous = {}
+    attempts = retained_attempts(previous)
     run_directory = Path(tempfile.mkdtemp(prefix="hardware_signoff_", dir=BENCHMARKS))
     env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1",
                MOE2COUNCIL_TEST_NATIVE="1", CUDA_VISIBLE_DEVICES="0", TORCH_CUDA_ARCH_LIST="7.5",
@@ -211,6 +276,8 @@ def main(argv=None):
     env.pop("MOE2COUNCIL_TEST_REAL_WEIGHTS", None)
     report = dict(created_utc=datetime.now(timezone.utc).isoformat(), profile="quick_smoke" if args.quick else "sustained",
                   status="RUNNING", run_directory=str(run_directory), stages={})
+    if previous.get('milestone_retry_records'):
+        report['milestone_retry_records'] = previous['milestone_retry_records']
     streaming_dir, local_dir = run_directory / "streaming", run_directory / "local"
     commands = [
         ("tests", [sys.executable, "-m", "unittest", "discover", "tests"], None),
@@ -231,19 +298,27 @@ def main(argv=None):
             ("sampling", "tests/test_sampling.py::NativeSamplingTest::test_real_sampling_graphs_and_zero_drift"),
             ("text_intents", "tests/test_text_intents.py::NativeTextRoutingTest::test_real_plain_http_routing_without_extra_vram"),
             ("checkpoints", "tests/test_checkpoints.py::NativeCheckpointRestartTest::test_real_rank_four_eight_native_process_restart"),
-            ("session_cache", "tests/test_session_cache.py::RealSessionCacheTest::test_real_qwen_swaps_prefixes_logits_and_zero_drift"))],
+            ("session_cache", "tests/test_session_cache.py::RealSessionCacheTest::test_real_qwen_swaps_prefixes_logits_and_zero_drift"),
+            ('int8', 'tests/test_int8_offload.py::NativeInt8OffloadTest::test_real_qwen_int8_fidelity_memory_and_swap_latency'),
+            ('structured', 'tests/test_structured_output.py::NativeStructuredTest::test_real_schema_json_object_graphs_logprobs_and_zero_drift'),
+            ('tools', 'tests/test_tool_calls.py::RealToolCallingTest::test_real_qwen_tool_json_sse_and_zero_drift'),
+            ('lookup', 'tests/test_speculative.py::RealLookupTest::test_real_copy_speedup_parity_graphs_and_zero_drift'),
+            ('feedback', 'tests/test_nrem_updates.py::RealFeedbackTest::test_real_rank_four_feedback_and_exact_rollback_zero_drift'))],
         ("cli_help", [sys.executable, "-m", "examples.serve_council", "--help"], None),
         ("http_help", [sys.executable, "-m", "moe2council.http_server", "--help"], None),
         *[(name, [sys.executable, "benchmarks/" + script, "--output-dir", str(run_directory / name)]
            + (options if args.quick else []), run_directory / name / "summary.json") for name, script, options in (
                ("bundles", "benchmark_adapter_bundles.py", ["--tokens", "40", "--trials", "2"]),
                ("full_model", "benchmark_full_model_sessions.py", ["--tokens", "32", "--trials", "1"]),
-               ("v3_runtime", "benchmark_v3_runtime.py", ["--tokens", "16", "--trials", "2"]))],
+               ("v3_runtime", "benchmark_v3_runtime.py", ["--tokens", "16", "--trials", "2"]),
+               ('v4_engine', 'benchmark_v4_engine.py', ['--tokens', '32', '--trials', '2']))],
     ]
     save_report(report, run_directory)
     for name, command, artifact in commands:
         log_path = run_directory / f"{name}.log"
         stage = dict(command=command, log=str(log_path), status="ERROR", returncode=None, seconds=0)
+        if name in attempts:
+            stage['previous_attempts'] = attempts[name]
         report["stages"][name] = stage
         print(f"Running {name}; log: {log_path}", flush=True)
         started = perf_counter()

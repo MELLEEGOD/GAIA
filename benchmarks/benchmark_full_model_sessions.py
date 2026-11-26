@@ -122,6 +122,7 @@ def snapshot(engine, session):
         return dict(kernel_id=id(kernel), graph_id=id(kernel._intent_decode_graph[0]),
                     pointers=kernel.pointers(), length=length, intent_ring=kernel.intent_ring,
                     prefix=[bank.storage()[:, :length].cpu() for bank in (*kernel.cache.keys, *kernel.cache.values)],
+                    context=kernel.context.storage()[:, :length].cpu(),
                     markers=[float(page[-1].item()) for page in kernel._intent_decode_pages],
                     logits=kernel.last_decode_logits.cpu())
 
@@ -177,8 +178,23 @@ def trial(server, traces, encoded, variants, count):
                         raise AssertionError("HTTP transcript prefix was not reused")
                     for now, prefix in zip(current["prefix"], old["prefix"]):
                         torch.testing.assert_close(now[:, :old["length"]], prefix, rtol=0, atol=0)
-                if any(current["pointers"][0] == old["pointers"][0] for name, old in previous.items() if name != session):
-                    raise AssertionError("Sessions share context/KV storage")
+                if len(engine.session_cache.slots) != 1:
+                    raise AssertionError('Full-model stress must use one GPU KV slot')
+                for name, old in previous.items():
+                    if name == session:
+                        continue
+                    saved = engine.session_cache.offloaded.get(name)
+                    if saved is None or saved.length != old['length']:
+                        raise AssertionError('Inactive session lost its independent host state')
+                    host_kv = engine.session_cache.pool.views[saved.slot][0]
+                    for index, prefix in enumerate(old['prefix']):
+                        kind, layer = (0, index) if index < len(engine.model.model.layers) else (1, index - len(engine.model.model.layers))
+                        torch.testing.assert_close(host_kv[layer, kind, :, :saved.length], prefix, rtol=0, atol=0)
+                    _, host_context, host_logits = engine.session_cache.pool.views[saved.slot]
+                    torch.testing.assert_close(host_context[:, :saved.length], old['context'], rtol=0, atol=0)
+                    torch.testing.assert_close(host_logits, old['logits'], rtol=0, atol=0)
+                    if saved.intent_ring != old['intent_ring']:
+                        raise AssertionError('Inactive session lost its selected adapter ring')
 
                 actual = current["logits"]
                 repeated = server.inference_worker.submit(probe, engine, session, ring).result(timeout=30)
@@ -202,6 +218,7 @@ def trial(server, traces, encoded, variants, count):
                                  cached_tokens=row["usage"]["prompt_tokens_details"]["cached_tokens"],
                                  kv_length=current["length"], published_version=version, consumed_markers=current["markers"],
                                  same_kernel_graph_and_storage=True, prefix_preserved=True,
+                                 independent_host_state=True,
                                  final_logits_repeat_exact=True, alternative_logits_delta_l2=separation))
                 previous[session] = current
                 histories[session].extend([dict(role="assistant", content=row["content"]),
@@ -215,7 +232,7 @@ def trial(server, traces, encoded, variants, count):
     peak_reserved = torch.cuda.max_memory_reserved(engine.device)
     owned_peak = peak_reserved + engine.allocator.pool_bytes
     return dict(turns=rows, memory_before=before, memory_after_close=after, drift_after_close=raw,
-                strict_zero_drift=all(value == 0 for value in raw.values()), sampled_peak_device_used_bytes=peak,
+                strict_zero_drift=all(value == 0 for value in raw.values()), gpu_slots=len(engine.session_cache.slots), sampled_peak_device_used_bytes=peak,
                 peak_torch_reserved_bytes=peak_reserved, tracked_owned_peak_bytes=owned_peak,
                 device_used_saturated=peak == total,
                 device_capacity_bytes=total, under_device_ceiling=peak <= total and owned_peak <= total)
@@ -227,9 +244,9 @@ def summarize(trials):
         case["strict_zero_drift"] and set(case["drift_after_close"]) == {"allocated", "reserved", "device_used"}
         and all(value == 0 for value in case["drift_after_close"].values())
         and case["under_device_ceiling"] and case["tracked_owned_peak_bytes"] <= case["device_capacity_bytes"]
-        and len(case["turns"]) == 6
+        and len(case["turns"]) == 6 and case['gpu_slots'] == 1
         and all(row["same_kernel_graph_and_storage"] and row["prefix_preserved"] and row["final_logits_repeat_exact"]
-                and row["alternative_logits_delta_l2"] > 0
+                and row["alternative_logits_delta_l2"] > 0 and row['independent_host_state']
                 and row["consumed_markers"] == [row["published_version"]] * 2
                 and (row["turn"] == 1 or row["cached_tokens"] > 0) for row in case["turns"])
         for case in trials)
@@ -257,7 +274,7 @@ def markdown(report):
                            f"tracked owned peak {trial['tracked_owned_peak_bytes']} / {trial['device_capacity_bytes']} bytes; "
                            f"device-used saturated: {trial['device_used_saturated']}.")
     lines.extend(("", *details))
-    lines.extend(("", "Client TTFT includes HTTP and prefix preparation with two warmed reusable GPU slots. Token ITL is measured at server generation yields; SSE chunks can contain multiple tokens.",
+    lines.extend(("", "Client TTFT includes HTTP, prefix preparation and FP16 host swaps through one warmed GPU KV slot. Token ITL is measured at server generation yields; SSE chunks can contain multiple tokens.",
                   "Fixed-input logit probes and prefix comparisons run after timing; the original factors and current KV slot are restored before the next turn.",
                   "Memory baseline retains the loaded model, allocator and warmed server worker; no empty_cache or post-measurement GC substitution.", ""))
     lines.append("The owned budget is peak Torch reserved bytes plus the native pool. A saturated WDDM device-used counter cannot establish spare residency headroom or exclude driver paging.\n")
@@ -285,11 +302,11 @@ def main(argv=None):
     output.mkdir(parents=True, exist_ok=True)
     eos = getattr(model.generation_config, "eos_token_id", None)
     report = dict(created_utc=datetime.now(timezone.utc).isoformat(), model="random tiny Qwen" if args.tiny else args.model,
-                  gpu=torch.cuda.get_device_name(), ranks={}, scope="Two interleaved HTTP/SSE sessions, three turns, two final MLP layers; client timing uses warmed reusable GPU slots and includes concurrent JSON hot-patch handling.")
+                  gpu=torch.cuda.get_device_name(), ranks={}, scope="Two interleaved HTTP/SSE sessions, three turns, two final MLP layers; one warmed GPU KV slot with independent FP16 host states; timing includes swaps and concurrent JSON hot-patch handling.")
     for rank in args.ranks:
         engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(
             capacity=max(384, 3 * args.tokens + 192), regions=1, device="cuda", backend="native",
-            max_active_sessions=2,
+            max_active_sessions=1,
             target_layers=(-2, -1), rank=rank, trigger_mode="always",
             eos_token_ids=() if eos is None else tuple(eos) if isinstance(eos, list) else (eos,)), allocator=allocator)
         if engine.backend != "native":

@@ -26,6 +26,7 @@ The default address is `127.0.0.1:8000`. Flags include `--host`, `--port`,
 `--target-layers`, `--auto-intent`, `--max-active-sessions` (1),
 `--max-offloaded-sessions` (8), `--max-host-bytes` (268435456),
 `--kv-offload-dtype {fp16,int8}` (fp16),
+`--speculative-lookup` and `--speculative-k` (4),
 `--max-queue` (8), `--queue-timeout` (30 seconds), `--checkpoint-dir` and
 `--checkpoint`. Real mode reads `Qwen/Qwen2.5-1.5B-Instruct`, or `--model`,
 from `.model-cache/hub` with `local_files_only=True`. Populate the cache first;
@@ -39,10 +40,11 @@ the actual backend if the requested native extension is unavailable.
 | `GET /v1/council/status` | Sessions, resident/leased rings, slab utilization, versions/markers, recent patch jobs and three VRAM counters |
 | `POST /v1/chat/completions` | Complete JSON or `stream: true` SSE deltas, ending in `data: [DONE]` |
 | `POST /v1/council/hot-patch` | Validate and queue a live adapter bundle; HTTP 202 returns a job ID and pending marker status |
+| `POST /v1/council/nrem/feedback` / `POST /v1/council/nrem/rollback` | Queue bounded CPU feedback updates or restore an available host history version; inspect `nrem.jobs` for completion |
 | `GET /v1/council/intents` / `POST /v1/council/intents` | List/register text seeds or vector prototypes; batch registration accepts `{"intents": [...]}` |
 | `POST /v1/council/checkpoints/save` / `POST /v1/council/checkpoints/load` | Save/load `{"path":"state.json"}` within an explicitly configured checkpoint directory; save optionally accepts `ring_id` |
 | `GET /metrics` | Prometheus counters, gauges and latency summary count/sum pairs |
-| `GET /dashboard` | Self-contained live ring/session/VRAM telemetry and text-intent registration |
+| `GET /dashboard` | Live ring/session/VRAM telemetry, intent registration, feedback and rollback controls/history |
 
 For example, against the mock server:
 
@@ -65,7 +67,7 @@ Chat supports one text choice, EOS, `temperature`, `top_p`, `top_k`,
 (preferred over `max_tokens` when both appear). Defaults preserve greedy output.
 Sampling runs outside the captured forward; fixed seeds reproduce identical
 requests without recapture. Stop-prefix holdback prevents partial stop strings
-from escaping SSE. `finish_reason` is `stop` or `length`.
+from escaping SSE. `finish_reason` is `stop`, `length`, or `tool_calls` for function invocations.
 With `stream_options: {"include_usage": true}`, SSE sends the terminal finish
 chunk, then a usage chunk with `choices: []`, then `[DONE]`.
 Beam search, continuous batching and authentication are not implemented.
@@ -278,15 +280,17 @@ Remove-Item Env:MOE2COUNCIL_TEST_REAL_WEIGHTS -ErrorAction SilentlyContinue
 .\.venv\Scripts\python.exe benchmarks/benchmark_adapter_bundles.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_full_model_sessions.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_v3_runtime.py
+.\.venv\Scripts\python.exe benchmarks/benchmark_v4_engine.py
 ```
 
 `MOE2COUNCIL_TEST_REAL_WEIGHTS=1` enables cached-weight intent, bundle, CLI and HTTP
 tests. Run real-weight tests in isolated processes when combining parent-process
 models with CLI subprocess models on a 6 GB GPU. `--quick` on the validation driver
 is a smoke profile, not sustained qualification. The driver runs CPU/native discovery,
-isolated real-weight intent/bundle/CLI/HTTP/sampling/text/checkpoint/session tests,
+isolated real-weight intent/bundle/CLI/HTTP/sampling/text/checkpoint/session and v4 feature tests,
 both CLI help commands, the sustained local suite, and bundle, HTTP multi-session
-and v3 benchmarks in separate processes.
+and v3/v4 benchmarks in separate processes (24 stages). Latest raw stage data are
+retained; prior attempts keep compact provenance, failure metrics and hashes.
 
 Evidence and scope: [hardware signoff](benchmarks/final_hardware_signoff.md),
 [raw report](benchmarks/final_hardware_signoff.json),
@@ -299,8 +303,8 @@ rank-4/8 bundles and HTTP/SSE. It distinguishes server-token ITL from client chu
 gaps and checks raw allocated/reserved/device-used drift immediately after close.
 The v3 stage compares greedy/sampled token arrival rates and p99, fresh/prefix-hit/
 reused TTFT on the same warmed slot, three-session exact reloads, and checkpoint
-round trips. The older HTTP stress explicitly uses two GPU slots as a separate
-reference. Context sizes and timing scopes differ from the single-layer local
+round trips. The HTTP stress now uses one GPU slot and independently checks the
+inactive session's FP16 host state. Context sizes and timing scopes differ from the single-layer local
 CUDA-event decode gate; compare matched workloads.
 Measurements retain the warmed model, allocator, slots and server worker as the baseline;
 CPU zero counters are smoke results, not GPU evidence. No dialogue-quality or
@@ -314,3 +318,19 @@ All measured close, swap, load and teardown drifts were exactly zero across the
 three counters. The one-slot owned peak was 5,435,134,976 bytes, versus the historical
 two-slot v2 HTTP workload's 5,535,798,272 bytes; context sizes and workloads differ.
 See the empirical evaluation for timing scopes, test counts and retained failures.
+
+The v4 benchmark compares FP16/INT8 complete frames and swaps, raw/schema token
+delivery rates, standard/lookup copy workloads, and feedback/rollback timings with
+actual changed/restored logits. Tiny mode is a smoke profile; real runs shortened
+below 96 tokens/four trials are labeled `short_real_smoke`. The final signoff uses
+the full settings and fresh raw memory checks throughout.
+
+The final v4 run passed all 24 sustained stages: CPU/native pytest 278/372 passes,
+native unittest 300 passes, and 13 isolated real-weight passes (skips are reported
+in the signoff). INT8 swaps took 1.93 ms versus FP16's 8.32 ms with 1.774x smaller
+frames and a 2x smaller arena. Raw/schema steady delivered decode was 60.98/59.93
+tok/s with 100% schema validity. Repetitive copy lookup reached 181.45 versus
+59.38 tok/s (3.056x, 100% draft acceptance); feedback/rollback medians were
+5.60/1.90 ms. All measured raw drifts were zero; one-slot owned peak was
+5,435,134,976 bytes. These workload-specific figures do not establish universal
+INT8 fidelity, general lookup speedups or improved model quality.
