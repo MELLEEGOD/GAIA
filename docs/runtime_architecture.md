@@ -81,6 +81,38 @@ when explicit host completion is needed. `get_marker` uses the compute stream.
 Rollback goes through the same transaction path and preserves neighboring targets.
 Raw external writes are outside this engine transaction/ownership contract.
 
+## Feedback micro-updates and rollback
+
+`nrem_updates.py` owns the host history and bounded feedback controller. Each
+publication records the complete canonical CPU FP16 adapter prefix, including
+partial manual patches, before its GPU transfer. The ledger keeps eight versions
+per ring, at most 256 records and 32 MiB globally. Eviction drops that ring's
+records; checkpoint replacement starts new histories for replaced rings. IDs
+never reset within an engine, so an old ID cannot select a recycled ring's state.
+Rollback republishes the old factors atomically with a new marker/history ID.
+
+The controller reuses the existing NREM worker implementation in a separate
+eight-episode CPU queue, keeping learning off the publisher's queue and avoiding
+recursive waits. It retains 64 CPU receipts, no Futures, CUDA events or exception
+tracebacks. HTTP shutdown drains feedback before shutting down its publisher.
+Prompt/target fields are nonempty and bounded to 4096 characters, with at most
+128 tokens each used by the learner. Existing HTTP body and local trust limits
+apply; no authentication is added.
+
+One normalized embedding-regression step adjusts B (initializing A only when the
+old effective matrix is zero). Its CPU surrogate predicts a normalized target
+embedding from the prompt embedding, lifted to projection dimensions. This is
+not a token-likelihood training step. FP16 proposals are checked after rounding;
+rank-sized Gram matrices bound the actual scaled effective-weight Frobenius
+delta across all layers to 0.05, without constructing full weight matrices.
+Nonfinite, non-improving or unrepresentable steps fail before publication.
+
+Learning snapshots the publication epoch/revision under the engine lock, then
+runs outside it. The publisher checks that pair again inside its existing atomic
+transaction. A manual patch, eviction or checkpoint that wins the race causes
+the learned update to fail without modifying any layer. Histories and job status
+appear in `/v1/council/status` and the dashboard; acceptance is not publication.
+
 ## Lifetimes and native dispatch
 
 A per-engine nonblocking generation lock owns model hooks. Kernel contexts restore

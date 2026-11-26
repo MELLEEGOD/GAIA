@@ -8,6 +8,31 @@ Qwen2.5-1.5B-Instruct, plus explicitly identified synthetic projection probes.
 
 ## Workloads and proof
 
+### v4 feedback/rollback qualification
+
+The isolated Qwen rank-4/two-layer test repeated feedback, changed-logit probes
+and rollback four times (two warmup, two measured), using one GPU KV slot.
+The last measured CPU surrogate update/publish took 5.694 ms, rollback 1.712 ms;
+actual effective-weight delta norm was 0.047500 against the fixed 0.05 bound.
+Surrogate loss changed from 2.000000 to 1.868027 and full-model logit L2 changed
+by 0.686194. Rollback restored logits and tokens bit-exactly, with identical graph
+and storage identity and zero raw allocated/reserved/device-used drift.
+These timings describe that episode, not a latency percentile or a quality gain.
+
+CPU/native checks also cover ranks 1/4/8, actual rounded-factor norm bounds,
+manual publication history, eight-episode queue rejection, history eviction,
+stale feedback after manual/checkpoint changes, localhost endpoints, and live
+feedback invalidating a speculative stream's unconsumed rows. The learner uses
+bounded embedding regression rather than language-model backpropagation. Its
+surrogate loss and changed logits do not establish better generated answers.
+CPU/native discovery passed 275/369 tests (109/15 skipped). The bundle timing
+gate passed at ranks 1 and 4; rank 8 initially failed range overlap at -2.38%
+throughput and +3.89% p99 despite zero drift and valid logit proofs. An isolated
+rank-8 retry after CPU inspection passed the unchanged gate at Graph/NREM
+63.12/63.31 tok/s and 16.00/15.91 ms p99. Both attempts remain qualification
+evidence; the retry does not erase the initial result or establish a speedup.
+Full v4 sustained signoff remains pending.
+
 ### v4 prompt-lookup qualification
 
 On two warmed 96-token copy workloads (repetitive Greek-letter text and Python

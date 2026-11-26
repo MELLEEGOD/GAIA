@@ -165,6 +165,25 @@ The older scripted demo remains available as `moe2council-serve` or
 
 ## Runtime and library API
 
+Queue a bounded adapter micro-update with `POST /v1/council/nrem/feedback` and
+`{"ring_id":0,"prompt":"The sky is","target_text":"The sky is blue"}`. The `202`
+receipt is asynchronous: inspect `nrem.jobs` in status for `published` or `failed`.
+`nrem.history.versions` lists available host history IDs; restore one with
+`POST /v1/council/nrem/rollback` and `{"ring_id":0,"version":1}` (use an actual
+available ID). The dashboard offers both controls. Library equivalents are
+`submit_feedback(prompt, target_text, ring_id)`, `submit_rollback(ring_id, version)`
+and `nrem_status()`; call `close_nrem_updates()` to drain its worker on shutdown.
+
+The learner makes one CPU embedding-regression step using at most 128 tokens from
+each text, with rank 1/4/8 and an actual FP16 effective-weight delta norm <=0.05
+across all configured projections. It does not backpropagate through the language
+model, and reduced surrogate loss does not establish improved answer quality.
+Eight episodes may be pending/running; history retains up to eight versions per
+ring within 32 MiB/256 records globally. History IDs differ from GPU version
+markers: rollback restores factors and advances publication markers. Eviction and
+checkpoint replacement invalidate affected history. These controls use the same
+trusted-localhost boundary as the existing unauthenticated hot-patch endpoint.
+
 Prompt lookup is opt-in: start the server with `--speculative-lookup
 --speculative-k 4`, or set `speculative_lookup: true` and `speculative_k: 4` on a
 chat request (`extra_body` is also accepted). Library requests/configs use the same

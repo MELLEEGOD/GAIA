@@ -237,6 +237,9 @@ class CouncilEngine:
 
         # Per-adapter monotonic version tracking: (ring_id, target_layer, target_proj) -> float
         self._adapter_versions: Dict[Tuple[int, int, str], float] = {}
+        from .nrem_updates import AdapterHistory
+        self.adapter_history = AdapterHistory(self._adapter_layouts)
+        self._nrem_updates = None
 
         # Multi-turn persistent sessions: session_id -> {"kernel": kernel, "ring_id": ring_id, "active": True}
         self._sessions: Dict[str, Dict[str, Any]] = {}
@@ -318,7 +321,12 @@ class CouncilEngine:
             if view.numel() < self._total_adapter_numel:
                 self.control_plane.evict_ring_slab(ring_id)
                 raise ValueError("Adapter layout exceeds the physical slab page")
+            fresh = ring_id not in self._ring_pages
             self._ring_pages[ring_id] = view
+            if fresh:
+                with self.compute_stream_context():
+                    payload = self.adapter_history.prepare(view[:self._total_adapter_numel])
+                self.adapter_history.record(ring_id, payload, 'initial')
             self._weights_revision += 1
             self.control_plane._next_dynamic_ring_id = max(self.control_plane._next_dynamic_ring_id, ring_id + 1)
             return view
@@ -381,6 +389,7 @@ class CouncilEngine:
 
         # Remove from local ring pages dict
         self._ring_pages.pop(ring_id, None)
+        self.adapter_history.drop(ring_id)
         self.intent_matcher.remove_prototype(ring_id)
 
     def evict_ring(self, ring_id: int) -> bool:
@@ -394,7 +403,7 @@ class CouncilEngine:
 
     def patch_bundle(self, ring_id: int, patches: Sequence[Dict[str, Any]], *,
                      version: Optional[float] = None, wait: bool = False,
-                     timeout: Optional[float] = None) -> Any:
+                     timeout: Optional[float] = None, _feedback=None) -> Any:
         """Validate every adapter before publishing the bundle as one slab transfer.
 
         A is [rank, in], B is [out, rank]; rank-one vectors remain supported.
@@ -448,6 +457,8 @@ class CouncilEngine:
             with self._patch_lock:
                 if self._publication_epoch != epoch:
                     raise RuntimeError("Council state changed before NREM publication")
+                if _feedback is not None and _feedback['expected_revision'] != (self._publication_epoch, self._weights_revision):
+                    raise RuntimeError('Adapter state changed while computing feedback; resubmit the episode')
                 if self._ring_pages.get(ring_id) is not page:
                     raise RuntimeError("Adapter slab lease changed before publication")
                 next_version = (max(self._adapter_versions.get((ring_id, *key), 0.0)
@@ -471,6 +482,7 @@ class CouncilEngine:
                         payload = payload.clone()
                         payload[-1] = marker
                         staging[off:off + num].copy_(payload.to(staging.device))
+                    history_payload = self.adapter_history.prepare(staging)
                     if complete and producer is not None:
                         staging = staging.pin_memory().to(self.device, non_blocking=True)
                     if entry is not None:
@@ -489,6 +501,9 @@ class CouncilEngine:
                     self._adapter_versions[(ring_id, *key)] = next_version
                 self._weights_revision += 1
                 self._patch_count += 1
+                history_id = self.adapter_history.record(ring_id, history_payload, _feedback['source'] if _feedback else 'manual')
+                if _feedback is not None:
+                    _feedback['version'] = history_id
                 return event
 
         worker = self.hot_patch_bridge.worker
@@ -512,6 +527,32 @@ class CouncilEngine:
         if wait and event is not None:
             event.synchronize()
         return event
+
+    def submit_feedback(self, prompt, target_text, ring_id):
+        return self._update_controller().submit(ring_id, prompt=prompt, target_text=target_text)
+
+    def submit_rollback(self, ring_id, version):
+        if type(version) is not int or version < 1:
+            raise ValueError('version must be an available history ID')
+        return self._update_controller().submit(ring_id, version=version)
+
+    def _update_controller(self):
+        from .nrem_updates import NREMUpdateController
+        with self._patch_lock:
+            if self._nrem_updates is None or self._nrem_updates.closed:
+                self._nrem_updates = NREMUpdateController(self)
+            return self._nrem_updates
+
+    def nrem_status(self):
+        with self._patch_lock:
+            return dict(history=self.adapter_history.status(),
+                        jobs=self._nrem_updates.status() if self._nrem_updates is not None else [])
+
+    def close_nrem_updates(self):
+        with self._patch_lock:
+            controller = self._nrem_updates
+        if controller is not None:
+            controller.close()
 
     def patch_adapter(self, ring_id: int, a: torch.Tensor, b: torch.Tensor, *,
                       target_proj: str = "down_proj", target_layer: int = -1,

@@ -253,6 +253,8 @@ def publish_state(engine, state, payloads, versions):
         engine.control_plane._next_dynamic_ring_id = state["routing"]["next_ring_id"]
     engine._adapter_versions.update(versions)
     for ring in payloads:
+        engine.adapter_history.drop(ring)
+        engine.adapter_history.record(ring, engine.adapter_history.prepare(payloads[ring]), 'checkpoint')
         entry = engine.control_plane.slab_entry(ring)
         if entry is not None:
             engine.hot_patch_bridge.set_version(entry.page_id, max(versions[(ring, *key)] for key in engine._adapter_layouts))

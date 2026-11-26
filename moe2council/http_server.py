@@ -135,6 +135,7 @@ class CouncilHTTPServer(ThreadingHTTPServer):
             self.closing.set()
             super().server_close()
             self.inference_worker.shutdown(wait=True)
+            self.engine.close_nrem_updates()
             if self._owns_worker:
                 self.worker.shutdown(wait=True)
                 self.engine.hot_patch_bridge.worker = None
@@ -168,7 +169,7 @@ class CouncilHTTPServer(ThreadingHTTPServer):
                                           page_bytes=page_bytes, leased_bytes=len(engine.control_plane._slab_registry) * page_bytes,
                                           pool_bytes=getattr(engine.allocator, "pool_bytes", 0),
                                           adapter_bytes=len(rings) * engine._total_adapter_numel * 2),
-                    adapter_versions=versions, recent_hot_patches=jobs, vram_bytes=counters)
+                    adapter_versions=versions, recent_hot_patches=jobs, nrem=engine.nrem_status(), vram_bytes=counters)
 
 
 class CouncilRequestHandler(BaseHTTPRequestHandler):
@@ -278,6 +279,10 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
             elif self.path == "/v1/council/intents":
                 rows = self.server.engine.register_intents(body.get("intents", [body]))
                 self._json(201, dict(object="list", data=rows))
+            elif self.path == '/v1/council/nrem/feedback':
+                self._json(202, self.server.engine.submit_feedback(body.get('prompt'), body.get('target_text'), body.get('ring_id')))
+            elif self.path == '/v1/council/nrem/rollback':
+                self._json(202, self.server.engine.submit_rollback(body.get('ring_id'), body.get('version')))
             elif self.path == "/v1/council/hot-patch":
                 ring = body.get("ring_id")
                 if type(ring) is not int or ring < 0:

@@ -74,6 +74,13 @@ label{display:block}summary{cursor:pointer}#message{white-space:pre-wrap}</style
 <section><h2>Register a text intent</h2><form id="intent"><label>Label<input name="label" required maxlength="128"></label>
 <label>Seed examples, one per line<textarea name="seeds" required rows="3"></textarea></label>
 <button>Register intent</button></form><p id="message" role="status"></p></section>
+<section><h2>Adapter feedback and rollback</h2><p>CPU embedding-regression updates; inspect published job status before use.</p>
+<form id="feedback"><label>Ring ID<input name="ring_id" type="number" min="0" required value="0"></label>
+<label>Prompt<textarea name="prompt" maxlength="4096" required></textarea></label>
+<label>Target text<textarea name="target_text" maxlength="4096" required></textarea></label><button>Queue feedback</button></form>
+<form id="rollback"><label>Ring ID<input name="ring_id" type="number" min="0" required value="0"></label>
+<label>History version ID<input name="version" type="number" min="1" required></label><button>Queue rollback</button></form>
+<p id="nrem_message" role="status"></p><pre id="nrem_history"></pre></section>
 <section><details><summary>Runtime telemetry</summary><pre id="status"></pre></details></section>
 <section><details><summary>Prometheus metrics</summary><pre id="metrics"></pre></details></section>
 <script>
@@ -85,10 +92,17 @@ el('sessions').textContent=`${c.active_sessions} / ${c.offloaded_sessions}`;
 el('rings').textContent=`${status.resident_rings.length} / ${status.leased_rings.length}`;
 el('vram').textContent=[status.vram_bytes.allocated,status.vram_bytes.reserved].map(n=>(n/2**30).toFixed(2)+' GiB').join(' / ');
 el('status').textContent=JSON.stringify(status,null,2);el('metrics').textContent=await m.text();
+el('nrem_history').textContent=JSON.stringify(status.nrem,null,2);
 }catch(e){el('health').textContent=e.message;}finally{setTimeout(refresh,1500);}}
 el('intent').addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.target);
 const button=event.target.querySelector('button');button.disabled=true;
 try{const response=await fetch('/v1/council/intents',{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify({label:form.get('label'),seed_texts:form.get('seeds').split('\\n').map(s=>s.trim()).filter(Boolean)})});
 el('message').textContent=JSON.stringify(await response.json(),null,2);}catch(e){el('message').textContent=e.message;}finally{button.disabled=false;}});
+for(const action of ['feedback','rollback'])el(action).addEventListener('submit',async event=>{
+event.preventDefault();const form=new FormData(event.target),body={ring_id:Number(form.get('ring_id'))};
+if(action==='feedback'){body.prompt=form.get('prompt');body.target_text=form.get('target_text');}else body.version=Number(form.get('version'));
+const button=event.target.querySelector('button');button.disabled=true;
+try{const response=await fetch('/v1/council/nrem/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+el('nrem_message').textContent=JSON.stringify(await response.json(),null,2);}catch(e){el('nrem_message').textContent=e.message;}finally{button.disabled=false;}});
 refresh();</script></html>"""
