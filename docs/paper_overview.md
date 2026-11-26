@@ -57,6 +57,37 @@ three-counter checks 104. Full-depth Graph/NREM medians are 57.22/56.54 tok/s.
 
 ## Implemented and measured
 
+### v6 public task quality
+
+Real 28-layer rank-16 Math/Code rings were selected using separate dev data,
+then frozen for a 414-prompt RTX 2060 comparison (seed 42, greedy temperature 0,
+repetition penalty 1, 256 tokens, matched prompts/EOS).
+
+| Metric | HF FP16 | GAIA base | GAIA council |
+| --- | ---: | ---: | ---: |
+| GSM8K exact match | 60/100 | 60/100 | 60/100 |
+| HumanEval pass@1 | 87/164 | 88/164 | 60/164 |
+| IFEval strict prompts | 35/100 | 35/100 | 35/100 |
+| Synthetic JSON/tools | 30/50 | 30/50 | 40/50 |
+| Median steady tok/s | 17.64 | 63.07 | 55.03 |
+| P99 ITL ms | 86.20 | 22.85 | 38.03 |
+| Lookup acceptance | N/A | 41.92% | 33.49% |
+| Peak owned bytes | 3,732,930,560 | 5,474,980,864 | 5,474,980,864 |
+| Close / teardown drift, all three counters | 0 / 0 | 0 / 0 | 0 / 0 |
+
+The specialist mechanism does not ensure improved quality: council loses 28
+HumanEval passes versus base, while the constrained synthetic JSON/tools suite
+gains ten. Math/Code dev base/SVD/LoRA was 15/0/19 and 24/24/24, respectively,
+out of 24; both selected adapters use aligned LoRA. The simple code dev failed to
+predict transfer. Held-out routing was 87/88 versus public 384/414. These public
+outcomes did not trigger retuning. Both GAIA runs retain one live GPU slot;
+WDDM saturation prevents a claim of free physical headroom or no paging.
+The [public report](../benchmarks/public_benchmark_report.md) contains dataset
+pins, paired regressions, scoring and timing boundaries; the historical
+[v5 sustained signoff](../benchmarks/final_hardware_signoff.md) remains separate.
+
+### Runtime mechanism evidence
+
 | Capability | Evidence | Boundary |
 | --- | --- | --- |
 | Text/vector/label intent decode | Tiny/real routing, selected adapter logits, zero encoder VRAM | Weighted pooling ignores token order; no independently trained semantic encoder or broad quality claim |

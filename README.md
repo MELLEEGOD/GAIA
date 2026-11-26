@@ -308,6 +308,39 @@ FP16 markers round large counters; explicit versions can override host counters.
 
 ## Verification and measurements
 
+### v6 public evaluation
+
+Sequential RTX 2060 results use the same 414 prompts, greedy temperature 0,
+repetition penalty 1, seed 42 and 256-token cap. Council uses real 28-layer
+rank-16 base-aligned Math/Code LoRA rings selected on separate dev data.
+It improves synthetic JSON/tools but regresses HumanEval substantially; the
+public results were not used to replace adapters or retune routing.
+
+| Metric | HF FP16 | GAIA base | GAIA council |
+| --- | ---: | ---: | ---: |
+| GSM8K exact match | 60/100 | 60/100 | 60/100 |
+| HumanEval pass@1 | 87/164 | 88/164 | 60/164 |
+| IFEval strict prompts | 35/100 | 35/100 | 35/100 |
+| Synthetic JSON/tools | 30/50 | 30/50 | 40/50 |
+| Median steady tok/s | 17.64 | 63.07 | 55.03 |
+| P99 ITL ms | 86.20 | 22.85 | 38.03 |
+| Lookup acceptance | N/A | 41.92% | 33.49% |
+| Peak owned bytes | 3,732,930,560 | 5,474,980,864 | 5,474,980,864 |
+| Close / teardown drift, all three counters | 0 / 0 | 0 / 0 | 0 / 0 |
+
+Both GAIA configurations retain one GPU KV slot. WDDM device-used saturated at
+physical capacity; owned-memory bounds do not prove free physical headroom or
+absence of paging. Math dev was base/SVD/LoRA 15/0/19 out of 24; code was
+24/24/24 on simple synthetic dev functions, which failed to predict the public
+regression. Held-out router accuracy was 87/88; public routing was 384/414.
+See the [public report](benchmarks/public_benchmark_report.md) and
+[compact JSON](benchmarks/public_benchmark_report.json) for pinned revisions,
+strict scoring, TTFT, per-suite timings, all paired wins/regressions and limits.
+The [historical v5 sustained signoff](benchmarks/final_hardware_signoff.md)
+remains separate and unchanged.
+
+### Verification commands and historical qualification
+
 Use `.venv/Scripts/python.exe`, and activate `.buildtools/activate.ps1` for native
 builds. `test` supplies pytest; `cuda` supplies Ninja/Accelerate. Native execution
 also requires CUDA PyTorch, nvcc and a matching C++ compiler.

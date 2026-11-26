@@ -1,4 +1,4 @@
-"""Offline CPU conversion of PEFT factors and model deltas into GAIA checkpoints."""
+"""Forge GAIA checkpoints from PEFT/SVD factors or train-only base-aligned LoRA."""
 
 import argparse
 import hashlib
