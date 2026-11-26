@@ -65,6 +65,21 @@ HumanEval uses isolated stdlib Python, official tests, a two-second timeout,
 512 MiB Job Object and completion marker; it is not a security sandbox or an
 official leaderboard submission. The historical v5 evidence below is preserved.
 
+Final v6 [verification](../benchmarks/public_verification_report.json): CPU pytest
+318 passed / 127 skipped; native pytest 427 passed / 18 skipped; unittest
+355 passed out of 373 / 18 skipped; all 16 isolated real-weight stages passed.
+The first sustained run passed 29/30 stages: 16-ring cold half-to-half p99 was
+1.283803, above 1.25. A separate cold retry using the same 12 x 5-second windows
+passed: 8/16-ring half ratios 0.978952/0.968739 and worst/median ratios
+1.032132/1.478283, below the unchanged 1.25/1.5 limits. The qualified report
+retains passing original serving/decode data and all other stages, with explicit
+retry provenance and the original failure. This is 30/30 qualification after a
+retry, not a first-run pass or uniformly stable desktop latency. All 114 raw
+three-counter snapshots in latest sustained data plus public close/teardown
+checks are zero; the failed cold attempt also had zero drift. Downloaded data,
+weights, checkpoints and raw logs are ignored; all prepared-file hashes and
+train/dev versus evaluation prompt separation were audited.
+
 ### v5 benchmark preparation
 
 The sustained v5 qualification passes 30/30 stages: CPU pytest 303 passes/124 skips,
@@ -542,7 +557,7 @@ $env:MOE2COUNCIL_TEST_NATIVE = "1"
 Remove-Item Env:MOE2COUNCIL_TEST_REAL_WEIGHTS -ErrorAction SilentlyContinue
 .\.venv\Scripts\python.exe -m pytest tests
 .\.venv\Scripts\python.exe -m unittest discover tests
-.\.venv\Scripts\python.exe benchmarks/run_full_validation_suite.py
+.\.venv\Scripts\python.exe benchmarks/run_full_validation_suite.py --output-dir local_checkpoints/v6_hardware_signoff
 .\.venv\Scripts\python.exe benchmarks/benchmark_adapter_bundles.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_full_model_sessions.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_v3_runtime.py
@@ -559,7 +574,7 @@ and the scripted mock serving demo. It cannot certify native hardware behavior.
 
 The final signoff driver now includes CPU/native discovery, isolated real-weight
 intent/bundle/CLI/HTTP/sampling/text/checkpoint/session tests, both CLI help commands,
-and the bundle, HTTP and v3/v4 benchmark stages (24 stages total). CI also explicitly smokes metrics,
+and the bundle, HTTP and v3/v4 benchmark stages (30 stages total). CI also explicitly smokes metrics,
 dashboard, seeded sampling and terminal SSE usage on mock CPU serving.
 Its subprocess environment clears inherited real-weight opt-ins for general discovery
 to avoid keeping a parent checkpoint alive while a CLI subprocess loads another.

@@ -339,6 +339,14 @@ strict scoring, TTFT, per-suite timings, all paired wins/regressions and limits.
 The [historical v5 sustained signoff](benchmarks/final_hardware_signoff.md)
 remains separate and unchanged.
 
+Final v6 verification: CPU pytest **318 passed / 127 skipped**, native pytest
+**427 passed / 18 skipped**, unittest **355 passed / 18 skipped** (373 total),
+and all 16 isolated cached-weight stages passed. Sustained qualification is
+**30/30 after one cold-workload retry**; the original 16-ring p99 drift failure
+(1.284 versus the unchanged 1.25 limit) is retained. All 114 recorded raw
+three-counter drift snapshots are zero. See the
+[verification report](benchmarks/public_verification_report.json).
+
 ### Verification commands and historical qualification
 
 Use `.venv/Scripts/python.exe`, and activate `.buildtools/activate.ps1` for native
@@ -354,7 +362,7 @@ $env:MOE2COUNCIL_TEST_NATIVE = "1"
 Remove-Item Env:MOE2COUNCIL_TEST_REAL_WEIGHTS -ErrorAction SilentlyContinue
 .\.venv\Scripts\python.exe -m pytest tests
 .\.venv\Scripts\python.exe -m unittest discover tests
-.\.venv\Scripts\python.exe benchmarks/run_full_validation_suite.py
+.\.venv\Scripts\python.exe benchmarks/run_full_validation_suite.py --output-dir local_checkpoints/v6_hardware_signoff
 .\.venv\Scripts\python.exe benchmarks/benchmark_adapter_bundles.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_full_model_sessions.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_v3_runtime.py
@@ -364,10 +372,11 @@ Remove-Item Env:MOE2COUNCIL_TEST_REAL_WEIGHTS -ErrorAction SilentlyContinue
 `MOE2COUNCIL_TEST_REAL_WEIGHTS=1` enables cached-weight intent, bundle, CLI and HTTP
 tests. Run real-weight tests in isolated processes when combining parent-process
 models with CLI subprocess models on a 6 GB GPU. `--quick` on the validation driver
-is a smoke profile, not sustained qualification. The driver runs CPU/native discovery,
+is a smoke profile, not sustained qualification. `--output-dir` selects the summary
+destination so a new run can preserve historical qualification. The driver runs CPU/native discovery,
 isolated real-weight intent/bundle/CLI/HTTP/sampling/text/checkpoint/session and v4 feature tests,
 both CLI help commands, the sustained local suite, and bundle, HTTP multi-session
-and v3/v4 benchmarks in separate processes (24 stages). Latest raw stage data are
+and v3/v4 benchmarks in separate processes (30 stages). Latest raw stage data are
 retained; prior attempts keep compact provenance, failure metrics and hashes.
 
 Evidence and scope: [hardware signoff](benchmarks/final_hardware_signoff.md),

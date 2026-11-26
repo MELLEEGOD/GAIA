@@ -86,6 +86,11 @@ The [public report](../benchmarks/public_benchmark_report.md) contains dataset
 pins, paired regressions, scoring and timing boundaries; the historical
 [v5 sustained signoff](../benchmarks/final_hardware_signoff.md) remains separate.
 
+Final v6 [verification](../benchmarks/public_verification_report.json) records
+318 CPU pytest passes, 427 native pytest passes and 355 unittest passes, plus
+30/30 sustained stages qualified after one retained cold-latency retry.
+All 114 recorded raw three-counter drift snapshots are exactly zero.
+
 ### Runtime mechanism evidence
 
 | Capability | Evidence | Boundary |
