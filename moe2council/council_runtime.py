@@ -896,6 +896,8 @@ class CouncilEngine:
                     if hasattr(adapter, "marker_tensor"):
                         adapter.marker_tensor = None
                 kernel.live_replacements.clear()
+            if hasattr(kernel, "modular_replacements"):
+                kernel.modular_replacements.clear()
 
             if hasattr(kernel, "replacements") and isinstance(kernel.replacements, list):
                 for attention, name, original, replacement in kernel.replacements:

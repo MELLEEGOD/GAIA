@@ -98,11 +98,15 @@ class ExpertSheet:
             raise ValueError("Sheet FP16 storage requires a little-endian host")
         self.spec = spec
         pinned = torch.cuda.is_available() if pin_memory is None else pin_memory
-        self.storage = torch.zeros(spec.payload_bytes, dtype=torch.uint8, pin_memory=pinned)
+        # Keep a version counter even when the caller constructs under inference.
+        with torch.inference_mode(False):
+            self.storage = torch.zeros(spec.payload_bytes, dtype=torch.uint8, device="cpu", pin_memory=pinned)
 
     def cell(self, expert, layer):
         offset = self.spec.offset(expert, layer)
-        return self.views(self.storage[offset:offset + self.spec.cell_bytes], self.spec)
+        # dtype reinterpretation inside inference mode would detach versioning.
+        with torch.inference_mode(False):
+            return self.views(self.storage[offset:offset + self.spec.cell_bytes], self.spec)
 
     @staticmethod
     def views(cell, spec):
@@ -157,6 +161,8 @@ class ExpertSheet:
             if header["cell_bytes"] != spec.cell_bytes or header["payload_bytes"] != spec.payload_bytes:
                 raise ValueError("Inconsistent sheet strides or size")
             offset = aligned(PREFIX.size + length)
+            if stream.read(offset - PREFIX.size - length) != b"\0" * (offset - PREFIX.size - length):
+                raise ValueError("Corrupt sheet alignment padding")
             stream.seek(0, 2)
             if stream.tell() != offset + spec.payload_bytes:
                 raise ValueError("Truncated sheet or trailing bytes")
@@ -165,4 +171,6 @@ class ExpertSheet:
             target = memoryview(sheet.storage.numpy())
             if stream.readinto(target) != len(target) or hashlib.sha256(target).hexdigest() != header["sha256"]:
                 raise ValueError("Sheet payload checksum mismatch")
+            if not sheet.storage.view(torch.float16).isfinite().all():
+                raise ValueError("Sheet cells must contain finite FP16 values")
         return sheet

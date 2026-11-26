@@ -27,7 +27,8 @@ class ExpertSheetTest(unittest.TestCase):
             path = Path(root) / "experts.sheet"
             sheet.save(path)
             original = path.read_bytes()
-            for index in (0, PREFIX.size, len(original) - 1):
+            _, length, _ = PREFIX.unpack(original[:PREFIX.size])
+            for index in (0, PREFIX.size, aligned(PREFIX.size + length) - 1, len(original) - 1):
                 data = bytearray(original)
                 data[index] ^= 1
                 path.write_bytes(data)
@@ -37,6 +38,15 @@ class ExpertSheetTest(unittest.TestCase):
                 path.write_bytes(data)
                 with self.assertRaises(ValueError):
                     ExpertSheet.load(path, pin_memory=False)
+
+    def test_nonfinite_cells_are_rejected(self):
+        sheet = ExpertSheet(SheetSpec(1, 8, 4, 2), pin_memory=False)
+        sheet.cell(0, 0)['router'][0] = float('nan')
+        with TemporaryDirectory() as root:
+            path = Path(root) / 'nan.sheet'
+            sheet.save(path)
+            with self.assertRaisesRegex(ValueError, 'finite'):
+                ExpertSheet.load(path, pin_memory=False)
 
     def test_strides_plans_and_gather(self):
         for layout in ("expert_major", "layer_major"):

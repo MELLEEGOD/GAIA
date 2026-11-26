@@ -78,6 +78,13 @@ class ModularGraphTest(unittest.TestCase):
                     self.assertEqual(tokens, baseline)
                     self.assertIs(kernel.decode_graphs[0][0], graph)
                 self.assertTrue(kernel.last_was_graph)
+                zero_logits = kernel.last_decode_logits.cpu()
+                sheet.cell(0, 0)['down_proj'].fill_(.125)
+                ring.materialize_ring(SheetSlicePlan.column(sheet.spec, 0))
+                kernel.reset_session_state()
+                greedy_generate(model, inputs, kernel, max_new_tokens=4)
+                self.assertFalse(torch.equal(kernel.last_decode_logits.cpu(), zero_logits))
+                self.assertIs(kernel.decode_graphs[0][0], graph)
             del kernel, graph, model, inputs
             gc.collect()
             ring.close()

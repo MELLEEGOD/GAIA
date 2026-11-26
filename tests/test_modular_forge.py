@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import subprocess
 
 import torch
 
@@ -39,6 +40,15 @@ class ModularForgeTest(unittest.TestCase):
         module = forge.TrainableModularFFN(self.model.model.layers[0].mlp, 16, 8)
         x = torch.randn(1, 2, 16)
         self.assertTrue(torch.equal(module(x), module.anchor(x)))
+
+    def test_cli_process_deadline_includes_loading(self):
+        with patch.object(forge.subprocess, 'run', side_effect=subprocess.TimeoutExpired('train', .1)) as run:
+            with self.assertRaises(SystemExit) as error:
+                forge.main(['train-modular-expert', '--base-model', str(self.base), '--data', str(self.data),
+                            '--output', str(self.root / 'deadline.sheet'), '--max-seconds', '.1'])
+        self.assertEqual(error.exception.code, 1)
+        self.assertEqual(run.call_args.kwargs['timeout'], .1)
+        self.assertIn('--_worker', run.call_args.args[0])
 
     def train(self, output, **kwargs):
         model = deepcopy(self.model)

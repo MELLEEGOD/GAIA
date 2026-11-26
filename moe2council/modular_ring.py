@@ -1,7 +1,6 @@
 """Fixed-address residual ring with stream-ordered, decode-boundary publication."""
 
 from contextlib import nullcontext
-import hashlib
 from threading import get_ident
 
 import torch
@@ -26,7 +25,6 @@ class ActiveRing:
         self.device = torch.device(device)
         self.storage = torch.zeros((slots, self.spec.layers * self.spec.cell_bytes), dtype=torch.uint8, device=device)
         self.slot_table = torch.zeros((self.spec.layers, slots), dtype=torch.float16, device=device)
-        self._host_mask = torch.zeros_like(self.slot_table, device="cpu", pin_memory=self.device.type == "cuda")
         if self.device.type == "cuda" and not sheet.storage.is_pinned():
             raise ValueError("CUDA materialization requires a pinned host sheet")
         self._thread = get_ident()
@@ -60,25 +58,18 @@ class ActiveRing:
         for plan in plans:
             if plan.spec != self.spec or plan != SheetSlicePlan.stitched(self.spec, plan.selection):
                 raise ValueError("Invalid or incompatible sheet slice plan")
-        signatures = []
-        source = memoryview(self.sheet.storage.numpy())
-        for plan in plans:
-            digest = hashlib.sha256()
-            for offset, _, count in plan.spans:
-                digest.update(source[offset:offset + count])
-            signatures.append((plan.selection, digest.digest()))
+        # All cell views share this Torch mutation counter. Raw NumPy/.data
+        # writes are outside the sheet mutation contract, as with model weights.
+        revision = self.sheet.storage._version
+        signatures = [(plan.selection, revision) for plan in plans]
         changed = [k for k, signature in enumerate(signatures) if signature != self._signatures[k]]
         mask_changed = self.active != tuple(plan.selection for plan in plans)
         self.dma_bytes = self.dma_copies = 0
         if not changed and not mask_changed:
             return dict(dma_bytes=0, dma_copies=0, cache_hit=True)
         if self.copy_stream is not None:
-            # Do not modify pinned source or staging mask until prior DMA completes.
-            self.copy_stream.synchronize()
             self._consumed.record(self.compute_stream)
             self.copy_stream.wait_event(self._consumed)
-        self._host_mask.zero_()
-        self._host_mask[:, :len(plans)].fill_(1)
         context = torch.cuda.stream(self.copy_stream) if self.copy_stream is not None else nullcontext()
         with torch.no_grad(), context:
             for k in changed:
@@ -86,7 +77,9 @@ class ActiveRing:
                     self.storage[k, dest:dest + count].copy_(self.sheet.storage[offset:offset + count], non_blocking=True)
                     self.dma_bytes += count
                     self.dma_copies += 1
-            self.slot_table.copy_(self._host_mask, non_blocking=True)
+            # Device fills avoid a mutable host-mask lifetime and an extra DMA.
+            self.slot_table.zero_()
+            self.slot_table[:, :len(plans)].fill_(1)
             if self.copy_stream is not None:
                 self._published.record(self.copy_stream)
         if self.compute_stream is not None:
@@ -104,7 +97,7 @@ class ActiveRing:
             self.compute_stream.synchronize()
             self.copy_stream.synchronize()
         self.cells.clear()
-        self.storage = self.slot_table = self._host_mask = self.sheet = None
+        self.storage = self.slot_table = self.sheet = None
         self.compute_stream = self.copy_stream = self._published = self._consumed = None
         self.closed = True
 
