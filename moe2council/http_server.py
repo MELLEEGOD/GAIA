@@ -614,6 +614,8 @@ def main(argv=None):
     parser.add_argument("--backend", choices=("torch", "native"), default="native")
     parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
     parser.add_argument("--auto-intent", action="store_true", help="Route the latest user text using the model embedding table")
+    parser.add_argument("--min-similarity", type=float, help="Abstain to Ring 0 below this cosine similarity")
+    parser.add_argument("--min-margin", type=float, help="Abstain to Ring 0 when the top two rings are too close")
     parser.add_argument("--max-active-sessions", type=int, default=1)
     parser.add_argument("--max-offloaded-sessions", type=int, default=8)
     parser.add_argument("--max-host-bytes", type=int, default=256 * 1024 * 1024)
@@ -644,6 +646,7 @@ def main(argv=None):
         eos = getattr(tokenizer, "eos_token_id", None)
     engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(
         capacity=512, regions=1, rank=args.rank, auto_intent=args.auto_intent, target_layers=args.target_layers,
+        min_similarity=args.min_similarity, min_margin=args.min_margin,
         max_active_sessions=args.max_active_sessions, max_offloaded_sessions=args.max_offloaded_sessions,
         max_host_bytes=args.max_host_bytes,
         kv_offload_dtype=args.kv_offload_dtype,
@@ -657,6 +660,9 @@ def main(argv=None):
             if preload.is_absolute():
                 preload = preload.resolve().relative_to(args.checkpoint_dir.resolve())
         engine.load_checkpoint(preload, directory=args.checkpoint_dir)
+    for name in ('min_similarity', 'min_margin'):
+        if getattr(args, name) is not None:
+            setattr(engine.config, name, getattr(args, name))
     with CouncilHTTPServer((args.host, args.port), engine, model_id="mock-qwen" if args.mock else args.model,
                            checkpoint_dir=args.checkpoint_dir, max_queue=args.max_queue,
                            queue_timeout=args.queue_timeout) as server:

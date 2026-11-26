@@ -28,7 +28,7 @@ from core.neural_os_control import (
     SlabBackedGAIAControlPlane,
 )
 from .sampling import SamplingConfig, stopped_text, validate_stop
-from .text_intents import encode_intent_seeds, encode_intent_text, encode_intent_tokens
+from .text_intents import encode_intent_seeds, encode_intent_text, encode_intent_tokens, intent_idf
 from .generation_kernel import (
     LiveAdaptedQwenKernel,
     LiveRankOneProjection,
@@ -65,6 +65,8 @@ class CouncilEngineConfig:
     max_new_tokens: int = 64
     eos_token_ids: Sequence[int] = ()
     auto_intent: bool = False
+    min_similarity: Optional[float] = None
+    min_margin: Optional[float] = None
     max_active_sessions: int = 1
     max_offloaded_sessions: int = 8
     max_host_bytes: int = 256 * 1024 * 1024
@@ -153,6 +155,10 @@ class CouncilEngine:
         self.model = model
         self.tokenizer = tokenizer
         self.config = config or CouncilEngineConfig()
+        for name, maximum, minimum in (("min_similarity", 1., -1.), ("min_margin", 2., 0.)):
+            value = getattr(self.config, name)
+            if value is not None and (type(value) not in (int, float) or not math.isfinite(value) or not minimum <= value <= maximum):
+                raise ValueError(f"Invalid router {name}")
         if type(self.config.rank) is not int or self.config.rank < 1:
             raise ValueError("Adapter rank must be a positive integer")
         if not math.isfinite(self.config.scaling):
@@ -247,6 +253,7 @@ class CouncilEngine:
         self.session_cache = SessionCacheManager(self)
         self._intent_labels: Dict[str, int] = {}
         self._intent_seed_texts: Dict[str, List[str]] = {}
+        self._intent_idf = {}
         self._generation_lock = Lock()
 
         # Acquire initial slab leases for all base rings (0 .. regions - 1)
@@ -644,46 +651,76 @@ class CouncilEngine:
                 raise ValueError("ring_id must be a nonnegative signed 32-bit integer")
             labels.add(label)
             seeds = prototype.get("seed_texts")
-            if (seeds is None) == (prototype.get("embedding") is None):
-                raise ValueError("Supply exactly one of seed_texts or embedding")
+            if sum(prototype.get(key) is not None for key in ("seed_texts", "embedding", "prototypes")) != 1:
+                raise ValueError("Supply exactly one of seed_texts, embedding or prototypes")
             if seeds is not None:
-                vector = encode_intent_seeds(self.model, self.tokenizer, seeds)
+                encode_intent_seeds(self.model, self.tokenizer, seeds)
                 seeds = [seeds] if isinstance(seeds, str) else list(seeds)
+                vectors = [encode_intent_text(self.model, self.tokenizer, text) for text in seeds]
             else:
-                embedding = prototype["embedding"]
-                if not isinstance(embedding, (list, tuple)):
+                embeddings = prototype.get("prototypes", [prototype.get("embedding")])
+                if not isinstance(embeddings, (list, tuple)) or not embeddings:
+                    raise ValueError("prototypes must be a nonempty list of vectors")
+                if any(not isinstance(embedding, (list, tuple)) for embedding in embeddings):
                     raise ValueError("embedding must be a nonempty numeric vector")
                 try:
-                    vector = [float(value) for value in embedding]
+                    vectors = [[float(value) for value in embedding] for embedding in embeddings]
                 except (TypeError, ValueError, OverflowError):
                     raise ValueError("embedding must be a nonempty finite numeric vector") from None
-            if not vector or any(not math.isfinite(value) for value in vector):
-                raise ValueError("embedding must be a nonempty finite numeric vector")
-            dimensions.add(len(vector))
-            prepared.append((label, ring, vector, seeds))
+            for vector in vectors:
+                if not vector or any(not math.isfinite(value) for value in vector):
+                    raise ValueError("embedding must be a nonempty finite numeric vector")
+                dimensions.add(len(vector))
+            prepared.append((label, ring, vectors, seeds))
         with self._patch_lock:
             existing = self.intent_matcher.prototype_snapshot()
             dimensions.update(len(vector) for vector in existing.values())
             if len(dimensions) != 1:
                 raise ValueError("Intent embedding dimension does not match the routing catalog")
+            seed_catalog = dict(self._intent_seed_texts)
+            for label, _, _, seeds in prepared:
+                seed_catalog.pop(label, None)
+                if seeds is not None:
+                    seed_catalog[label] = seeds
+            weights = intent_idf(self.tokenizer, [text for texts in seed_catalog.values() for text in texts])
+            text_vectors = {label: [encode_intent_text(self.model, self.tokenizer, text, weights) for text in texts]
+                            for label, texts in seed_catalog.items()}
             registered = []
-            for label, ring, vector, seeds in prepared:
+            for label, ring, vectors, seeds in prepared:
+                vectors = text_vectors.get(label, vectors)
                 if ring is None:
                     ring = self._intent_labels.get(label)
                 if ring is None:
-                    ring, _, _ = self.control_plane.route_intent(vector, intent_label=label)
+                    ring, _, _ = self.control_plane.route_intent(vectors[0], intent_label=label)
                 if ring not in self._ring_pages and self.acquire_ring(ring) is None:
                     raise BufferError("No slab available for intent registration")
-                self.register_intent(label, ring, vector)
+                self.register_intent(label, ring, vectors[0])
+                self.intent_matcher.register_prototypes(ring, vectors)
                 if seeds is not None:
                     self._intent_seed_texts[label] = seeds
                 registered.append(dict(label=label, ring_id=ring))
+            for label, vectors in text_vectors.items():
+                self.intent_matcher.register_prototypes(self._intent_labels[label], vectors)
+            self._intent_idf = weights
             return registered
+
+    def match_text_intent(self, vector):
+        ranked = self.intent_matcher.ranked_matches(vector)
+        if not ranked:
+            return 0, 0.
+        ring, score = ranked[0]
+        minimum = self.config.min_similarity if self.config.min_similarity is not None else self.intent_matcher.match_threshold
+        margin = self.config.min_margin or 0.
+        if score < minimum or len(ranked) > 1 and score - ranked[1][1] < margin:
+            return 0, score
+        return ring, score
 
     def list_intents(self):
         with self._patch_lock:
             prototypes = self.intent_matcher.prototype_snapshot()
+            subprototypes = self.intent_matcher.subprototype_snapshot()
             rows = [dict(label=label, ring_id=ring, embedding=prototypes.get(ring),
+                         prototypes=subprototypes.get(ring),
                          seed_texts=list(self._intent_seed_texts[label]) if label in self._intent_seed_texts else None,
                          resident=ring in self._ring_pages)
                     for label, ring in sorted(self._intent_labels.items())]
@@ -697,11 +734,14 @@ class CouncilEngine:
         query = request.query_embedding
         if query is None and request.intent_label is None and (self.config.auto_intent or request.intent_text is not None):
             text = request.intent_text if request.intent_text is not None else request.prompt
-            query = (encode_intent_text(self.model, self.tokenizer, text) if text is not None
-                     else encode_intent_tokens(self.model, request.input_ids.detach().cpu().reshape(-1).tolist()))
+            query = (encode_intent_text(self.model, self.tokenizer, text, self._intent_idf) if text is not None
+                     else encode_intent_tokens(self.model, request.input_ids.detach().cpu().reshape(-1).tolist(), self._intent_idf))
         if query is not None:
-            routed_ring, similarity, is_new_ring = self.control_plane.route_intent(
-                query, intent_label=request.intent_label)
+            if request.intent_label is None and (self.config.min_margin is not None or self.config.min_similarity is not None):
+                routed_ring, similarity = self.match_text_intent(query)
+            else:
+                routed_ring, similarity, is_new_ring = self.control_plane.route_intent(
+                    query, intent_label=request.intent_label)
             if routed_ring not in self._ring_pages:
                 self.acquire_ring(routed_ring)
             if request.intent_label is not None:
