@@ -265,10 +265,10 @@ def atomic_text(path, value):
     atomic_write(path, value.encode("utf-8"))
 
 
-def save_report(report, run_directory):
+def save_report(report, run_directory, output_directory=None):
     serialized = json.dumps(report, separators=(',', ':'), allow_nan=False) + "\n"
     rendered = markdown(report)
-    for directory in (run_directory, BENCHMARKS):
+    for directory in (run_directory, BENCHMARKS if output_directory is None else output_directory):
         atomic_text(directory / "final_hardware_signoff.json", serialized)
         atomic_text(directory / "final_hardware_signoff.md", rendered)
 
@@ -276,9 +276,12 @@ def save_report(report, run_directory):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--quick", action="store_true", help="Shorten measurements, not checks; keep full unittest discovery")
+    parser.add_argument("--output-dir", type=Path, default=BENCHMARKS,
+                        help="Summary destination; use a separate directory to preserve historical qualification")
     args = parser.parse_args(argv)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
     try:
-        previous = json.loads((BENCHMARKS / 'final_hardware_signoff.json').read_text(encoding='utf-8'))
+        previous = json.loads((args.output_dir / 'final_hardware_signoff.json').read_text(encoding='utf-8'))
     except (OSError, ValueError):
         previous = {}
     attempts = retained_attempts(previous)
@@ -336,7 +339,7 @@ def main(argv=None):
                ("v3_runtime", "benchmark_v3_runtime.py", ["--tokens", "16", "--trials", "2"]),
                ('v4_engine', 'benchmark_v4_engine.py', ['--tokens', '32', '--trials', '2']))],
     ]
-    save_report(report, run_directory)
+    save_report(report, run_directory, args.output_dir)
     for name, command, artifact in commands:
         log_path = run_directory / f"{name}.log"
         stage = dict(command=command, log=str(log_path), status="ERROR", returncode=None, seconds=0)
@@ -374,9 +377,9 @@ def main(argv=None):
         except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
             stage["error"] = str(error)
         stage["seconds"] = perf_counter() - started
-        save_report(report, run_directory)
+        save_report(report, run_directory, args.output_dir)
     report["status"] = "PASS" if all(stage["status"] == "PASS" for stage in report["stages"].values()) else "FAIL"
-    save_report(report, run_directory)
+    save_report(report, run_directory, args.output_dir)
     print(markdown(report), flush=True)
     return 0 if report["status"] == "PASS" else 1
 

@@ -14,3 +14,5 @@ benchmarks/bundle_sessions_*/
 benchmarks/full_model_sessions_*/
 benchmarks/native_test_extensions/
 tests/tmp*/
+local_datasets/
+local_checkpoints/

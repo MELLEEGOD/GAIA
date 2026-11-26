@@ -204,9 +204,13 @@ class FullValidationDriverTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
 
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            historical = Path(temporary) / 'final_hardware_signoff.json'
+            historical.write_text('{"historical":true}', encoding='utf-8')
+            destination = Path(temporary) / 'new_qualification'
             with patch.object(driver, "BENCHMARKS", Path(temporary)), patch.object(driver.subprocess, "run", side_effect=execute), patch("builtins.print"):
-                self.assertEqual(driver.main(["--quick"]), 1)
-            result = json.loads((Path(temporary) / "final_hardware_signoff.json").read_text(encoding="utf-8"))
+                self.assertEqual(driver.main(["--quick", "--output-dir", str(destination)]), 1)
+            self.assertEqual(historical.read_text(encoding='utf-8'), '{"historical":true}')
+            result = json.loads((destination / "final_hardware_signoff.json").read_text(encoding="utf-8"))
             self.assertEqual(result["status"], "FAIL")
             self.assertEqual(result["stages"]["tests"]["counts"]["passed"], 1)
             self.assertEqual(result["stages"]["streaming"]["status"], "PASS")
@@ -221,7 +225,8 @@ class FullValidationDriverTest(unittest.TestCase):
                 self.assertEqual(kwargs["env"].get("MOE2COUNCIL_TEST_REAL_WEIGHTS"), "1" if "::test_real" in " ".join(command) else None)
             self.assertIn("--windows", calls[4][0])
             self.assertIn("--tokens", calls[3][0])
-            self.assertTrue((Path(temporary) / "final_hardware_signoff.md").exists())
+            self.assertTrue((destination / "final_hardware_signoff.md").exists())
+            self.assertFalse((Path(temporary) / "final_hardware_signoff.md").exists())
             result["stages"]["local"]["data"]["results"]["decode"] = dict(status="ERROR", error="late patch")
             rendered = driver.markdown(result)
             self.assertIn("local/decode: ERROR", rendered)

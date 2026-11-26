@@ -70,11 +70,17 @@ class RouterTest(unittest.TestCase):
 
     def test_abstention_uses_base_without_allocating_dynamic_rings(self):
         engine = self.engine
+        self.assertEqual(engine.intent_matcher.ranked_matches([1., 0., 0.]), [])
+        self.assertEqual(engine.match_text_intent([1., 0., 0.]), (0, 0.))
+        self.assertTrue(engine.intent_decision([1., 0., 0.])['abstained'])
+        engine.register_intent('base', 0, [0., 0., 1.])
+        self.assertFalse(engine.intent_decision([0., 0., 1.])['abstained'])
         engine.register_intents([dict(label='one', ring_id=1, prototypes=[[1., 0., 0.], [0., 1., 0.]]),
                                  dict(label='two', ring_id=2, embedding=[.99, .01, 0.])])
         cursor = engine.control_plane._next_dynamic_ring_id
         engine.config.min_margin = .1
         self.assertEqual(engine.match_text_intent([1., 0., 0.])[0], 0)
+        self.assertTrue(engine.intent_decision([1., 0., 0.])['abstained'])
         engine.config.min_margin = 0.
         self.assertEqual(engine.match_text_intent([0., 1., 0.])[0], 1)
         self.assertEqual(engine.match_text_intent([0., 0., 1.])[0], 0)
@@ -100,6 +106,15 @@ class RouterTest(unittest.TestCase):
         self.assertEqual(intent_tokens(tokenizer, 'Please, the tok_1 and tok_2!'), [1, 2])
         weights = intent_idf(tokenizer, ['tok_1 tok_2', 'tok_1 tok_3', 'tok_1 tok_4'])
         self.assertGreater(weights[2], weights[1])
+
+    def test_class_specific_idf_preserves_repeated_domain_cues(self):
+        tokenizer = MockTokenizer()
+        texts = ['tok_1 tok_2', 'tok_1 tok_2', 'tok_1 tok_3', 'tok_1 tok_3']
+        ordinary = intent_idf(tokenizer, texts)
+        weighted = intent_idf(tokenizer, texts, ['code', 'code', 'math', 'math'])
+        self.assertGreater(weighted[2] / ordinary[2], weighted[1] / ordinary[1])
+        with self.assertRaises(ValueError):
+            intent_idf(tokenizer, texts, ['code'])
 
     def test_http_subprototypes_and_invalid_final_entry(self):
         import json

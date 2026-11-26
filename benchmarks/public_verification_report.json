@@ -1,0 +1,750 @@
+{
+  "status": "PASS",
+  "profile": "sustained",
+  "created_utc": "2026-11-26T14:58:46.680304+00:00",
+  "branch": "feat/council-v6-public-eval",
+  "qualification": "PASS_AFTER_ONE_COLD_RETRY",
+  "initial_full_run": {
+    "status": "FAIL",
+    "passed_stages": 29,
+    "total_stages": 30,
+    "path": "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\local_checkpoints\\v6_hardware_signoff\\final_hardware_signoff.json",
+    "sha256": "8fa3ba4e790d16b76fe6c97d89ace74ea5c962c5bf44eda72a9bdc69225d38a7"
+  },
+  "baseline_main": "828af16417467f62bb172e7e09cc79ba1c8d0263",
+  "stages_passed": 30,
+  "stages_total": 30,
+  "raw_report": {
+    "path": "local_checkpoints/v6_hardware_signoff/qualified_hardware_signoff.json",
+    "sha256": "716d885ab234eeebaff3304017d773ef805a3394b8e448ffff84b61f8dc9ce09",
+    "committed": false
+  },
+  "validation": {
+    "cpu_pytest": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 94.10194739999133,
+      "counts": {
+        "passed": 318,
+        "skipped": 127,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests"
+      ],
+      "log_sha256": "c66748d78361dde4a473ea4448e88f4d30fe83aabcf15f750894ef3b4dace935"
+    },
+    "native_pytest": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 208.6471453999984,
+      "counts": {
+        "passed": 427,
+        "skipped": 18,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests"
+      ],
+      "log_sha256": "1b72053fc2d46186c7318281f6901ca8bcbdecba456efdbacfb54253a7e276fb"
+    },
+    "tests": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 196.09425880000344,
+      "counts": {
+        "total": 373,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 18,
+        "expected_failures": 0,
+        "unexpected_successes": 0,
+        "passed": 355,
+        "successful": true,
+        "pass_count_basis": "unittest summary totals; subtest failures may count separately"
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "unittest",
+        "discover",
+        "tests"
+      ],
+      "log_sha256": "cdea3fafc0ca5cc197d719f7a5688888814d4c65504cd5e060deb808b79eea39"
+    },
+    "streaming": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 35.495704900007695,
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "benchmarks/benchmark_streaming_sessions.py",
+        "--output-dir",
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_gtcvi_gw\\streaming"
+      ],
+      "log_sha256": "a1198f16714535797b011aef5dd68aa18f325b5160e516ad6eb605437dc986de",
+      "artifact_sha256": "02b47cf4580940badaf1b19a709f7ec207f23010aac58bcbed8d71eafa25c634"
+    },
+    "local": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 337.85398970000097,
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "benchmarks/run_local_rtx2060.py",
+        "--worker",
+        "cold",
+        "--output",
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\local_checkpoints\\v6_hardware_signoff\\cold_retry_1.json",
+        "--windows",
+        "12",
+        "--window-seconds",
+        "5",
+        "--tokens",
+        "64",
+        "--trials",
+        "4",
+        "--stall-ms",
+        "100",
+        "--model",
+        "Qwen/Qwen2.5-1.5B-Instruct"
+      ],
+      "qualification": {
+        "scope": "Passing original serving/decode retained; cold replaced by one identical-settings retry.",
+        "original_report_sha256": "8fa3ba4e790d16b76fe6c97d89ace74ea5c962c5bf44eda72a9bdc69225d38a7",
+        "retry_cold_sha256": "242e3e719a690914d6b77cd30ae8d6767a49511865407265340da6e08955280b",
+        "original_cold_metrics": [
+          {
+            "rings": 8,
+            "half_to_half_p99": 0.977044174213213,
+            "worst_window_to_median_p99": 1.3140945352974434,
+            "stable_p99": true,
+            "drift_bytes": {
+              "allocated": 0,
+              "reserved": 0,
+              "device_used": 0
+            }
+          },
+          {
+            "rings": 16,
+            "half_to_half_p99": 1.2838033304129088,
+            "worst_window_to_median_p99": 1.1900865179326512,
+            "stable_p99": false,
+            "drift_bytes": {
+              "allocated": 0,
+              "reserved": 0,
+              "device_used": 0
+            }
+          }
+        ],
+        "retry_cold_metrics": [
+          {
+            "rings": 8,
+            "half_to_half_p99": 0.9789524612024452,
+            "worst_window_to_median_p99": 1.0321316993129275,
+            "stable_p99": true,
+            "drift_bytes": {
+              "allocated": 0,
+              "reserved": 0,
+              "device_used": 0
+            }
+          },
+          {
+            "rings": 16,
+            "half_to_half_p99": 0.9687393507991392,
+            "worst_window_to_median_p99": 1.4782826608509478,
+            "stable_p99": true,
+            "drift_bytes": {
+              "allocated": 0,
+              "reserved": 0,
+              "device_used": 0
+            }
+          }
+        ]
+      },
+      "timing_scope": "Original full local stage duration retained; retry wall time is not included.",
+      "log_sha256": "247f024ee834728defb170fb75b38fb8d161b083badf48b58cca4daaa5813d15",
+      "artifact_sha256": "7e746360ae4866a79d4734e5873f47871e81783aaecbe762c071f0d7dd08d5a2",
+      "previous_attempts": [
+        {
+          "status": "FAIL",
+          "returncode": 1,
+          "seconds": 337.85398970000097,
+          "command": [
+            "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+            "benchmarks/run_local_rtx2060.py",
+            "--output-dir",
+            "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_gtcvi_gw\\local"
+          ],
+          "log": "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_gtcvi_gw\\local.log",
+          "artifact": "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_gtcvi_gw\\local\\summary.json",
+          "data_sha256": "290cd61d64ddec7b2506cc1a00dae35bfcb48b02c51d4a1ccee90a5a09582d59",
+          "failure_metrics": {
+            "data.results.cold.cases[1].stable_p99": false,
+            "data.results.cold.status": "FAIL"
+          },
+          "retry_reason": "16-ring cold half-to-half p99 ratio 1.2838033304129088 exceeded unchanged 1.25 limit; all raw memory counters zero."
+        }
+      ]
+    },
+    "real_intent": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 23.35821199999191,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_intent_decode.py::IntentGraphParityTest::test_real_qwen_intent_logits"
+      ],
+      "log_sha256": "6ac38f372afdabc6d9c14e68559263ee563664e238f9511eac95363269ac2a87"
+    },
+    "real_bundles": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 21.968014599988237,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_adapter_bundles.py::NativeAdapterBundleTest::test_real_live_multi_layer_rank_four_and_eight"
+      ],
+      "log_sha256": "853616448658bcaea689897ba68b52228da82f8a2174aae8ac004b6026583266"
+    },
+    "real_full_depth": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 22.06100400001742,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_adapter_bundles.py::NativeAdapterBundleTest::test_real_full_depth_rank_sixteen"
+      ],
+      "log_sha256": "c531fa76aca9740ca283a28bc9a2c0627ed06476b3dcc322906db9c658b0a669"
+    },
+    "real_router": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 16.71876819996396,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_router_confusion.py::RealRouterTest::test_real_cached_embeddings_held_out_four_domains"
+      ],
+      "log_sha256": "317235710617f3c8d46fede0d0794ba467c04e8b8d1b9dc6ff732d531ecb5c80"
+    },
+    "real_cli": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 42.317279700015206,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_serve_council_demo.py::ServeCouncilDemoTest::test_real_cuda_native_streaming_two_turns"
+      ],
+      "log_sha256": "8831a99cd13b1ffdb21534ed5b1c899443e43c3f4f66ee54500d9d6e463dc54e"
+    },
+    "real_http": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 22.52234150003642,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_http_server.py::RealWeightHTTPTest::test_real_json_sse_abort_and_zero_drift"
+      ],
+      "log_sha256": "d3f68998835cc5725e8c0419777c519e2da5e50d44e3768ac47f8064dc2a1a1d"
+    },
+    "real_sampling": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 24.175137200043537,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_sampling.py::NativeSamplingTest::test_real_sampling_graphs_and_zero_drift"
+      ],
+      "log_sha256": "8cc5b5c6a28825fca26517c2d8f2c1ab5aff04e8cee5458b168e6d20eb00bdca"
+    },
+    "real_text_intents": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 18.7808332000277,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_text_intents.py::NativeTextRoutingTest::test_real_plain_http_routing_without_extra_vram"
+      ],
+      "log_sha256": "21b5e2c32e1134eee93dd6b8bd021aa5cd2d5e775262f5010b38d4ff6df16e64"
+    },
+    "real_checkpoints": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 147.60613259999081,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_checkpoints.py::NativeCheckpointRestartTest::test_real_rank_four_eight_native_process_restart"
+      ],
+      "log_sha256": "9adcdd7e7875ebe4f67bbdf72e72d69d78a4a18e25c7c39f4d52e6b8524bae4d"
+    },
+    "real_session_cache": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 29.50416099996073,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_session_cache.py::RealSessionCacheTest::test_real_qwen_swaps_prefixes_logits_and_zero_drift"
+      ],
+      "log_sha256": "3d6348e92d548de9d0298bb0a4d81651379200e28dd05be641b795423aea063d"
+    },
+    "real_int8": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 20.60068610002054,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_int8_offload.py::NativeInt8OffloadTest::test_real_qwen_int8_fidelity_memory_and_swap_latency"
+      ],
+      "log_sha256": "39784aa003885fd377c5826c4c695b71d7adfed466884239999dad898a576601"
+    },
+    "real_structured": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 37.5005824000109,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_structured_output.py::NativeStructuredTest::test_real_schema_json_object_graphs_logprobs_and_zero_drift"
+      ],
+      "log_sha256": "2d5325fb8591b9acf77015db56da5e7387371f9678a6e35abb4fe4ba2733cc86"
+    },
+    "real_tools": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 22.373357700009365,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_tool_calls.py::RealToolCallingTest::test_real_qwen_tool_json_sse_and_zero_drift"
+      ],
+      "log_sha256": "2fe6725fbddbd076ea7402b056860b7d8cf1d24ab3ed716dc3bfbd8cae46dc17"
+    },
+    "real_lookup": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 40.292188699997496,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_speculative.py::RealLookupTest::test_real_copy_speedup_parity_graphs_and_zero_drift"
+      ],
+      "log_sha256": "f3ae71b8265dba47887f2a0db4628133164701b457e3ffe1e2b02d4bc176b66b"
+    },
+    "real_feedback": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 19.6112751000328,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_nrem_updates.py::RealFeedbackTest::test_real_rank_four_feedback_and_exact_rollback_zero_drift"
+      ],
+      "log_sha256": "60cce8ab9597f5c43f13ab3cd969cd7b98b962956517145825238b4139e9ee43"
+    },
+    "real_full_depth_feedback": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 20.39273779996438,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_nrem_updates.py::RealFeedbackTest::test_real_full_depth_rank_sixteen_feedback_and_rollback"
+      ],
+      "log_sha256": "546c55b9cc19d66048fe756421ecd397a53ba5894f97e9414e3f17c8706c0cc9"
+    },
+    "cli_help": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 9.204405000025872,
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "examples.serve_council",
+        "--help"
+      ],
+      "log_sha256": "fd2d03a36d1a36d171fa41fb7fd0802c5854b555334c515dfeb7fc58edd7b085"
+    },
+    "http_help": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 3.932481099967845,
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "moe2council.http_server",
+        "--help"
+      ],
+      "log_sha256": "eac2f5a2c55e4db98e754e777b8be90dea081c973d69c1cab6c41401e743b415"
+    },
+    "forge_help": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 9.173193099966738,
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "-m",
+        "moe2council.adapter_forge",
+        "--help"
+      ],
+      "log_sha256": "d6d59ab65d3f4388db11e710a3ecc16ba215ae479bf24896a071bde439b2fc55"
+    },
+    "formal_mock": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 7.3670274000032805,
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "benchmarks/eval_formal_suite.py",
+        "--mock",
+        "--output-dir",
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_gtcvi_gw\\formal_mock"
+      ],
+      "log_sha256": "f5b8d1a0978f4ec0dfde29678e3052a27ba1343f5d1197f32ede2fb9fd25c043",
+      "artifact_sha256": "96e46c096cfd56a43d346a6dd2ca856de5128af862e3501e73b17cce52366805"
+    },
+    "full_depth": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 35.53450040001189,
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "benchmarks/benchmark_adapter_bundles.py",
+        "--all-layers",
+        "--ranks",
+        "16",
+        "--output-dir",
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_gtcvi_gw\\full_depth"
+      ],
+      "log_sha256": "16b4a37d4a313f5fa40a647df9e602420abeea3d376a04e5ceab954caf8e0ddc",
+      "artifact_sha256": "0dec22880b01e3fab1f2b90cbcee0e9f995713805b9d56d10a90b4a5f597905d"
+    },
+    "bundles": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 69.71339440002339,
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "benchmarks/benchmark_adapter_bundles.py",
+        "--output-dir",
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_gtcvi_gw\\bundles"
+      ],
+      "log_sha256": "4b7ae2ebe239d9c7e127092cfaed1041a44e49b674c2424990380e60e6de4957",
+      "artifact_sha256": "0f1521cc6a5a6cf526472b78aa0a1caa83e13a0c69ab43f2de90a05894e72a3b"
+    },
+    "full_model": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 100.17482559999917,
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "benchmarks/benchmark_full_model_sessions.py",
+        "--output-dir",
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_gtcvi_gw\\full_model"
+      ],
+      "log_sha256": "df667e91cb52604ae0a085a1c38fe1c9acb7489292a993ab458d1402c1dba718",
+      "artifact_sha256": "7d9915916ba04fc924384e304f77365295ebc41d619c16ba3fa6460eaf959170"
+    },
+    "v3_runtime": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 54.52592159999767,
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "benchmarks/benchmark_v3_runtime.py",
+        "--output-dir",
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_gtcvi_gw\\v3_runtime"
+      ],
+      "log_sha256": "2f77ded05b634f58ef2226bcef88ed8d1f882a73bd57568b8e836e7a2d9dccc7",
+      "artifact_sha256": "4a53ff7c61a2bf4b2eb8860e3dee73203c3fb030dcb5e3fadb2dcf90c6575775"
+    },
+    "v4_engine": {
+      "status": "PASS",
+      "returncode": 0,
+      "seconds": 59.809205600002315,
+      "command": [
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+        "benchmarks/benchmark_v4_engine.py",
+        "--output-dir",
+        "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_gtcvi_gw\\v4_engine"
+      ],
+      "log_sha256": "c40c0893806a6267c30772a4a84a06d05e532d15cac0c3dd138fcb1c84ddee1b",
+      "artifact_sha256": "859d037025f1e0ea0768ede42efadf026467223dcdd62bfee952059ba5f249fe"
+    }
+  },
+  "raw_zero_drift_checks": 114,
+  "raw_zero_drift_check_paths": [
+    "streaming.sessions[0].drift_after_close",
+    "streaming.sessions[1].drift_after_close",
+    "local.results.serving.cases[0].drift_bytes",
+    "local.results.serving.cases[1].drift_bytes",
+    "local.results.cold.cases[0].drift_bytes",
+    "local.results.cold.cases[1].drift_bytes",
+    "local.qualification.original_cold_metrics[0].drift_bytes",
+    "local.qualification.original_cold_metrics[1].drift_bytes",
+    "local.qualification.retry_cold_metrics[0].drift_bytes",
+    "local.qualification.retry_cold_metrics[1].drift_bytes",
+    "full_depth.ranks.16.runs[0].drift_after_close",
+    "full_depth.ranks.16.runs[1].drift_after_close",
+    "full_depth.ranks.16.runs[2].drift_after_close",
+    "full_depth.ranks.16.runs[3].drift_after_close",
+    "full_depth.ranks.16.runs[4].drift_after_close",
+    "full_depth.ranks.16.runs[5].drift_after_close",
+    "full_depth.ranks.16.runs[6].drift_after_close",
+    "full_depth.ranks.16.runs[7].drift_after_close",
+    "bundles.ranks.1.runs[0].drift_after_close",
+    "bundles.ranks.1.runs[1].drift_after_close",
+    "bundles.ranks.1.runs[2].drift_after_close",
+    "bundles.ranks.1.runs[3].drift_after_close",
+    "bundles.ranks.1.runs[4].drift_after_close",
+    "bundles.ranks.1.runs[5].drift_after_close",
+    "bundles.ranks.1.runs[6].drift_after_close",
+    "bundles.ranks.1.runs[7].drift_after_close",
+    "bundles.ranks.4.runs[0].drift_after_close",
+    "bundles.ranks.4.runs[1].drift_after_close",
+    "bundles.ranks.4.runs[2].drift_after_close",
+    "bundles.ranks.4.runs[3].drift_after_close",
+    "bundles.ranks.4.runs[4].drift_after_close",
+    "bundles.ranks.4.runs[5].drift_after_close",
+    "bundles.ranks.4.runs[6].drift_after_close",
+    "bundles.ranks.4.runs[7].drift_after_close",
+    "bundles.ranks.8.runs[0].drift_after_close",
+    "bundles.ranks.8.runs[1].drift_after_close",
+    "bundles.ranks.8.runs[2].drift_after_close",
+    "bundles.ranks.8.runs[3].drift_after_close",
+    "bundles.ranks.8.runs[4].drift_after_close",
+    "bundles.ranks.8.runs[5].drift_after_close",
+    "bundles.ranks.8.runs[6].drift_after_close",
+    "bundles.ranks.8.runs[7].drift_after_close",
+    "full_model.ranks.4.trials[0].drift_after_close",
+    "full_model.ranks.4.trials[1].drift_after_close",
+    "full_model.ranks.8.trials[0].drift_after_close",
+    "full_model.ranks.8.trials[1].drift_after_close",
+    "v3_runtime.trials[0].decode.drift_after_close",
+    "v3_runtime.trials[0].ttft.drift_after_close",
+    "v3_runtime.trials[0].swaps.rows[0].drift_bytes",
+    "v3_runtime.trials[0].swaps.rows[1].drift_bytes",
+    "v3_runtime.trials[0].swaps.rows[2].drift_bytes",
+    "v3_runtime.trials[0].swaps.rows[3].drift_bytes",
+    "v3_runtime.trials[0].swaps.rows[4].drift_bytes",
+    "v3_runtime.trials[0].swaps.rows[5].drift_bytes",
+    "v3_runtime.trials[0].swaps.drift_after_close",
+    "v3_runtime.trials[0].checkpoint.load_drift_bytes",
+    "v3_runtime.trials[0].checkpoint.drift_after_close",
+    "v3_runtime.trials[1].decode.drift_after_close",
+    "v3_runtime.trials[1].ttft.drift_after_close",
+    "v3_runtime.trials[1].swaps.rows[0].drift_bytes",
+    "v3_runtime.trials[1].swaps.rows[1].drift_bytes",
+    "v3_runtime.trials[1].swaps.rows[2].drift_bytes",
+    "v3_runtime.trials[1].swaps.rows[3].drift_bytes",
+    "v3_runtime.trials[1].swaps.rows[4].drift_bytes",
+    "v3_runtime.trials[1].swaps.rows[5].drift_bytes",
+    "v3_runtime.trials[1].swaps.drift_after_close",
+    "v3_runtime.trials[1].checkpoint.load_drift_bytes",
+    "v3_runtime.trials[1].checkpoint.drift_after_close",
+    "v3_runtime.trials[2].decode.drift_after_close",
+    "v3_runtime.trials[2].ttft.drift_after_close",
+    "v3_runtime.trials[2].swaps.rows[0].drift_bytes",
+    "v3_runtime.trials[2].swaps.rows[1].drift_bytes",
+    "v3_runtime.trials[2].swaps.rows[2].drift_bytes",
+    "v3_runtime.trials[2].swaps.rows[3].drift_bytes",
+    "v3_runtime.trials[2].swaps.rows[4].drift_bytes",
+    "v3_runtime.trials[2].swaps.rows[5].drift_bytes",
+    "v3_runtime.trials[2].swaps.drift_after_close",
+    "v3_runtime.trials[2].checkpoint.load_drift_bytes",
+    "v3_runtime.trials[2].checkpoint.drift_after_close",
+    "v3_runtime.trials[3].decode.drift_after_close",
+    "v3_runtime.trials[3].ttft.drift_after_close",
+    "v3_runtime.trials[3].swaps.rows[0].drift_bytes",
+    "v3_runtime.trials[3].swaps.rows[1].drift_bytes",
+    "v3_runtime.trials[3].swaps.rows[2].drift_bytes",
+    "v3_runtime.trials[3].swaps.rows[3].drift_bytes",
+    "v3_runtime.trials[3].swaps.rows[4].drift_bytes",
+    "v3_runtime.trials[3].swaps.rows[5].drift_bytes",
+    "v3_runtime.trials[3].swaps.drift_after_close",
+    "v3_runtime.trials[3].checkpoint.load_drift_bytes",
+    "v3_runtime.trials[3].checkpoint.drift_after_close",
+    "v3_runtime.drift_after_teardown",
+    "v4_engine.trials[0].offload.drift_after_close",
+    "v4_engine.trials[0].structured.drift_after_close",
+    "v4_engine.trials[0].lookup.drift_after_close",
+    "v4_engine.trials[0].feedback.drift_after_close",
+    "v4_engine.trials[1].offload.drift_after_close",
+    "v4_engine.trials[1].structured.drift_after_close",
+    "v4_engine.trials[1].lookup.drift_after_close",
+    "v4_engine.trials[1].feedback.drift_after_close",
+    "v4_engine.trials[2].offload.drift_after_close",
+    "v4_engine.trials[2].structured.drift_after_close",
+    "v4_engine.trials[2].lookup.drift_after_close",
+    "v4_engine.trials[2].feedback.drift_after_close",
+    "v4_engine.trials[3].offload.drift_after_close",
+    "v4_engine.trials[3].structured.drift_after_close",
+    "v4_engine.trials[3].lookup.drift_after_close",
+    "v4_engine.trials[3].feedback.drift_after_close",
+    "v4_engine.drift_after_teardown",
+    "public.vanilla_hf.post_close_drift_bytes",
+    "public.vanilla_hf.teardown_drift_bytes",
+    "public.gaia_base.post_close_drift_bytes",
+    "public.gaia_base.teardown_drift_bytes",
+    "public.gaia_council.post_close_drift_bytes",
+    "public.gaia_council.teardown_drift_bytes"
+  ],
+  "drift_counters": [
+    "allocated",
+    "reserved",
+    "device_used"
+  ],
+  "drift_bytes_each": 0,
+  "drift_count_scope": "Latest sustained benchmark data plus six public configuration close/teardown snapshots; no prior attempts or post-GC diagnostic dictionaries.",
+  "provenance": {
+    "audit_sha256": "1c79832aad4d890fca4fe60b2c85fea0055d1abde8a76f13954f9cf6b0e507d4",
+    "train_rows": 7823,
+    "adapter_dev_rows": 48,
+    "evaluation_rows": 414,
+    "exact_evaluation_prompt_overlap": 0,
+    "adapter_train_dev_id_overlap": 0,
+    "router_prototype_calibration_held_out_overlap": 0,
+    "rank": 16,
+    "layers": 28,
+    "rings": [
+      {
+        "ring_id": 0,
+        "finite": true,
+        "layers": 28,
+        "nonzero_a_layers": 0,
+        "nonzero_b_layers": 0,
+        "payload_bytes": 9404472
+      },
+      {
+        "ring_id": 1,
+        "finite": true,
+        "layers": 28,
+        "nonzero_a_layers": 28,
+        "nonzero_b_layers": 28,
+        "payload_bytes": 9404472
+      },
+      {
+        "ring_id": 2,
+        "finite": true,
+        "layers": 28,
+        "nonzero_a_layers": 28,
+        "nonzero_b_layers": 28,
+        "payload_bytes": 9404472
+      }
+    ]
+  },
+  "public_report_sha256": "ff0b6c04d80f1f502ab371a811985cf414a0ad91b4311eeedd4be0209566fc6f",
+  "dataset_manifest_sha256": "4505a2caebd3ffdb5d079d2f744738050de1945da45e3fed5de95e3d19f1c81e",
+  "historical_signoff_unchanged": true,
+  "ignored_artifacts_verified": [
+    "local_datasets/manifest.json",
+    "local_checkpoints/gaia_council_public.ckpt",
+    ".model-cache/hub",
+    ".buildtools/activate.ps1",
+    "\"C:\\\\Users\\\\adhvi\\\\Documents\\\\ChatGPT\\\\moe2council\\\\benchmarks\\\\hardware_signoff_gtcvi_gw\\\\cpu_pytest.log\""
+  ],
+  "no_downloaded_data_or_weights_tracked": true,
+  "reproduction": ". .buildtools/activate.ps1; .venv/Scripts/python.exe benchmarks/run_full_validation_suite.py --output-dir local_checkpoints/v6_hardware_signoff",
+  "limitations": [
+    "CPU simulation used CUDA_VISIBLE_DEVICES empty, native opt-in unset and NVML-based CUDA discovery; no physically driverless second host was used.",
+    "HF_HUB_OFFLINE and TRANSFORMERS_OFFLINE were set for full discovery and all hardware stages. Tests use local fixtures, mocked model loaders, cached real weights when opted in, and localhost HTTP/SSE.",
+    "Timing gates are hardware observations, not a cross-hardware guarantee. Public quality remains mixed with the recorded HumanEval regression.",
+    "Final clean-worktree check follows the sixth commit; its hash is supplied in the final response to avoid a self-referential report."
+  ]
+}

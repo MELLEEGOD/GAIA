@@ -1468,6 +1468,8 @@ class IntentMatcher:
     def ranked_matches(self, query):
         with self._lock:
             self._validate_embedding(query)
+            if not self._ring_ids:
+                return []
             vector = np.asarray(query, dtype=np.float64)
             norm = float(np.linalg.norm(vector))
             scores = self._matrix @ (vector / norm) if norm >= 1e-8 else np.zeros(len(self._ring_ids))

@@ -308,6 +308,47 @@ FP16 markers round large counters; explicit versions can override host counters.
 
 ## Verification and measurements
 
+### v6 public evaluation
+
+Sequential RTX 2060 results use the same 414 prompts, greedy temperature 0,
+repetition penalty 1, seed 42 and 256-token cap. Council uses real 28-layer
+rank-16 base-aligned Math/Code LoRA rings selected on separate dev data.
+It improves synthetic JSON/tools but regresses HumanEval substantially; the
+public results were not used to replace adapters or retune routing.
+
+| Metric | HF FP16 | GAIA base | GAIA council |
+| --- | ---: | ---: | ---: |
+| GSM8K exact match | 60/100 | 60/100 | 60/100 |
+| HumanEval pass@1 | 87/164 | 88/164 | 60/164 |
+| IFEval strict prompts | 35/100 | 35/100 | 35/100 |
+| Synthetic JSON/tools | 30/50 | 30/50 | 40/50 |
+| Median steady tok/s | 17.64 | 63.07 | 55.03 |
+| P99 ITL ms | 86.20 | 22.85 | 38.03 |
+| Lookup acceptance | N/A | 41.92% | 33.49% |
+| Peak owned bytes | 3,732,930,560 | 5,474,980,864 | 5,474,980,864 |
+| Close / teardown drift, all three counters | 0 / 0 | 0 / 0 | 0 / 0 |
+
+Both GAIA configurations retain one GPU KV slot. WDDM device-used saturated at
+physical capacity; owned-memory bounds do not prove free physical headroom or
+absence of paging. Math dev was base/SVD/LoRA 15/0/19 out of 24; code was
+24/24/24 on simple synthetic dev functions, which failed to predict the public
+regression. Held-out router accuracy was 87/88; public routing was 384/414.
+See the [public report](benchmarks/public_benchmark_report.md) and
+[compact JSON](benchmarks/public_benchmark_report.json) for pinned revisions,
+strict scoring, TTFT, per-suite timings, all paired wins/regressions and limits.
+The [historical v5 sustained signoff](benchmarks/final_hardware_signoff.md)
+remains separate and unchanged.
+
+Final v6 verification: CPU pytest **318 passed / 127 skipped**, native pytest
+**427 passed / 18 skipped**, unittest **355 passed / 18 skipped** (373 total),
+and all 16 isolated cached-weight stages passed. Sustained qualification is
+**30/30 after one cold-workload retry**; the original 16-ring p99 drift failure
+(1.284 versus the unchanged 1.25 limit) is retained. All 114 recorded raw
+three-counter drift snapshots are zero. See the
+[verification report](benchmarks/public_verification_report.json).
+
+### Verification commands and historical qualification
+
 Use `.venv/Scripts/python.exe`, and activate `.buildtools/activate.ps1` for native
 builds. `test` supplies pytest; `cuda` supplies Ninja/Accelerate. Native execution
 also requires CUDA PyTorch, nvcc and a matching C++ compiler.
@@ -321,7 +362,7 @@ $env:MOE2COUNCIL_TEST_NATIVE = "1"
 Remove-Item Env:MOE2COUNCIL_TEST_REAL_WEIGHTS -ErrorAction SilentlyContinue
 .\.venv\Scripts\python.exe -m pytest tests
 .\.venv\Scripts\python.exe -m unittest discover tests
-.\.venv\Scripts\python.exe benchmarks/run_full_validation_suite.py
+.\.venv\Scripts\python.exe benchmarks/run_full_validation_suite.py --output-dir local_checkpoints/v6_hardware_signoff
 .\.venv\Scripts\python.exe benchmarks/benchmark_adapter_bundles.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_full_model_sessions.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_v3_runtime.py
@@ -331,10 +372,11 @@ Remove-Item Env:MOE2COUNCIL_TEST_REAL_WEIGHTS -ErrorAction SilentlyContinue
 `MOE2COUNCIL_TEST_REAL_WEIGHTS=1` enables cached-weight intent, bundle, CLI and HTTP
 tests. Run real-weight tests in isolated processes when combining parent-process
 models with CLI subprocess models on a 6 GB GPU. `--quick` on the validation driver
-is a smoke profile, not sustained qualification. The driver runs CPU/native discovery,
+is a smoke profile, not sustained qualification. `--output-dir` selects the summary
+destination so a new run can preserve historical qualification. The driver runs CPU/native discovery,
 isolated real-weight intent/bundle/CLI/HTTP/sampling/text/checkpoint/session and v4 feature tests,
 both CLI help commands, the sustained local suite, and bundle, HTTP multi-session
-and v3/v4 benchmarks in separate processes (24 stages). Latest raw stage data are
+and v3/v4 benchmarks in separate processes (30 stages). Latest raw stage data are
 retained; prior attempts keep compact provenance, failure metrics and hashes.
 
 Evidence and scope: [hardware signoff](benchmarks/final_hardware_signoff.md),

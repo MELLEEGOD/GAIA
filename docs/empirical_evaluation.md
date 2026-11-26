@@ -8,6 +8,78 @@ Qwen2.5-1.5B-Instruct, plus explicitly identified synthetic projection probes.
 
 ## Workloads and proof
 
+### v6 public benchmark
+
+The [public report](../benchmarks/public_benchmark_report.md) and
+[compact JSON](../benchmarks/public_benchmark_report.json) record a full sequential
+414-prompt RTX 2060 comparison with real specialist rings. Hardware/protocol gates
+pass; quality is mixed, with a clear HumanEval regression. All configurations use
+identical rendered prompt hashes, EOS IDs, seed 42, greedy temperature 0,
+repetition penalty 1 and 256 new tokens. Council additionally uses structured
+grammar completion for JSON/tools.
+
+| Metric | HF FP16 | GAIA base | GAIA council |
+| --- | ---: | ---: | ---: |
+| GSM8K exact match | 60/100 | 60/100 | 60/100 |
+| HumanEval pass@1 | 87/164 | 88/164 | 60/164 |
+| IFEval strict prompts | 35/100 | 35/100 | 35/100 |
+| Synthetic JSON/tools | 30/50 | 30/50 | 40/50 |
+| Median steady tok/s | 17.64 | 63.07 | 55.03 |
+| Fresh / prefix-hit TTFT ms | 57.51 / 62.32 | 78.44 / 83.43 | 77.28 / 80.77 |
+| P99 ITL ms | 86.20 | 22.85 | 38.03 |
+| Lookup acceptance | N/A | 41.92% | 33.49% |
+| Peak owned bytes | 3,732,930,560 | 5,474,980,864 | 5,474,980,864 |
+| Close / teardown drift, all three counters | 0 / 0 | 0 / 0 | 0 / 0 |
+
+GSM8K uses 100 of 1,319 test rows; HumanEval all 164; IFEval 100 of the standard
+541-prompt evaluation split named train. Exact revisions, selected indices and
+file hashes are in JSON. Google strict IFEval verification is pinned and cached;
+strict instruction accuracy is HF/base 68/148 versus council 67/148. Synthetic
+tools-v2 covers four schemas and five call modes. Schema validity is 30/40,
+30/40 and 40/40; all ten no-call cases make the correct no-call decision but fail
+the separately required exact greeting. These are controlled fixtures, not a
+public tool leaderboard.
+
+CPU SVD produced genuine 28-layer rank-16 down_proj factors with mean relative
+errors 0.984585 (Math) and 0.984730 (Code). Dev base/SVD/aligned-LoRA counts were
+15/0/19 for Math and 24/24/24 for Code, each out of 24. Both selected rings use
+base-aligned LoRA trained only on GSM8K train (dev excluded) and MBPP train.
+The weak synthetic coding dev did not predict HumanEval transfer. All failed
+development attempts and per-layer errors remain in the
+[specialist provenance](../benchmarks/public_specialist_dev_report.json).
+
+Router calibration used non-test prototypes and a fresh held-out seed after four
+failed attempts: 87/88 (98.86%), with zero extra GPU allocation. Public routing
+fell to 384/414 (92.75%); base selection 138/414 and threshold abstention 136/414
+are distinct metrics. Public data did not retune adapters or routing. Against
+GAIA base, council has Math 17 wins/17 regressions, Code 9/37, IFEval 1/1 and
+JSON/tools 10/0; every changed case ID is retained.
+
+Timings exclude load, capture, scoring and close. Prefix probes emit one token;
+HF retains FP16 KV, GAIA restores INT8 host state, and structured probes retain
+the full grammar budget but close after one token. HF input transfer precedes
+its timer while GAIA includes it. Both GAIA runs use one live GPU slot and
+5,474,980,864 owned bytes. WDDM device-used reaches physical capacity
+(6,442,123,264 bytes), so absence of paging/free headroom is not established.
+HumanEval uses isolated stdlib Python, official tests, a two-second timeout,
+512 MiB Job Object and completion marker; it is not a security sandbox or an
+official leaderboard submission. The historical v5 evidence below is preserved.
+
+Final v6 [verification](../benchmarks/public_verification_report.json): CPU pytest
+318 passed / 127 skipped; native pytest 427 passed / 18 skipped; unittest
+355 passed out of 373 / 18 skipped; all 16 isolated real-weight stages passed.
+The first sustained run passed 29/30 stages: 16-ring cold half-to-half p99 was
+1.283803, above 1.25. A separate cold retry using the same 12 x 5-second windows
+passed: 8/16-ring half ratios 0.978952/0.968739 and worst/median ratios
+1.032132/1.478283, below the unchanged 1.25/1.5 limits. The qualified report
+retains passing original serving/decode data and all other stages, with explicit
+retry provenance and the original failure. This is 30/30 qualification after a
+retry, not a first-run pass or uniformly stable desktop latency. All 114 raw
+three-counter snapshots in latest sustained data plus public close/teardown
+checks are zero; the failed cold attempt also had zero drift. Downloaded data,
+weights, checkpoints and raw logs are ignored; all prepared-file hashes and
+train/dev versus evaluation prompt separation were audited.
+
 ### v5 benchmark preparation
 
 The sustained v5 qualification passes 30/30 stages: CPU pytest 303 passes/124 skips,
@@ -485,7 +557,7 @@ $env:MOE2COUNCIL_TEST_NATIVE = "1"
 Remove-Item Env:MOE2COUNCIL_TEST_REAL_WEIGHTS -ErrorAction SilentlyContinue
 .\.venv\Scripts\python.exe -m pytest tests
 .\.venv\Scripts\python.exe -m unittest discover tests
-.\.venv\Scripts\python.exe benchmarks/run_full_validation_suite.py
+.\.venv\Scripts\python.exe benchmarks/run_full_validation_suite.py --output-dir local_checkpoints/v6_hardware_signoff
 .\.venv\Scripts\python.exe benchmarks/benchmark_adapter_bundles.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_full_model_sessions.py
 .\.venv\Scripts\python.exe benchmarks/benchmark_v3_runtime.py
@@ -502,7 +574,7 @@ and the scripted mock serving demo. It cannot certify native hardware behavior.
 
 The final signoff driver now includes CPU/native discovery, isolated real-weight
 intent/bundle/CLI/HTTP/sampling/text/checkpoint/session tests, both CLI help commands,
-and the bundle, HTTP and v3/v4 benchmark stages (24 stages total). CI also explicitly smokes metrics,
+and the bundle, HTTP and v3/v4 benchmark stages (30 stages total). CI also explicitly smokes metrics,
 dashboard, seeded sampling and terminal SSE usage on mock CPU serving.
 Its subprocess environment clears inherited real-weight opt-ins for general discovery
 to avoid keeping a parent checkpoint alive while a CLI subprocess loads another.
