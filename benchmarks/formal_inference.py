@@ -36,15 +36,16 @@ def prepare_cases(tokenizer, cases):
     for suite, entries in cases.items():
         for case in entries:
             messages = [dict(role='user', content=case['prompt'])]
-            options = dict(tools=case['tools']) if suite == 'tools' else {}
+            options = dict(tools=case['tools']) if 'tools' in case else {}
             ids = tokenizer.apply_chat_template(messages, add_generation_prompt=True, return_tensors='pt', **options)
             prepared.append((suite, case, ids))
     return prepared
 
 
 def constraints(suite, case):
-    if suite == 'tools':
-        return ToolPlan(case['tools'], 'required').response_format()
+    if suite == 'tools' and 'tools' in case:
+        plan = ToolPlan(case['tools'], case.get('tool_choice', 'required'))
+        return plan.response_format() if plan.forced else None
     if 'schema' in case:
         return dict(type='json_schema', json_schema=dict(name='evaluation', strict=True, schema=case['schema']))
     return None

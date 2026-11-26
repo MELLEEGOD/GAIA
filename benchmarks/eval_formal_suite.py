@@ -162,22 +162,39 @@ def score_case(suite, text, case, timeout=2.):
     if suite == 'humaneval':
         return evaluate_python(text, case, timeout)
     if suite == 'ifeval':
-        checks = [verify_instruction(text, rule) for rule in case['constraints']]
+        if 'instruction_id_list' in case:
+            from benchmarks.public_ifeval import strict_checks
+            checks = strict_checks(text, case)
+        else:
+            checks = [verify_instruction(text, rule) for rule in case['constraints']]
         result = dict(passed=bool(checks) and all(checks), instruction_passes=sum(checks), instructions=len(checks))
-        json_rules = [rule for rule in case['constraints'] if rule['type'] in ('schema', 'json')]
+        json_rules = [rule for rule in case.get('constraints', []) if rule['type'] in ('schema', 'json')]
         if json_rules:
             result['schema_valid'] = all(verify_instruction(text, rule) for rule in json_rules)
         return result
     if suite != 'tools':
         raise ValueError('Unknown evaluation suite')
+    if 'tools' not in case:
+        try:
+            value = strict_json(text)
+            valid = conforms(value, case['schema'])
+            return dict(passed=valid and same_json(value, case['expected']), schema_valid=valid,
+                        argument_values_correct=0, argument_values_total=0)
+        except (ValueError, TypeError, json.JSONDecodeError):
+            return dict(passed=False, schema_valid=False, argument_values_correct=0, argument_values_total=0)
+    expected = case['expected']
+    if expected is None:
+        # Abstention must contain the requested text and no call envelope.
+        passed = text.strip() == case['expected_content']
+        return dict(passed=passed, schema_valid=passed, function_correct=passed,
+                    arguments_correct=passed, argument_values_correct=0, argument_values_total=0)
     try:
         content = text.strip()
         if content.startswith('<tool_call>') and content.endswith('</tool_call>'):
             content = content[len('<tool_call>'):-len('</tool_call>')].strip()
         value = strict_json(content)
-        plan = ToolPlan(case['tools'], 'required')
+        plan = ToolPlan(case['tools'], case.get('tool_choice', 'required'))
         valid = conforms(value, plan.response_format()['json_schema']['schema'])
-        expected = case['expected']
         name = isinstance(value, dict) and value.get('name') == expected['name']
         arguments = isinstance(value, dict) and same_json(value.get('arguments'), expected['arguments'])
         fields = expected['arguments']
@@ -220,16 +237,26 @@ def load_cases(suites, dataset_dir=None, limit=None):
         rows = rows[:limit] if limit else rows
         if not rows:
             raise ValueError('Evaluation suites cannot be empty')
-        required = {'gsm8k': ('answer',), 'humaneval': ('test', 'entry_point'), 'ifeval': ('constraints',), 'tools': ('tools', 'expected')}[suite]
+        required = {'gsm8k': ('answer',), 'humaneval': ('test', 'entry_point'), 'ifeval': (), 'tools': ('expected',)}[suite]
         for number, row in enumerate(rows):
             if not isinstance(row.get('prompt'), str) or not row['prompt'].strip() or any(key not in row for key in required):
                 raise ValueError('Invalid ' + suite + ' case')
             if suite == 'ifeval':
-                for rule in row['constraints']:
+                if 'instruction_id_list' in row:
+                    if not row['instruction_id_list'] or len(row['instruction_id_list']) != len(row.get('kwargs', [])):
+                        raise ValueError('Invalid IFEval instruction ids/kwargs')
+                elif not row.get('constraints'):
+                    raise ValueError('IFEval cases require verifiable instructions')
+                for rule in row.get('constraints', []):
                     if rule['type'] == 'schema':
                         Schema(rule['schema'])
             if suite == 'tools':
-                ToolPlan(row['tools'], 'required')
+                if 'tools' in row:
+                    plan = ToolPlan(row['tools'], row.get('tool_choice', 'required'))
+                    if row['expected'] is None and (plan.forced or not isinstance(row.get('expected_content'), str)):
+                        raise ValueError('Abstention requires auto/none choice and expected_content')
+                else:
+                    Schema(row['schema'])
             row.setdefault('id', row.get('task_id', f'{suite}/{number}'))
             row.setdefault('ring', {'gsm8k': 1, 'humaneval': 2, 'ifeval': 0, 'tools': 3}[suite])
         result[suite] = rows
@@ -255,6 +282,9 @@ def summarize(rows):
         metrics = dict(total=len(selected), pass_at_1=sum(score['passed'] for score in scores) / len(scores))
         if suite == 'gsm8k':
             metrics['exact_match_rate'] = metrics['pass_at_1']
+        if suite == 'ifeval':
+            metrics['strict_prompt_accuracy'] = metrics['pass_at_1']
+            metrics['strict_instruction_accuracy'] = sum(score['instruction_passes'] for score in scores) / sum(score['instructions'] for score in scores)
         for key in ('schema_valid', 'function_correct', 'arguments_correct'):
             available = [score[key] for score in scores if key in score]
             if available:
@@ -265,6 +295,7 @@ def summarize(rows):
         result['suites'][suite] = metrics
     routes = [row for row in rows if row['routed_ring'] is not None]
     result['routing_accuracy'] = sum(row['routed_ring'] == row['expected_ring'] for row in routes) / len(routes) if routes else None
+    result['base_ring_rate'] = sum(row['routed_ring'] == 0 for row in routes) / len(routes) if routes else None
     confusion = {}
     for row in routes:
         actual, expected = str(row['routed_ring']), str(row['expected_ring'])
@@ -345,6 +376,9 @@ def main(argv=None):
         parser.error('Use 1..1024 tokens, a positive code timeout <=60s, and a nonnegative seed <2**63')
     suites = args.suites.split(',')
     cases = load_cases(suites, args.dataset_dir, args.limit)
+    if args.dataset_dir:
+        dataset_root = args.dataset_dir.parent if args.dataset_dir.name == 'dev' else args.dataset_dir
+        os.environ['GAIA_IFEVAL_RUNTIME'] = str(dataset_root.resolve() / 'ifeval_runtime')
     if args.worker:
         from benchmarks.formal_inference import real_run
         result = real_run(args.worker, cases, args)

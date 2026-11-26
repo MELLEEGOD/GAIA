@@ -47,6 +47,7 @@ jobs:
           moe2council-serve --help
           moe2council-server --help
           moe2council-forge --help
+          python benchmarks/prepare_public_datasets.py --help
 
       - name: Smoke v5 full-depth adapters router and offline formal evaluation
         run: |
