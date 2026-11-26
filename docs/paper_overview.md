@@ -10,7 +10,7 @@ background NREM publication and a local OpenAI-compatible HTTP/SSE server.
    orders a complete scrub and ownership transition against compute submissions.
    Correct lease lifetimes remain necessary for captured graphs.
 2. Rank-r factors and a marker use `2 * (r*(d_in+d_out) + 1)` bytes per target.
-   Rank 1/4/8 and multiple layers are tested. Base model weights remain resident;
+   Rank 1/4/8/16 and subsets through all 28 Qwen layers are tested. Base model weights remain resident;
    the adapter adds `scaling * ((x @ A.T) @ B.T)` at configured gate positions.
 3. Intent selection owns adapter data independently of chronological KV routing.
    One graph captured against fixed adapter buffers can consume a different
@@ -38,11 +38,28 @@ background NREM publication and a local OpenAI-compatible HTTP/SSE server.
 12. Bounded CPU embedding-regression feedback publishes through the atomic bundle
     transaction. Host histories permit factor rollback with new publication IDs.
 
+The v5 preparation adds CPU PEFT import, layer-streamed specialist SVD extraction,
+and council packing without requiring PEFT or lm-eval. Routing uses filtered,
+IDF-weighted token embeddings and maximum cosine over distinct seed prototypes,
+with configurable base-ring abstention. The held-out lexical fixture scores 31/32
+on cached Qwen embeddings; this is not broad semantic-router validation.
+
+The matched local formal harness reports HF/Base/Council accuracy and systems
+metrics on identical greedy prompts. Its retained eight-case synthetic slice gives
+75%/75%/87.5% pass@1 and 15.63/62.67/54.22 steady tok/s. Council alone uses schema/tool
+constraints and synthetic adapter factors; no learned-specialist benefit or full
+GSM8K/HumanEval/IFEval result follows. Post-close drift is raw; full teardown
+separately clears released CUDA/cuBLAS caches. WDDM saturation cannot exclude paging.
+The final sustained qualification passes 30 stages after two unchanged cold timing
+retries, retaining both failed samples. CPU/native pytest pass counts are 303/409,
+unittest 337, isolated cached-weight stages 16, and recorded exact-zero raw
+three-counter checks 104. Full-depth Graph/NREM medians are 57.22/56.54 tok/s.
+
 ## Implemented and measured
 
 | Capability | Evidence | Boundary |
 | --- | --- | --- |
-| Text/vector/label intent decode | Tiny/real routing, selected adapter logits, zero encoder VRAM | Mean pooling ignores token order; no independently trained semantic encoder or quality claim |
+| Text/vector/label intent decode | Tiny/real routing, selected adapter logits, zero encoder VRAM | Weighted pooling ignores token order; no independently trained semantic encoder or broad quality claim |
 | Regional full-model decode and sampling | Qwen eager/native/graph tests, fixed-seed batch/stream parity, sustained decode | One unpadded sequence; sampler follows capture, and delivered tokens still require host polling |
 | Multi-layer rank-r NREM | Atomic rejection tests; live real-weight rank-4/8 streams and AB/BA benchmark | Synthetic nonzero factors prove mechanism, not improved model quality |
 | HTTP JSON/SSE, queue and telemetry | FIFO/full/timeout/disconnect sockets, stop/usage/sampling tests, metrics/dashboard smoke | Text-only, bounded sequential scheduling; no continuous batching or authentication |

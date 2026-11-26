@@ -118,14 +118,18 @@ def snapshot_state(engine, selected_ring=None):
                     for key, layout in engine._adapter_layouts.items()]
         records.append(dict(ring_id=ring, payload=encode_payload(payload), versions=versions))
     full = selected_ring is None
+    subprototypes = engine.intent_matcher.subprototype_snapshot() if full else {}
     return dict(kind="council" if full else "adapter_bundle", layout=layout_descriptor(engine), rings=records,
-                prototypes=[dict(ring_id=ring, embedding=vector) for ring, vector in
+                prototypes=[dict(ring_id=ring, embedding=vector,
+                                 embeddings=subprototypes[ring]) for ring, vector in
                             sorted(engine.intent_matcher.prototype_snapshot().items())] if full else [],
                 labels=[dict(label=label, ring_id=ring,
                              seed_texts=list(engine._intent_seed_texts[label]) if label in engine._intent_seed_texts else None)
                         for label, ring in sorted(engine._intent_labels.items())] if full else [],
                 routing=dict(regions=engine.config.regions, next_ring_id=engine.control_plane._next_dynamic_ring_id,
-                             match_threshold=engine.intent_matcher.match_threshold) if full else None)
+                             match_threshold=engine.intent_matcher.match_threshold,
+                             min_similarity=engine.config.min_similarity, min_margin=engine.config.min_margin,
+                             intent_idf={str(token): weight for token, weight in engine._intent_idf.items()}) if full else None)
 
 
 @torch.inference_mode()
@@ -172,7 +176,9 @@ def validate_state(engine, state):
             raise ValueError("An adapter bundle must contain exactly one ring and no council catalog")
         return payloads, versions
     routing = state["routing"]
-    if (not isinstance(routing, dict) or set(routing) != {"regions", "next_ring_id", "match_threshold"}
+    required_routing = {"regions", "next_ring_id", "match_threshold"}
+    if (not isinstance(routing, dict) or not required_routing <= set(routing)
+            or set(routing) - required_routing - {"min_similarity", "min_margin", "intent_idf"}
             or type(routing["regions"]) is not int or routing["regions"] != engine.config.regions
             or not set(range(engine.config.regions)) <= set(payloads)):
         raise ValueError("Checkpoint base regions do not match this engine")
@@ -181,11 +187,22 @@ def validate_state(engine, state):
         raise ValueError("Invalid checkpoint dynamic ring cursor")
     if not 0 < finite_number(routing["match_threshold"]) <= 1:
         raise ValueError("Invalid checkpoint intent match threshold")
+    for name, minimum, maximum in (("min_similarity", -1., 1.), ("min_margin", 0., 2.)):
+        if routing.get(name) is not None and not minimum <= finite_number(routing[name]) <= maximum:
+            raise ValueError("Invalid checkpoint abstention threshold")
+    weights = routing.get("intent_idf", {})
+    if not isinstance(weights, dict):
+        raise ValueError("Invalid checkpoint token weights")
+    for token, weight in weights.items():
+        if (not isinstance(token, str) or not token.isascii() or not token.isdigit()
+                or str(int(token)) != token or not 0 <= int(token) < engine.model.config.vocab_size
+                or not 0 < finite_number(weight) <= 100):
+            raise ValueError("Invalid checkpoint token weights")
     if not isinstance(state["prototypes"], list) or not isinstance(state["labels"], list):
         raise ValueError("Invalid checkpoint intent catalog")
     prototypes, dimensions, labels = set(), set(), set()
     for prototype in state["prototypes"]:
-        if not isinstance(prototype, dict) or set(prototype) != {"ring_id", "embedding"}:
+        if not isinstance(prototype, dict) or set(prototype) not in ({"ring_id", "embedding"}, {"ring_id", "embedding", "embeddings"}):
             raise ValueError("Invalid checkpoint prototype schema")
         ring = ring_id(prototype["ring_id"])
         if ring not in payloads or ring in prototypes:
@@ -199,6 +216,9 @@ def validate_state(engine, state):
             raise ValueError("Checkpoint prototypes must be normalized")
         prototypes.add(ring)
         dimensions.add(len(vector))
+    from core.neural_os_control import IntentMatcher
+    IntentMatcher().replace_prototypes({row['ring_id']: row['embedding'] for row in state['prototypes']},
+        {row['ring_id']: row.get('embeddings', [row['embedding']]) for row in state['prototypes']})
     if len(dimensions) > 1:
         raise ValueError("Checkpoint prototype dimensions disagree")
     for entry in state["labels"]:
@@ -246,8 +266,12 @@ def publish_state(engine, state, payloads, versions):
         torch.cuda.current_stream(engine.device).synchronize()
     if full:
         engine._adapter_versions.clear()
-        engine.intent_matcher.replace_prototypes({row["ring_id"]: row["embedding"] for row in state["prototypes"]})
+        engine.intent_matcher.replace_prototypes({row["ring_id"]: row["embedding"] for row in state["prototypes"]},
+            {row["ring_id"]: row.get("embeddings", [row["embedding"]]) for row in state["prototypes"]})
         engine.intent_matcher.match_threshold = float(state["routing"]["match_threshold"])
+        engine.config.min_similarity = state['routing'].get('min_similarity')
+        engine.config.min_margin = state['routing'].get('min_margin')
+        engine._intent_idf = {int(token): weight for token, weight in state['routing'].get('intent_idf', {}).items()}
         engine._intent_labels = {row["label"]: row["ring_id"] for row in state["labels"]}
         engine._intent_seed_texts = {row["label"]: list(row["seed_texts"]) for row in state["labels"] if row["seed_texts"] is not None}
         engine.control_plane._next_dynamic_ring_id = state["routing"]["next_ring_id"]

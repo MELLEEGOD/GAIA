@@ -1,0 +1,14 @@
+{
+  "scope": "32 held-out lexical domain prompts in tests/router_fixtures.py; this small suite is not evidence of general benchmark routing accuracy",
+  "model": "Qwen/Qwen2.5-1.5B-Instruct (cached, local_files_only)",
+  "settings": {"min_similarity": 0.1, "min_margin": 0.01, "prototypes_per_ring": 4},
+  "mock": {"correct": 32, "total": 32, "accuracy": 1.0, "embedding_fixture": "four orthogonal semantic clusters"},
+  "real": {
+    "correct": 31, "total": 32, "accuracy": 0.96875,
+    "confusion": {"math": {"math": 7, "base": 1}, "code": {"code": 8}, "json_tool": {"json_tool": 8}, "general": {"base": 8}},
+    "abstained_math_prompt": "Multiply 17 by 23 and give the product.",
+    "extra_peak_allocated_bytes": 0,
+    "drift_bytes": {"allocated": 0, "reserved": 0, "device_used": 0}
+  },
+  "reproduce": "MOE2COUNCIL_TEST_REAL_WEIGHTS=1 .venv/Scripts/python.exe -m pytest tests/test_router_confusion.py -s"
+}

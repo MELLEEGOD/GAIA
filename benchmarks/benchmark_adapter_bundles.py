@@ -22,9 +22,9 @@ from moe2council import CouncilEngine, CouncilEngineConfig, GenerationRequest
 from moe2council.native_slab import load_native
 
 
-def factors(model, rank, alternate=False):
+def factors(model, rank, alternate=False, layers=(-2, -1)):
     patches = []
-    for layer in (-2, -1):
+    for layer in layers:
         projection = model.model.layers[layer].mlp.down_proj
         a = torch.linspace(-1, 1, rank * projection.in_features).view(rank, -1) / projection.in_features ** .5
         b = torch.linspace(-.1, .1, rank * projection.out_features).view(-1, rank) / rank
@@ -155,19 +155,21 @@ def summarize(rows):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tiny", action="store_true")
+    parser.add_argument("--all-layers", action="store_true", help="Qualify the full model depth in one adapter slab")
     parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
     parser.add_argument("--tokens", type=int, default=64)
     parser.add_argument("--trials", type=int, default=4)
     parser.add_argument("--ranks", type=int, nargs="+", default=[1, 4, 8])
     parser.add_argument("--output-dir", type=Path)
     args = parser.parse_args(argv)
-    if args.tokens < 40 or args.trials < 2 or args.trials % 2 or any(rank not in (1, 4, 8) for rank in args.ranks):
-        parser.error("Use >=40 tokens, an even trial count >=2, and ranks 1/4/8")
+    if args.tokens < 40 or args.trials < 2 or args.trials % 2 or any(rank not in (1, 4, 8, 16) for rank in args.ranks):
+        parser.error("Use >=40 tokens, an even trial count >=2, and ranks 1/4/8/16")
     if not torch.cuda.is_available():
         raise RuntimeError("Native CUDA is required")
     if args.tiny:
+        from tests.test_adapter_bundles import full_depth_qwen
         from examples.serve_council import make_tiny_qwen
-        model = make_tiny_qwen("cuda")
+        model = full_depth_qwen("cuda") if args.all_layers else make_tiny_qwen("cuda")
         ids = torch.tensor([[1, 4, 5]], device="cuda")
     else:
         from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -177,17 +179,18 @@ def main(argv=None):
         ids = tokenizer.encode("Explain why the sky is blue.", return_tensors="pt").cuda()
     output = args.output_dir or Path(tempfile.mkdtemp(prefix="bundle_sessions_", dir=ROOT / "benchmarks"))
     output.mkdir(parents=True, exist_ok=True)
-    report = dict(model="random tiny Qwen" if args.tiny else args.model, gpu=torch.cuda.get_device_name(), ranks={},
-                  scope="Client streaming and CUDA-event ITL; model load and graph capture excluded from TTFT/timing. Two final MLP layers. NREM worker validates/stages/publishes bundles; the generation thread only enqueues jobs.",
+    layers = tuple(range(len(model.model.layers))) if args.all_layers else (-2, -1)
+    report = dict(model="random tiny Qwen" if args.tiny else args.model, gpu=torch.cuda.get_device_name(), ranks={}, layers=list(layers),
+                  scope="Client streaming and CUDA-event ITL; model load and graph capture excluded from TTFT/timing. Selected MLP layers in layers field. NREM worker validates/stages/publishes bundles; the generation thread only enqueues jobs.",
                   performance_gate="Measured graph/NREM trial ranges must overlap for throughput and p99; overlap is not proof of equal population means.")
     allocator = load_native().StaticSlabAllocator(page_bytes=64 * 1024 * 1024)
     with NREMKnowledgeSeedingWorker() as worker:
         for rank in args.ranks:
             engine = CouncilEngine(model, config=CouncilEngineConfig(
-                capacity=ids.shape[1] + args.tokens + 16, regions=1, target_layers=(-2, -1), rank=rank,
+                capacity=ids.shape[1] + args.tokens + 16, regions=1, target_layers=layers, rank=rank,
                 device="cuda", backend="native", trigger_mode="always"), allocator=allocator)
             engine.register_intent("active", 0, [1., 0.])
-            variants = [factors(model, rank, alternate) for alternate in (False, True)]
+            variants = [factors(model, rank, alternate, layers) for alternate in (False, True)]
             rows = []
             try:
                 for patched in (False, True):

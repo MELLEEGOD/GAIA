@@ -1364,6 +1364,7 @@ class IntentMatcher:
             raise ValueError("cache_size must be nonnegative")
         self.match_threshold = match_threshold
         self._prototypes: Dict[int, np.ndarray] = {}
+        self._subprototypes: Dict[int, np.ndarray] = {}
         self._ring_ids: tuple[int, ...] = ()
         self._matrix = np.empty((0, 0), dtype=np.float64)
         self._lock = threading.RLock()
@@ -1373,9 +1374,9 @@ class IntentMatcher:
     # ------------------------------------------------------------------
 
     def _rebuild_catalog(self) -> None:
-        self._ring_ids = tuple(self._prototypes.keys())
+        self._ring_ids = tuple(ring for ring, vectors in self._subprototypes.items() for _ in vectors)
         if self._ring_ids:
-            self._matrix = np.array(list(self._prototypes.values()), dtype=np.float64)
+            self._matrix = np.concatenate(list(self._subprototypes.values()), axis=0)
         else:
             self._matrix = np.empty((0, 0), dtype=np.float64)
         stats = self._cached_match.cache_info()
@@ -1394,24 +1395,34 @@ class IntentMatcher:
 
     def register_prototype(self, ring_id: int, embedding: Sequence[float]) -> None:
         """Register (or update) the prototype embedding for a ring."""
-        if isinstance(embedding, tuple):
-            values = embedding
-        elif isinstance(embedding, list):
-            values = tuple(embedding)
-        else:
-            values = tuple(float(x) for x in embedding)
+        self.register_prototypes(ring_id, [list(embedding)])
 
+    def register_prototypes(self, ring_id, embeddings):
+        """Keep distinct sub-centroids; matching takes the maximum per ring."""
+        if not embeddings:
+            raise ValueError("Use at least one intent prototype")
         with self._lock:
-            self._validate_embedding(values)
-            vector = np.asarray(values, dtype=np.float64)
-            norm = float(np.linalg.norm(vector))
-            self._prototypes[ring_id] = vector / norm if norm >= 1e-8 else np.zeros_like(vector)
+            vectors = []
+            for values in embeddings:
+                self._validate_embedding(values)
+                vector = np.asarray(values, dtype=np.float64)
+                if vector.ndim != 1 or vectors and vector.size != vectors[0].size:
+                    raise ValueError("Intent prototype dimensions disagree")
+                norm = float(np.linalg.norm(vector))
+                if not math.isfinite(norm):
+                    raise ValueError("Intent prototype norm must be finite")
+                vectors.append(vector / norm if norm >= 1e-8 else np.zeros_like(vector))
+            centroid = np.mean(vectors, axis=0)
+            norm = float(np.linalg.norm(centroid))
+            self._prototypes[ring_id] = centroid / norm if norm >= 1e-8 else np.zeros_like(centroid)
+            self._subprototypes[ring_id] = np.array(vectors)
             self._rebuild_catalog()
 
     def remove_prototype(self, ring_id: int) -> None:
         """Remove an evicted ring and invalidate matches into its old catalog."""
         with self._lock:
             if self._prototypes.pop(ring_id, None) is not None:
+                self._subprototypes.pop(ring_id, None)
                 self._rebuild_catalog()
 
     def match(
@@ -1450,7 +1461,22 @@ class IntentMatcher:
         with self._lock:
             return {ring: vector.tolist() for ring, vector in self._prototypes.items()}
 
-    def replace_prototypes(self, prototypes: Dict[int, Sequence[float]]) -> None:
+    def subprototype_snapshot(self):
+        with self._lock:
+            return {ring: vectors.tolist() for ring, vectors in self._subprototypes.items()}
+
+    def ranked_matches(self, query):
+        with self._lock:
+            self._validate_embedding(query)
+            vector = np.asarray(query, dtype=np.float64)
+            norm = float(np.linalg.norm(vector))
+            scores = self._matrix @ (vector / norm) if norm >= 1e-8 else np.zeros(len(self._ring_ids))
+            best = {}
+            for ring, score in zip(self._ring_ids, scores):
+                best[ring] = max(best.get(ring, -1.), max(-1., min(1., float(score))))
+            return sorted(best.items(), key=lambda row: (-row[1], row[0]))
+
+    def replace_prototypes(self, prototypes: Dict[int, Sequence[float]], subprototypes=None) -> None:
         """Atomically restore normalized prototype bits without renormalizing them."""
         prepared, dimensions = {}, set()
         for ring, values in prototypes.items():
@@ -1464,8 +1490,22 @@ class IntentMatcher:
             dimensions.add(vector.size)
         if len(dimensions) > 1:
             raise ValueError("Intent catalog dimensions disagree")
+        subprototypes = subprototypes if subprototypes is not None else {ring: [v.tolist()] for ring, v in prepared.items()}
+        if set(subprototypes) != set(prepared):
+            raise ValueError("Intent subprototype rings disagree")
+        subprepared = {}
+        for ring, values in subprototypes.items():
+            vectors = np.asarray(values, dtype=np.float64).copy()
+            if (vectors.ndim != 2 or vectors.shape[0] < 1 or vectors.shape[1] != prepared[ring].size
+                    or not np.isfinite(vectors).all()):
+                raise ValueError("Invalid intent subprototypes")
+            norms = np.linalg.norm(vectors, axis=1)
+            if np.any((norms != 0) & (np.abs(norms - 1) > 1e-6)):
+                raise ValueError("Intent subprototypes must be normalized")
+            subprepared[ring] = vectors
         with self._lock:
             self._prototypes = prepared
+            self._subprototypes = subprepared
             self._rebuild_catalog()
 
     def prototype_count(self) -> int:

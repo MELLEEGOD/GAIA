@@ -22,7 +22,7 @@ uses Python's standard library and the existing Torch/Transformers dependencies.
 ```
 
 The default address is `127.0.0.1:8000`. Flags include `--host`, `--port`,
-`--mock`, `--device`, `--backend`, `--model`, `--rank {1,4,8}` and
+`--mock`, `--device`, `--backend`, `--model`, `--rank {1,4,8,16}` and
 `--target-layers`, `--auto-intent`, `--max-active-sessions` (1),
 `--max-offloaded-sessions` (8), `--max-host-bytes` (268435456),
 `--kv-offload-dtype {fp16,int8}` (fp16),
@@ -137,12 +137,55 @@ Intent can be a registered label in `X-Council-Intent`, or `intent` in the JSON
 body. Both a flattened OpenAI-client `extra_body` and a nested `extra_body.intent`
 are accepted. JSON intent values can be a label, an embedding list, or
 `{"label": "topic", "embedding": [1.0, 0.0]}` to register a label while routing.
-`--auto-intent` derives vectors from mean-pooled rows of the loaded model's own
-embedding table when explicit intent is absent. Register examples with
+`--auto-intent` derives vectors from CPU-pooled rows of the loaded model's own
+embedding table when explicit intent is absent. Stopwords/punctuation are filtered;
+seed-corpus IDF and inverse within-prompt frequency emphasize domain tokens. Register examples with
 `{"label":"math","seed_texts":["Solve an equation","Compute a sum"]}`.
+Each seed remains a distinct prototype; a ring scores its maximum cosine similarity.
+Explicit vector lists are accepted as `"prototypes": [[...], [...]]` by the intent endpoint.
+Configure `--min-similarity` and `--min-margin` to abstain to base Ring 0 for weak or
+ambiguous matches. Leaving both unset preserves legacy dynamic-ring admission.
 The encoder copies selected rows to CPU, adds no model weights or VRAM, and
 ignores word order. It is a prototype matcher, not a separately trained semantic
 encoder. Explicit vectors/labels take precedence.
+
+## Forge and evaluate adapters offline
+
+All 28 `Qwen2.5-1.5B` layers support ranks 1/4/8/16. The full rank-16 `down_proj`
+bundle, including markers, occupies 9,404,472 bytes inside one existing 64 MiB page.
+For full-depth serving, use `--rank 16 --target-layers (0..27)` in PowerShell.
+
+```powershell
+moe2council-forge import-peft --source LOCAL_PEFT_DIR --base-model LOCAL_MODEL_DIR --rank 16 --output math.json
+moe2council-forge extract-svd --base-model LOCAL_BASE_DIR --specialist LOCAL_SPECIALIST_DIR --rank 16 --output code.json
+moe2council-forge pack-council --bundle 1=math.json --bundle 2=code.json --intents seeds.json --base-model LOCAL_MODEL_DIR --output council.json
+python benchmarks/eval_formal_suite.py --mock --limit 1 --output-dir tests/tmp_formal_smoke
+python benchmarks/eval_formal_suite.py --limit 2 --max-tokens 128
+```
+
+`seeds.json` is a list such as `[{"label":"math","ring_id":1,"seed_texts":["Solve an equation","Compute a sum"]}]`.
+Preload the result using `moe2council-server --checkpoint council.json --auto-intent`;
+the CLI infers rank, layers and scaling from the verified checkpoint. Explicit
+rank/layer flags remain available and must match.
+The forge reads local safetensors or safe `weights_only` PEFT `.bin` files; it needs
+no PEFT/lm-eval dependency. Standard unbiased linear LoRA is supported; DoRA,
+RSLoRA, saved extra modules and bias adapters are rejected. Rank conversion uses
+CPU QR/SVD; specialist extraction reads one layer at a time and reports FP16
+relative Frobenius reconstruction error.
+
+The [formal comparison](benchmarks/formal_comparison_report.md) uses eight synthetic
+mini-fixtures on cached weights: HF/Base/Council pass@1 is 75%/75%/87.5%, with
+15.63/62.67/54.22 median steady tok/s. Council alone enables schema/tool constraints;
+its deterministic adapters are synthetic, so this is not a specialist quality claim.
+All configurations have raw zero post-close drift and zero drift after full teardown.
+WDDM device-used saturation cannot exclude paging; owned peak is reported separately.
+The [v5 sustained signoff](benchmarks/final_hardware_signoff.md) qualifies all 30
+stages: CPU/native pytest 303/409 passes, unittest 337 passes, and 16 isolated
+cached-weight passes. Its 104 recorded raw three-counter checks are exactly zero.
+Full-depth Graph/NREM medians are 57.22/56.54 tok/s. Two failed cold-admission p99
+samples were retained before an identical retry passed; timing stability is host-dependent.
+`--dataset-dir` accepts local `gsm8k.jsonl`, `humaneval.jsonl`, `ifeval.jsonl`, and
+`tools.jsonl`; see [evaluation details](docs/empirical_evaluation.md).
 
 Checkpoint controls are disabled until `--checkpoint-dir` is supplied. For startup
 preload, use `--checkpoint-dir checkpoints --checkpoint council.json`. The format
@@ -177,13 +220,15 @@ available ID). The dashboard offers both controls. Library equivalents are
 and `nrem_status()`; call `close_nrem_updates()` to drain its worker on shutdown.
 
 The learner makes one CPU embedding-regression step using at most 128 tokens from
-each text, with rank 1/4/8 and an actual FP16 effective-weight delta norm <=0.05
+each text, with rank 1/4/8/16 and an actual FP16 effective-weight delta norm <=0.05
 across all configured projections. It does not backpropagate through the language
 model, and reduced surrogate loss does not establish improved answer quality.
 Eight episodes may be pending/running; history retains up to eight versions per
 ring within 32 MiB/256 records globally. History IDs differ from GPU version
-markers: rollback restores factors and advances publication markers. Eviction and
-checkpoint replacement invalidate affected history. These controls use the same
+markers: rollback restores factors and advances publication markers. If the global
+cap evicts a resident ring's history, feedback snapshots its live weights; rollback
+still needs a retained ID. Eviction and checkpoint replacement invalidate affected
+history. These controls use the same
 trusted-localhost boundary as the existing unauthenticated hot-patch endpoint.
 
 Prompt lookup is opt-in: start the server with `--speculative-lookup
