@@ -103,6 +103,15 @@ class RouterTest(unittest.TestCase):
         weights = intent_idf(tokenizer, ['tok_1 tok_2', 'tok_1 tok_3', 'tok_1 tok_4'])
         self.assertGreater(weights[2], weights[1])
 
+    def test_class_specific_idf_preserves_repeated_domain_cues(self):
+        tokenizer = MockTokenizer()
+        texts = ['tok_1 tok_2', 'tok_1 tok_2', 'tok_1 tok_3', 'tok_1 tok_3']
+        ordinary = intent_idf(tokenizer, texts)
+        weighted = intent_idf(tokenizer, texts, ['code', 'code', 'math', 'math'])
+        self.assertGreater(weighted[2] / ordinary[2], weighted[1] / ordinary[1])
+        with self.assertRaises(ValueError):
+            intent_idf(tokenizer, texts, ['code'])
+
     def test_http_subprototypes_and_invalid_final_entry(self):
         import json
         from http.client import HTTPConnection

@@ -683,7 +683,8 @@ class CouncilEngine:
                 seed_catalog.pop(label, None)
                 if seeds is not None:
                     seed_catalog[label] = seeds
-            weights = intent_idf(self.tokenizer, [text for texts in seed_catalog.values() for text in texts])
+            weights = intent_idf(self.tokenizer, [text for texts in seed_catalog.values() for text in texts],
+                                 [label for label, texts in seed_catalog.items() for text in texts])
             text_vectors = {label: [encode_intent_text(self.model, self.tokenizer, text, weights) for text in texts]
                             for label, texts in seed_catalog.items()}
             registered = []

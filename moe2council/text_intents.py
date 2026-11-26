@@ -22,10 +22,21 @@ def intent_tokens(tokenizer, text):
     return torch.as_tensor(encoded).reshape(-1).tolist()
 
 
-def intent_idf(tokenizer, texts):
+def intent_idf(tokenizer, texts, labels=None):
     documents = [set(intent_tokens(tokenizer, text)) for text in texts]
     counts = Counter(token for document in documents for token in document)
-    return {token: 1. + math.log((1 + len(documents)) / (1 + count)) for token, count in counts.items()}
+    weights = {token: 1. + math.log((1 + len(documents)) / (1 + count)) for token, count in counts.items()}
+    if labels is not None:
+        if len(labels) != len(documents):
+            raise ValueError('Intent labels must align with seed documents')
+        by_label = {}
+        for label, document in zip(labels, documents):
+            by_label.setdefault(label, Counter()).update(document)
+        # Repeated domain cues should survive pooling among unrelated names/numbers.
+        for token, count in counts.items():
+            strongest = max(group[token] for group in by_label.values())
+            weights[token] *= 1. + math.log1p(strongest / (1 + count - strongest))
+    return weights
 
 
 @torch.inference_mode()

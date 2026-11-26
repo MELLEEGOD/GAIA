@@ -107,7 +107,10 @@ def make_engine(model, tokenizer, name, args, capacity):
                 engine.load_checkpoint(path)
             provenance = dict(kind='synthetic_nonzero_factors', rank=16, layers=list(layers),
                               rings=4, sha256=metadata['sha256'], trained_specialists=False)
-        engine.config.min_similarity, engine.config.min_margin = .1, .01
+        if engine.config.min_similarity is None:
+            engine.config.min_similarity = .1
+        if engine.config.min_margin is None:
+            engine.config.min_margin = .01
     return engine, provenance
 
 

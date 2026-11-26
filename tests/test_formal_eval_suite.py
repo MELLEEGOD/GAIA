@@ -102,6 +102,18 @@ class FormalEvaluatorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             suite.load_cases(['gsm8k'], limit=0)
 
+    def test_hardware_runner_preserves_calibrated_checkpoint_thresholds(self):
+        from benchmarks.formal_inference import make_engine
+        model = argparse.Namespace(model=argparse.Namespace(layers=[None]))
+        config = argparse.Namespace(min_similarity=.67, min_margin=.08)
+        engine = argparse.Namespace(backend='native', config=config, load_checkpoint=lambda path: None)
+        state = dict(layout=dict(adapters=[dict(layer=0)], rank=16, scaling=1., trigger_mode='always'),
+                     routing=dict(regions=1))
+        with patch('benchmarks.formal_inference.read_checkpoint', return_value=dict(state=state, sha256='fixture')), \
+             patch('benchmarks.formal_inference.CouncilEngine', return_value=engine):
+            make_engine(model, None, 'gaia_council', argparse.Namespace(checkpoint=Path('fixture')), 32)
+        self.assertEqual((config.min_similarity, config.min_margin), (.67, .08))
+
 
 @unittest.skipUnless(torch.cuda.is_available() and os.getenv('MOE2COUNCIL_TEST_NATIVE') == '1', 'Native CUDA opt-in')
 class NativeFormalInferenceTest(unittest.TestCase):

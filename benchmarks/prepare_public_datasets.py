@@ -175,6 +175,15 @@ def prepare(output, *, offline=False, seed=42):
         for index, row in enumerate(rows)])
     manifest['files']['train/mbpp.jsonl'].update(dataset=repo, revision=revision, split='train',
         source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), source_rows=len(rows))
+    path = download(f'https://huggingface.co/datasets/{repo}/resolve/{revision}/full/validation-00000-of-00001.parquet',
+                    raw / 'mbpp' / 'validation.parquet', offline)
+    rows = pq.read_table(path).to_pylist()
+    save('router_dev/mbpp.jsonl', [dict(id=f'mbpp/validation/{row["task_id"]}',
+        source=dict(dataset=repo, revision=revision, split='validation', index=index),
+        prompt='Implement a Python solution matching these tests. Output only Python code.\n'
+               + row['text'] + '\nTests:\n' + '\n'.join(row['test_list'])) for index, row in enumerate(rows)])
+    manifest['files']['router_dev/mbpp.jsonl'].update(dataset=repo, revision=revision, split='validation',
+        source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), source_rows=len(rows))
     runtime = output / 'ifeval_runtime'
     for filename in ('__init__.py', 'instructions.py', 'instructions_util.py', 'instructions_registry.py', 'evaluation_lib.py'):
         destination = runtime / 'instruction_following_eval' / filename
