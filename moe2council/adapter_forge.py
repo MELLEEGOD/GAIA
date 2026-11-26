@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import random
 import sys
+import subprocess
 from time import perf_counter
 
 import torch
@@ -252,17 +253,18 @@ def training_rows(path):
 
 
 def train_lora(base_model, data, output, rank=16, max_steps=128, max_seconds=600.,
-               max_length=256, seed=42, device='cuda'):
+               max_length=256, seed=42, device='cuda', *, _modular_size=None,
+               _initial_sheet=None, _gate_only=False):
     """Microbatch-one, checkpointed, down_proj-only base-aligned LoRA; no PEFT."""
     if (type(rank) is not int or rank not in RANKS or type(max_steps) is not int or max_steps < 1
             or not math.isfinite(max_seconds) or not 0 < max_seconds <= 3600
             or type(max_length) is not int or not 16 <= max_length <= 1024
             or type(seed) is not int or not 0 <= seed < 2**63 or device not in ('cpu', 'cuda')):
         raise ValueError('Invalid rank, step/time budget, sequence length, seed or device')
-    rows = training_rows(data)
+    rows = modular_training_rows(data) if _modular_size is not None else training_rows(data)
     started = perf_counter()
     torch.manual_seed(seed)
-    limit, external = 6_000_000_000, 0
+    limit, external = (5_650_000_000 if _modular_size is not None else 6_000_000_000), 0
     if device == 'cuda':
         free, total = torch.cuda.mem_get_info()
         limit = min(limit, total)
@@ -298,10 +300,32 @@ def train_lora(base_model, data, output, rank=16, max_steps=128, max_seconds=600
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs=dict(use_reentrant=False))
     wrapped = []
     try:
+        initial = None
+        expert_count = 1
+        if _initial_sheet is not None:
+            from .expert_sheet import ExpertSheet
+            initial = ExpertSheet.load(_initial_sheet, pin_memory=False)
+            expert_count = initial.spec.experts
+            if initial.spec != sheet_spec(model.config, expert_count, _modular_size):
+                raise ValueError('Initial expert sheet does not match the common model')
         for layer in model.model.layers:
-            module = LoRADownProjection(layer.mlp.down_proj, rank)
-            layer.mlp.down_proj = module
+            if _modular_size is None:
+                module = LoRADownProjection(layer.mlp.down_proj, rank)
+                layer.mlp.down_proj = module
+            else:
+                module = TrainableModularFFN(layer.mlp, model.config.hidden_size, _modular_size, expert_count)
+                layer.mlp = module
             wrapped.append((layer, module))
+        if initial is not None:
+            with torch.no_grad():
+                for index, (_, module) in enumerate(wrapped):
+                    for expert in range(expert_count):
+                        for name, value in initial.cell(expert, index).items():
+                            getattr(module, name)[expert].copy_(value)
+        if _gate_only:
+            for _, module in wrapped:
+                for name in ('gate_proj', 'up_proj', 'down_proj'):
+                    getattr(module, name).requires_grad_(False)
         examples, skipped = [], 0
         for row in rows:
             prompt = tokenizer.apply_chat_template([dict(role='user', content=row['prompt'])],
@@ -315,7 +339,8 @@ def train_lora(base_model, data, output, rank=16, max_steps=128, max_seconds=600
         if not examples:
             raise ValueError('No training answers fit the sequence budget')
         random.Random(seed).shuffle(examples)
-        parameters = [factor for _, module in wrapped for factor in (module.a, module.b)]
+        parameters = ([factor for _, module in wrapped for factor in (module.a, module.b)] if _modular_size is None
+                      else [p for _, module in wrapped for p in module.parameters() if p.requires_grad])
         optimizer = torch.optim.AdamW(parameters, lr=1e-4)
         scaler = torch.cuda.amp.GradScaler(enabled=device == 'cuda')
         model.train()
@@ -353,6 +378,21 @@ def train_lora(base_model, data, output, rank=16, max_steps=128, max_seconds=600
         if not losses:
             raise RuntimeError('Wall-clock budget expired before the first training step')
         memory = check_memory()
+        if _modular_size is not None:
+            from .expert_sheet import ExpertSheet
+            sheet = ExpertSheet(sheet_spec(model.config, expert_count, _modular_size), pin_memory=False)
+            for index, (_, module) in enumerate(wrapped):
+                for expert in range(expert_count):
+                    for name, value in sheet.cell(expert, index).items():
+                        source = getattr(module, name)[expert].detach().cpu().half()
+                        if not source.isfinite().all():
+                            raise ValueError('Modular parameters overflow FP16')
+                        value.copy_(source)
+            sheet.save(output)
+            return dict(output=str(output), training=dict(method='gates_only' if _gate_only else 'anchor_residual_swiglu',
+                steps=len(losses), attempted_steps=attempts, losses=losses, seed=seed, microbatch=1,
+                completion_only=True, max_seconds=max_seconds, elapsed_seconds=perf_counter() - started,
+                data_sha256=hashlib.sha256(Path(data).read_bytes()).hexdigest(), memory=memory))
         engine = layout_engine(model.config, rank, list(range(len(wrapped))))
         patches = []
         for index, (_, module) in enumerate(wrapped):
@@ -370,14 +410,127 @@ def train_lora(base_model, data, output, rank=16, max_steps=128, max_seconds=600
             dtype='float16_autocast_fp32_factors' if device == 'cuda' else 'float32', memory=memory))
     finally:
         for layer, module in wrapped:
-            layer.mlp.down_proj = module.base
+            if _modular_size is None:
+                layer.mlp.down_proj = module.base
+            else:
+                layer.mlp = module.anchor
         model.gradient_checkpointing_disable()
         model.config.use_cache = original_cache
+
+
+class TrainableModularFFN(torch.nn.Module):
+    """FP32 trainable residual paired with a frozen common FP16/FP32 anchor."""
+    def __init__(self, anchor, hidden, width, experts=1):
+        super().__init__()
+        self.anchor = anchor
+        self.anchor.requires_grad_(False)
+        device = next(anchor.parameters()).device
+        self.gate_proj = torch.nn.Parameter(torch.randn(experts, width, hidden, device=device) / math.sqrt(hidden))
+        self.up_proj = torch.nn.Parameter(torch.randn(experts, width, hidden, device=device) / math.sqrt(hidden))
+        self.down_proj = torch.nn.Parameter(torch.zeros(experts, hidden, width, device=device))
+        self.router = torch.nn.Parameter(torch.zeros(experts, hidden, device=device))
+        self.scale = hidden ** -.5
+
+    def forward(self, x):
+        f = torch.nn.functional
+        # FP32 parameters retain optimizer precision; autocast owns CUDA compute.
+        value = x.float()
+        output = self.anchor(x)
+        for k in range(self.router.shape[0]):
+            hidden = f.silu(f.linear(value, self.gate_proj[k])) * f.linear(value, self.up_proj[k])
+            gate = torch.sigmoid(f.linear(value, self.router[k].unsqueeze(0)) * self.scale)
+            output = output + (f.linear(hidden, self.down_proj[k]) * gate).to(x.dtype)
+        return output
+
+
+def modular_training_rows(path):
+    path = Path(path).resolve()
+    if any(re.search(r'(^|[_.-])(test|eval|evaluation|dev|validation)([_.-]|$)', part.lower()) for part in path.parts):
+        raise ValueError('Modular training rejects test/eval/dev split paths')
+    with path.open(encoding='utf-8') as stream:
+        rows = [json.loads(line) for line in stream if line.strip()]
+    if not rows:
+        raise ValueError('Training data cannot be empty')
+    for row in rows:
+        source = row.get('source', {})
+        if (source.get('split') != 'train' or not source.get('dataset')
+                or (source.get('dataset') not in ('openai/gsm8k', 'google-research-datasets/mbpp')
+                    and not (source.get('teacher') and source.get('validated') is True))
+                or not isinstance(row.get('prompt'), str) or not row['prompt'].strip()
+                or not isinstance(row.get('answer'), str) or not row['answer'].strip()
+                or (source.get('teacher') and source.get('validated') is not True)):
+            raise ValueError('Use provenance-labelled train rows and validated teacher traces only')
+    return rows
+
+
+def sheet_spec(config, experts, width=256, layout='expert_major'):
+    from .expert_sheet import SheetSpec
+    return SheetSpec(experts, config.hidden_size, width, config.num_hidden_layers, layout)
+
+
+def init_sheet(base_model, output, experts=6, intermediate_size=256, layout='expert_major', seed=42):
+    from .expert_sheet import ExpertSheet
+    sheet = ExpertSheet(sheet_spec(local_config(base_model), experts, intermediate_size, layout), pin_memory=False).initialize(seed)
+    sheet.save(output)
+    return dict(output=str(output), **vars(sheet.spec))
+
+
+def pack_sheet(sources, output, layout='expert_major'):
+    from .expert_sheet import ExpertSheet, SheetSpec
+    sheets = [ExpertSheet.load(source, pin_memory=False) for source in sources]
+    if not sheets:
+        raise ValueError('Provide at least one source expert sheet')
+    first = sheets[0].spec
+    if any((s.spec.hidden_size, s.spec.intermediate_size, s.spec.layers) !=
+           (first.hidden_size, first.intermediate_size, first.layers) for s in sheets):
+        raise ValueError('Expert sheets must share cell dimensions')
+    result = ExpertSheet(SheetSpec(sum(s.spec.experts for s in sheets), first.hidden_size,
+                                  first.intermediate_size, first.layers, layout), pin_memory=False)
+    dest = 0
+    for sheet in sheets:
+        for expert in range(sheet.spec.experts):
+            for layer in range(first.layers):
+                for name, value in result.cell(dest, layer).items():
+                    value.copy_(sheet.cell(expert, layer)[name])
+            dest += 1
+    result.save(output)
+    return dict(output=str(output), **vars(result.spec))
+
+
+def train_modular_expert(base_model, data, output, intermediate_size=256, initial_sheet=None, gate_only=False, **kwargs):
+    if type(intermediate_size) is not int or not 1 <= intermediate_size <= 512:
+        raise ValueError('Use a compact modular width between 1 and 512')
+    if gate_only and initial_sheet is None:
+        raise ValueError('Gate calibration requires an initialized trained expert')
+    return train_lora(base_model, data, output, _modular_size=intermediate_size,
+                      _initial_sheet=initial_sheet, _gate_only=gate_only, **kwargs)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    for command in ('init-sheet', 'pack-sheet', 'train-modular-expert'):
+        child = commands.add_parser(command)
+        child.add_argument('--output', type=Path, required=True)
+        if command == 'pack-sheet':
+            child.add_argument('--sources', type=Path, nargs='+', required=True)
+        else:
+            child.add_argument('--base-model', type=Path, required=True)
+            child.add_argument('--intermediate-size', type=int, default=256)
+            child.add_argument('--seed', type=int, default=42)
+        if command in ('init-sheet', 'pack-sheet'):
+            child.add_argument('--layout', choices=('expert_major', 'layer_major'), default='expert_major')
+        if command == 'init-sheet':
+            child.add_argument('--experts', type=int, default=6)
+        if command == 'train-modular-expert':
+            child.add_argument('--data', type=Path, required=True)
+            child.add_argument('--max-steps', type=int, default=128)
+            child.add_argument('--max-seconds', type=float, default=600.)
+            child.add_argument('--max-length', type=int, default=256)
+            child.add_argument('--device', choices=('cpu', 'cuda'), default='cuda')
+            child.add_argument('--initial-sheet', type=Path)
+            child.add_argument('--gate-only', action='store_true')
+            child.add_argument('--_worker', action='store_true', help=argparse.SUPPRESS)
     for command in ("import-peft", "extract-svd"):
         child = commands.add_parser(command)
         child.add_argument("--base-model", type=Path, required=True)
@@ -405,6 +558,17 @@ def main(argv=None):
     child.add_argument("--base-model", type=Path)
     args = vars(parser.parse_args(argv))
     command = args.pop("command")
+    if command == 'train-modular-expert' and not args.pop('_worker'):
+        # A process deadline also bounds loading and a single slow CUDA step.
+        if not math.isfinite(args['max_seconds']) or not 0 < args['max_seconds'] <= 3600:
+            parser.error('Use a wall-clock budget in (0, 3600] seconds')
+        original = list(sys.argv[1:] if argv is None else argv)
+        try:
+            result = subprocess.run([sys.executable, '-m', 'moe2council.adapter_forge', *original, '--_worker'],
+                                    timeout=args['max_seconds'], check=False)
+        except subprocess.TimeoutExpired:
+            parser.exit(1, 'Modular training reached its strict process wall-clock deadline\n')
+        return result.returncode
     if command == "pack-council":
         bundles = {}
         for value in args.pop("bundle"):
@@ -416,7 +580,9 @@ def main(argv=None):
         args["bundles"] = bundles
         args["intents"] = json.loads(args["intents"].read_text(encoding="utf-8")) if args["intents"] else []
     result = {"import-peft": import_peft, "extract-svd": extract_svd,
-              "pack-council": pack_council, 'train-lora': train_lora}[command](**args)
+              "pack-council": pack_council, 'train-lora': train_lora,
+              'init-sheet': init_sheet, 'pack-sheet': pack_sheet,
+              'train-modular-expert': train_modular_expert}[command](**args)
     print(json.dumps(result, indent=2, allow_nan=False))
     return 0
 
