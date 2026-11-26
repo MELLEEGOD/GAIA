@@ -197,9 +197,10 @@ class HostStatePool:
         for adapter, trigger in zip(kernel.adapters, snapshot.triggers):
             adapter.set_trigger(trigger)
         if snapshot.has_logits:
-            if kernel._intent_decode_logits is not None:
-                kernel._intent_decode_logits.copy_(logits, non_blocking=self.pinned)
-                kernel.last_decode_logits = kernel._intent_decode_logits
+            target = kernel._intent_decode_logits if kernel._intent_decode_logits is not None else kernel._logit_buffer
+            if target is not None:
+                target.copy_(logits, non_blocking=self.pinned)
+                kernel.last_decode_logits = target
             else:
                 kernel.last_decode_logits = logits.clone()
         if snapshot.graph_input is not None:
@@ -296,6 +297,9 @@ class SessionCacheManager:
             with kernel:
                 if self.engine.backend == "native":
                     kernel.prepare_decode_graphs(staged=True)
+                else:
+                    kernel._logit_buffer = torch.empty((1, kernel.model.config.vocab_size),
+                        dtype=kernel.model.lm_head.weight.dtype, device=self.engine.device)
             kernel.reset_session_state()
             if self.pool is None:
                 self.pool = HostStatePool(kernel, self.engine.config.max_host_bytes,
@@ -351,8 +355,7 @@ class SessionCacheManager:
                 output = kernel.model(input_ids=input_ids[:, :len(prefix)], use_cache=True,
                                       past_key_values=kernel.cache,
                                       cache_position=kernel.cache.step_positions(len(prefix)), num_logits_to_keep=1)
-                kernel.last_decode_logits = output.logits[:, -1]
-                kernel.last_was_graph = False
+                kernel.retain_logits(output.logits[:, -1])
             while len(self.prefixes) >= PREFIX_ENTRIES:
                 self._drop_prefix()
             if self.pool.frames:

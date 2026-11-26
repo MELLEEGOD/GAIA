@@ -27,6 +27,7 @@ from .sampling import SamplingConfig, StopBuffer, stopped_text, validate_stop
 from .http_observability import DASHBOARD, ServerMetrics
 from .council_runtime import CouncilEngine, CouncilEngineConfig, GenerationRequest
 from .tool_calls import ToolPlan, ToolCallStream
+from .speculative import lookup_status
 
 logger = logging.getLogger(__name__)
 MAX_BODY_BYTES = 8 * 1024 * 1024
@@ -160,6 +161,7 @@ class CouncilHTTPServer(ThreadingHTTPServer):
                     active_sessions=list(engine._sessions), generating=self.generation_lock.locked(),
                     session_rings={key: value.get("ring_id") for key, value in engine._sessions.items()},
                     session_cache=engine.session_cache.status(),
+                    speculative=lookup_status(engine.speculative_stats),
                     queue=dict(depth=len(self.queue), max_queue=self.max_queue, timeout_seconds=self.queue_timeout),
                     resident_rings=rings, leased_rings=engine.control_plane._slab_registry.live_ring_ids(),
                     slab_utilization=dict(leased_pages=len(engine.control_plane._slab_registry),
@@ -350,6 +352,8 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
         extra = body.get("extra_body", {})
         if not isinstance(extra, dict):
             raise ValueError("extra_body must be an object")
+        lookup_args = {name: body.get(name, extra.get(name)) for name in ('speculative_lookup', 'speculative_k')}
+        engine._lookup_options(GenerationRequest(**lookup_args))
         intent = self.headers.get("X-Council-Intent", body.get("intent", extra.get("intent")))
         intent_args = {}
         if isinstance(intent, str):
@@ -373,13 +377,13 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
         self.server.metrics.increment("requests")
         self.server.admit(self._disconnected)
         try:
-            future = self.server.inference_worker.submit(self._generate_chat, body, messages, count, intent_args, persistent, received, plan)
+            future = self.server.inference_worker.submit(self._generate_chat, body, messages, count, intent_args, persistent, received, plan, lookup_args)
         except BaseException:
             self.server.finish_generation()
             raise
         future.result()
 
-    def _generate_chat(self, body, messages, count, intent_args, persistent, received, plan):
+    def _generate_chat(self, body, messages, count, intent_args, persistent, received, plan, lookup_args):
         # A stable inference thread also owns reusable CUDA/cuBLAS workspaces.
         engine = self.server.engine
         session_id = persistent or "http-" + uuid4().hex
@@ -418,7 +422,7 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
                                         **intent_args, **{name: body[name] for name in SamplingConfig.__dataclass_fields__ if name in body},
                                         stop=body.get("stop"), shared_prefix=shared,
                                         response_format=plan.response_format() if plan.forced else body.get('response_format'),
-                                        prompt_cache_key=body.get("prompt_cache_key"))
+                                        prompt_cache_key=body.get("prompt_cache_key"), **lookup_args)
             completion_id, created = "chatcmpl-" + uuid4().hex, int(time.time())
             tokens = []
             # With constrained content, auto may return JSON; required/named tools own their argument constraint.
@@ -609,6 +613,8 @@ def main(argv=None):
     parser.add_argument("--max-offloaded-sessions", type=int, default=8)
     parser.add_argument("--max-host-bytes", type=int, default=256 * 1024 * 1024)
     parser.add_argument("--kv-offload-dtype", choices=("fp16", "int8"), default="fp16")
+    parser.add_argument("--speculative-lookup", action="store_true", help="Verify prompt-lookup drafts in the existing KV slot")
+    parser.add_argument("--speculative-k", type=int, default=4)
     parser.add_argument("--max-queue", type=int, default=8)
     parser.add_argument("--queue-timeout", type=float, default=30.0)
     parser.add_argument("--checkpoint-dir", type=Path, help="Sandbox directory for HTTP checkpoint controls")
@@ -636,6 +642,7 @@ def main(argv=None):
         max_active_sessions=args.max_active_sessions, max_offloaded_sessions=args.max_offloaded_sessions,
         max_host_bytes=args.max_host_bytes,
         kv_offload_dtype=args.kv_offload_dtype,
+        speculative_lookup=args.speculative_lookup, speculative_k=args.speculative_k,
         device=args.device, backend=args.backend, trigger_mode="always",
         eos_token_ids=() if eos is None else tuple(eos) if isinstance(eos, list) else (eos,)))
     if args.checkpoint is not None:

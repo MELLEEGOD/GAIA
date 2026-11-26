@@ -227,6 +227,31 @@ with auto constrains content; forced tools own their argument grammar. Logical
 session reuse still requires exact templated prefixes, so a changed representation
 may cause a safe full-transcript prefill.
 
+## Prompt-lookup verification
+
+`speculative.py` searches 2..4-token suffixes in the bounded prompt/session
+history. It proposes up to `speculative_k` (1..8) known continuation tokens. A
+single target forward processes the current input plus draft inputs in the same
+regional KV slot. Each actual target draw accepts an equal draft or rejects it;
+on rejection that same draw is the correction token. This preserves the target
+distribution without consuming RNG for unused rows. Penalties, JSON constraints,
+logprobs and seeded sampling use the existing sequential sampler.
+
+The native opt-in path captures verification shapes in the existing graph pool
+and KV storage, with dynamic positions and full-capacity causal masks. The
+default one-token graph identity is unchanged. Shape setup uses unused tail rows,
+restores live state, and is excluded from steady-state throughput. Temporary
+target activations and bounded graph/logit buffers still consume memory; this is
+not a claim that batching has no workspace cost. CPU uses ordinary target batches.
+Page/trigger boundaries limit batches; missing matches and uncaptured short native
+shapes fall back to the one-token graph. No draft weights or second KV slot exist.
+
+Unaccepted KV/context rows are zeroed and lengths/handoffs rewound on rejection,
+EOS, cancellation or close, on the owner compute stream. A weights revision change
+between streamed deliveries discards the remaining verified rows before continuing.
+The generation lock prevents another request from observing private future rows.
+Counters include all target steps in enabled requests, including fallback/prefill.
+
 ## Text routing and checkpoint transactions
 
 Text routing mean-pools selected rows of the existing token embedding table on CPU,

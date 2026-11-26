@@ -190,6 +190,18 @@ class ToolHTTPTest(unittest.TestCase):
             body.update(update)
             self.assertEqual(self.post(body)[0], 400)
 
+    def test_speculative_http_controls_and_tool_schema(self):
+        body = self.body(tool_choice='required', speculative_lookup=True, speculative_k=4)
+        status, result = self.post(body)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result['choices'][0]['finish_reason'], 'tool_calls')
+        self.assertGreater(self.engine.speculative_stats['target_steps'], 0)
+        nested = self.body(tool_choice='required', extra_body=dict(speculative_lookup=True, speculative_k=2))
+        self.assertEqual(self.post(nested)[0], 200)
+        for options in (dict(speculative_lookup='true'), dict(speculative_k=0)):
+            body.update(options)
+            self.assertEqual(self.post(body)[0], 400)
+
 
 @unittest.skipUnless(torch.cuda.is_available() and os.getenv('MOE2COUNCIL_TEST_NATIVE') == '1'
                      and os.getenv('MOE2COUNCIL_TEST_REAL_WEIGHTS') == '1', 'Cached real-weight native CUDA opt-in')

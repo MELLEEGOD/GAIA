@@ -376,6 +376,7 @@ class LiveRankOneProjection(nn.Module):
         if dynamic:
             if not isinstance(position, torch.Tensor):
                 position = torch.arange(position, position + hidden.shape[1], device=hidden.device).view(1, -1, 1)
+            position = position.view(1, -1, 1)
             trigger = self._trigger_value
             cond = position >= trigger if self.trigger_mode == "ge" else position <= trigger if self.trigger_mode == "le" else position == trigger
             return torch.where(cond & self._trigger_enabled, base_out + delta, base_out)
@@ -487,6 +488,8 @@ class RegionalQwenKernel:
         self._decode_logits = []
         self._intent_decode_logits = None
         self.last_decode_logits = None
+        self._logit_buffer = None
+        self._lookup_graphs = {}
         self.last_was_graph = False
         self._managed_staging = False
         self._graph_input = self._graph_pos = None
@@ -694,6 +697,72 @@ class RegionalQwenKernel:
             native.graph_restore(before)
             native.graph_ring(0)
 
+    @torch.inference_mode()
+    def prepare_lookup_graph(self, count):
+        """Capture an opt-in verification shape using the same KV and graph pool."""
+        if (count in self._lookup_graphs or count < 2 or not self._managed_staging
+                or count > self.page_size or self.cache.get_seq_length() > self.cache.capacity - count):
+            return
+        native = self.cache._native
+        state = native.state()
+        length = self.cache.get_seq_length()
+        saved_logits = self.last_decode_logits.cpu().clone() if self.last_decode_logits is not None else None
+        was_graph = self.last_was_graph
+        inputs = torch.zeros((1, count), device=self.context.device, dtype=torch.long)
+        positions = self.cache.positions[-count:].clone()
+        logits = torch.empty((1, count, self.model.config.vocab_size),
+                             device=self.context.device, dtype=self.model.lm_head.weight.dtype)
+        def forward():
+            mask = (self.cache.positions.view(1, -1) > positions.view(-1, 1)).to(self.context.dtype)
+            mask = mask.view(1, 1, count, -1) * torch.finfo(self.context.dtype).min
+            result = self.model(input_ids=inputs, cache_position=positions, attention_mask=mask,
+                past_key_values=self.cache, use_cache=True, num_logits_to_keep=count)
+            logits.copy_(result.logits)
+        self.cache._graph_position = positions
+        try:
+            for (_, _, _, adapter), page in zip(self.live_replacements, self._intent_decode_pages):
+                offset = adapter.offset
+                adapter.offset = 0
+                adapter.set_page(page)
+                adapter.offset = offset
+            native.graph_ring(0)
+            for _ in range(2):
+                forward()
+            graph = torch.cuda.CUDAGraph()
+            # All graph I/O stays live; only sequential temporary workspaces share the pool.
+            with torch.cuda.graph(graph, pool=self._intent_decode_graph[0].pool(),
+                                  stream=torch.cuda.current_stream(self.context.device)):
+                forward()
+            self._lookup_graphs[count] = (graph, inputs, positions, logits)
+        finally:
+            self.cache._graph_position = None
+            self.truncate(length)
+            native.restore_state(state)
+            for adapter in self.adapters:
+                adapter.set_ring(0 if self.intent_ring is None else self.intent_ring)
+            if saved_logits is not None:
+                self.retain_logits(saved_logits)
+            self.last_was_graph = was_graph
+
+    def replay_lookup(self, current):
+        count = current.shape[1]
+        graph, inputs, positions, logits = self._lookup_graphs[count]
+        start = self.cache.get_seq_length()
+        if start + count > self.cache.capacity or start // self.page_size != (start + count - 1) // self.page_size:
+            raise ValueError('Lookup graph must remain within one token page')
+        ring = (start // self.page_size) % self.regions if self.intent_ring is None else self.intent_ring
+        self._record_handoff(start, ring, 'token_page_boundary' if self.intent_ring is None else 'intent_selection')
+        for (_, _, _, adapter), target in zip(self.live_replacements, self._intent_decode_pages):
+            source = getattr(adapter.pages[ring], 'tensor_view', adapter.pages[ring])
+            target.copy_(source[adapter.offset:adapter.offset + adapter.numel_required])
+        inputs.copy_(current)
+        positions.copy_(self.cache.positions[start:start + count])
+        graph.replay()
+        self.cache._native.graph_commit(start, count)
+        self.cache.lengths = [start + count] * len(self.cache.lengths)
+        self.cache.update_calls += len(self.cache.lengths)
+        return logits
+
     def replay_decode(self, current):
         position = self.cache.get_seq_length()
         if position >= self.cache.capacity:
@@ -721,6 +790,34 @@ class RegionalQwenKernel:
         return token
 
     @torch.inference_mode()
+    def retain_logits(self, logits):
+        """Retain one row without keeping an eager batched output allocation alive."""
+        target = self._intent_decode_logits if self._intent_decode_logits is not None else self._logit_buffer
+        if target is not None:
+            target.copy_(logits)
+            self.last_decode_logits = target
+        else:
+            self.last_decode_logits = logits
+        self.last_was_graph = False
+
+    @torch.inference_mode()
+    def truncate(self, length):
+        """Discard unaccepted target rows in the existing slot on its owner stream."""
+        if type(length) is not int or not 0 <= length <= min(self.cache.lengths):
+            raise ValueError('Invalid cache rewind')
+        if self.cache._native is not None:
+            self.cache._native.truncate(length)
+        else:
+            for layer in range(len(self.cache.keys)):
+                for kind in (0, 1):
+                    self.cache.bank_view(layer, kind)[:, length:].zero_()
+            self.context.storage().view(-1, self.model.config.hidden_size)[length:].zero_()
+        self.cache.lengths = [length] * len(self.cache.lengths)
+        self.position = max(0, length - 1)
+        self.handoffs[:] = [row for row in self.handoffs if row['token_position'] < length]
+        self.active_ring = self.handoffs[-1]['active_ring'] if self.handoffs else None
+
+    @torch.inference_mode()
     def reset_session_state(self):
         self.cache.clear()
         self.context.storage().zero_()
@@ -729,9 +826,13 @@ class RegionalQwenKernel:
         self.projection_calls = 0
         self.last_decode_logits = None
         self.last_was_graph = False
-        for tensor in (self._graph_input, self._graph_pos, self._intent_decode_logits):
+        for tensor in (self._graph_input, self._graph_pos, self._intent_decode_logits, self._logit_buffer):
             if tensor is not None:
                 tensor.zero_()
+        for _, inputs, positions, logits in self._lookup_graphs.values():
+            inputs.zero_()
+            positions.zero_()
+            logits.zero_()
         if self.decode_graphs is not None:
             for _, token in self.decode_graphs:
                 token.zero_()
@@ -907,7 +1008,8 @@ class LiveAdaptedQwenKernel(RegionalQwenKernel):
 
 @torch.inference_mode()
 def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=(), sampling=None, sampling_history=(),
-                    constraint=None, vocabulary=None, logprob_records=None):
+                    constraint=None, vocabulary=None, logprob_records=None, speculative_lookup=False,
+                    speculative_k=4, speculative_stats=None, revision=lambda: 0):
     """Full prefill followed by one-token autoregressive forwards using slab KV."""
     if (input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1
             or input_ids.dtype != torch.long or type(max_new_tokens) is not int or max_new_tokens < 1):
@@ -916,10 +1018,12 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
     if kernel is not None and start_pos + input_ids.shape[1] + max_new_tokens > kernel.cache.capacity:
         raise ValueError("Prompt plus generation exceeds the cache capacity")
     sampling = sampling or SamplingConfig()
-    if constraint is not None or sampling.logprobs:
+    if constraint is not None or sampling.logprobs or speculative_lookup:
         return list(greedy_generate_stream(model, input_ids, kernel=kernel, max_new_tokens=max_new_tokens,
             eos_token_ids=eos_token_ids, sampling=sampling, sampling_history=sampling_history,
-            constraint=constraint, vocabulary=vocabulary, logprob_records=logprob_records))
+            constraint=constraint, vocabulary=vocabulary, logprob_records=logprob_records,
+            speculative_lookup=speculative_lookup, speculative_k=speculative_k,
+            speculative_stats=speculative_stats, revision=revision))
     sampler = TokenSampler(sampling, input_ids, model.config.vocab_size, sampling_history) if sampling.needs_sampler else None
     tokens, current = [], input_ids
     past = None
@@ -940,8 +1044,7 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
             if kernel is None:
                 past = output.past_key_values
             else:
-                kernel.last_decode_logits = output.logits[:, -1]
-                kernel.last_was_graph = False
+                kernel.retain_logits(output.logits[:, -1])
             token = output.logits[:, -1].argmax(-1) if sampler is None else sampler(output.logits[:, -1])
             del output
         if graph_decode:
@@ -965,7 +1068,8 @@ def greedy_generate(model, input_ids, kernel=None, *, max_new_tokens=64, eos_tok
 
 @torch.inference_mode()
 def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, eos_token_ids=(), sampling=None, sampling_history=(),
-                           constraint=None, vocabulary=None, logprob_records=None):
+                           constraint=None, vocabulary=None, logprob_records=None, speculative_lookup=False,
+                           speculative_k=4, speculative_stats=None, revision=lambda: 0):
     """Streaming full prefill followed by one-token autoregressive forwards yielding token IDs."""
     if (input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1
             or input_ids.dtype != torch.long or type(max_new_tokens) is not int or max_new_tokens < 1):
@@ -973,6 +1077,13 @@ def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, 
     start_pos = kernel.cache.get_seq_length() if kernel is not None else 0
     if kernel is not None and start_pos + input_ids.shape[1] + max_new_tokens > kernel.cache.capacity:
         raise ValueError("Prompt plus generation exceeds the cache capacity")
+    if speculative_lookup:
+        from .speculative import lookup_generate_stream
+        yield from lookup_generate_stream(model, input_ids, kernel, max_new_tokens=max_new_tokens,
+            eos_token_ids=eos_token_ids, sampling=sampling, sampling_history=sampling_history,
+            constraint=constraint, vocabulary=vocabulary, logprob_records=logprob_records,
+            k=speculative_k, stats=speculative_stats, revision=revision)
+        return
     sampling = sampling or SamplingConfig()
     sampler = (TokenSampler(sampling, input_ids, model.config.vocab_size, sampling_history,
         constraint=constraint, vocabulary=vocabulary, records=logprob_records)
@@ -993,8 +1104,7 @@ def greedy_generate_stream(model, input_ids, kernel=None, *, max_new_tokens=64, 
             if kernel is None:
                 past = output.past_key_values
             else:
-                kernel.last_decode_logits = output.logits[:, -1]
-                kernel.last_was_graph = False
+                kernel.retain_logits(output.logits[:, -1])
             token = output.logits[:, -1].argmax(-1) if sampler is None else sampler(output.logits[:, -1], remaining=max_new_tokens - step)
             del output
         value = int(token.item())

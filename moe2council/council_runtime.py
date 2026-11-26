@@ -69,6 +69,8 @@ class CouncilEngineConfig:
     max_offloaded_sessions: int = 8
     max_host_bytes: int = 256 * 1024 * 1024
     kv_offload_dtype: str = "fp16"
+    speculative_lookup: bool = False
+    speculative_k: int = 4
 
 
 @dataclass
@@ -102,6 +104,8 @@ class GenerationRequest:
     finish_reason: Optional[str] = field(default=None, init=False)
     shared_prefix: Sequence[int] = ()
     prompt_cache_key: Optional[str] = None
+    speculative_lookup: Optional[bool] = None
+    speculative_k: Optional[int] = None
     cached_tokens: int = field(default=0, init=False)
 
 
@@ -157,6 +161,9 @@ class CouncilEngine:
         self._request_ring = None
         self._publication_epoch = 0
         self._weights_revision = 0
+        from .speculative import validate_lookup
+        validate_lookup(self.config.speculative_lookup, self.config.speculative_k)
+        self.speculative_stats = dict(drafted=0, accepted=0, target_steps=0, generated=0)
         self._patch_count = 0
         self._token_vocabulary = None
         if self.config.kv_offload_dtype not in ("fp16", "int8"):
@@ -822,6 +829,7 @@ class CouncilEngine:
             gc.collect()
 
     def _prepare_request(self, request):
+        self._lookup_options(request)
         sampling = SamplingConfig.from_request(request)
         if any(token >= self.model.config.vocab_size for token in sampling.logit_bias or {}):
             raise ValueError('logit_bias token ID is outside the model vocabulary')
@@ -879,6 +887,14 @@ class CouncilEngine:
         request.cached_tokens = 0
         return input_ids.to(self.device), max_new_tokens, eos
 
+    def _lookup_options(self, request):
+        from .speculative import validate_lookup
+        enabled = self.config.speculative_lookup if request.speculative_lookup is None else request.speculative_lookup
+        k = self.config.speculative_k if request.speculative_k is None else request.speculative_k
+        validate_lookup(enabled, k)
+        return dict(speculative_lookup=enabled, speculative_k=k, speculative_stats=self.speculative_stats,
+                    revision=lambda: self._weights_revision)
+
     def generate_stream(self, request: GenerationRequest) -> Iterator[int]:
         """Execute a streaming council generation request yielding token IDs."""
         def _stream_generator():
@@ -916,6 +932,7 @@ class CouncilEngine:
                             self.model, input_ids, kernel=kernel,
                             max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history,
                             constraint=request._constraint, vocabulary=self._token_vocabulary, logprob_records=request.logprob_records,
+                            **self._lookup_options(request),
                         )
                         request.finish_reason = "length"
                         while True:
@@ -930,7 +947,8 @@ class CouncilEngine:
                                 request.finish_reason = "stop"
                             yield token
                             if stop_hit:
-                                tokens.close()
+                                with self.compute_stream_context():
+                                    tokens.close()
                                 break
 
                         with self.compute_stream_context():
@@ -944,7 +962,8 @@ class CouncilEngine:
                             self.control_plane.route(transitions, region_probabilities=region_probs)
                 finally:
                     if tokens is not None:
-                        tokens.close()
+                        with self.compute_stream_context():
+                            tokens.close()
                     self._active_kernel = None
                     self.control_plane.end_request()
                     if is_persistent and request.session_id in self._sessions:
@@ -1007,7 +1026,8 @@ class CouncilEngine:
                         gen_tokens = []
                         iterator = greedy_generate_stream(self.model, input_ids, kernel=kernel,
                             max_new_tokens=max_new_tokens, eos_token_ids=eos, sampling=SamplingConfig.from_request(request), sampling_history=sampling_history,
-                            constraint=request._constraint, vocabulary=self._token_vocabulary, logprob_records=request.logprob_records)
+                            constraint=request._constraint, vocabulary=self._token_vocabulary, logprob_records=request.logprob_records,
+                            **self._lookup_options(request))
                         try:
                             for token in iterator:
                                 gen_tokens.append(token)
@@ -1025,6 +1045,7 @@ class CouncilEngine:
                             sampling=SamplingConfig.from_request(request),
                             sampling_history=sampling_history,
                             constraint=request._constraint, vocabulary=self._token_vocabulary, logprob_records=request.logprob_records,
+                            **self._lookup_options(request),
                         )
                     try:
                         ver_metrics = kernel.verify()

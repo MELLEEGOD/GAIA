@@ -42,6 +42,8 @@ class ServerMetrics:
                       host_compression_ratio=cache["host_compression_ratio"], host_saved_bytes=cache["host_saved_bytes"],
                       leased_rings=len(status["leased_rings"]), decode_tokens_per_second=rate)
         gauges.update({"vram_" + name + "_bytes": value for name, value in status["vram_bytes"].items()})
+        speculative = status.get('speculative', {})
+        gauges.update({'speculative_' + name: speculative[name] for name in ('acceptance_rate', 'tokens_per_step') if name in speculative})
         for name, value in gauges.items():
             metric = "council_" + name
             rows.extend((f"# TYPE {metric} gauge", f"{metric} {value}"))
@@ -50,6 +52,10 @@ class ServerMetrics:
                                 kv_reloads=cache["reloads"], nrem_patches=patch_count).items():
             metric = "council_" + name + "_total"
             rows.extend((f"# TYPE {metric} counter", f"{metric} {value}"))
+        for name in ('drafted', 'accepted', 'generated', 'target_steps'):
+            if name in speculative:
+                metric = 'council_speculative_' + name + '_total'
+                rows.extend((f'# TYPE {metric} counter', f'{metric} {speculative[name]}'))
         return "\n".join(rows) + "\n"
 
 

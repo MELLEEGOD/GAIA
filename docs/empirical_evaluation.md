@@ -8,6 +8,35 @@ Qwen2.5-1.5B-Instruct, plus explicitly identified synthetic projection probes.
 
 ## Workloads and proof
 
+### v4 prompt-lookup qualification
+
+On two warmed 96-token copy workloads (repetitive Greek-letter text and Python
+`print` source with repeated lines), ordinary/speculative median rates were
+61.19/190.62 and 60.34/174.17 tok/s respectively. Two balanced AB/BA rounds
+measured an aggregate median speedup of 2.996x, 100% acceptance of the 360
+proposed tokens, and 3.368 generated tokens per target step including prefill and
+fallback. Tokens matched ordinary greedy decode exactly. Default graph identity
+and storage pointers stayed fixed; repeated close cycles had zero raw allocated,
+reserved and device-used drift. Tracked owned peak was 5,433,037,824 bytes, below
+the device ceiling. Setup/capture and model loading are excluded from these rates.
+
+These deliberately high-copy prompts do not establish a general speedup. The
+first eager-batch implementation reached only 0.963x across a text prompt and a
+low-acceptance function-copy prompt. Native verification now uses an additional
+opt-in graph shape in the existing KV/graph pool; unmatched short shapes use the
+one-token graph. Low acceptance can still cost throughput. FP16 batch arithmetic
+can differ from single-token arithmetic; tests establish exact token parity on
+the measured workloads, rather than universal bit-identical logits.
+
+CPU discovery passed 268 tests (99 skipped), native discovery 351 (14 skipped),
+followed by seven focused native passes on the final rewind implementation.
+Focused native checks cover accepted/rejected seeded target draws, penalties,
+logprobs, JSON completion, EOS, cancellation, private-tail cleanup and revision
+changes between deliveries, draft lengths 2/4/8 and partially failed forwards.
+Sustained serving/cold/decode passed with raw zero drift; default Graph/NREM
+median rates were 63.25/63.29 tok/s with zero missed deadlines. This is milestone
+evidence; full v4 signoff is pending.
+
 ### v4 tool-calling qualification
 
 CPU socket tests cover forced and automatic calls, incremental argument assembly,

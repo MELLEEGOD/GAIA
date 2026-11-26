@@ -165,6 +165,16 @@ The older scripted demo remains available as `moe2council-serve` or
 
 ## Runtime and library API
 
+Prompt lookup is opt-in: start the server with `--speculative-lookup
+--speculative-k 4`, or set `speculative_lookup: true` and `speculative_k: 4` on a
+chat request (`extra_body` is also accepted). Library requests/configs use the same
+names; a request can override the server default. Draft length is bounded to 1..8.
+The engine searches prompt/history suffixes and verifies drafts with the target
+model in its existing KV slot. No draft model or second attention slot is loaded.
+Status/metrics expose accepted/drafted counts, acceptance rate and tokens per step.
+Copy-heavy prompts can benefit; low acceptance can be slower, so ordinary decode
+remains the default. See the empirical evaluation for qualified workloads.
+
 - The native allocator reserves **2,000,000,000 device bytes**, outside PyTorch's
   allocator. Default 64 MiB pages provide 29 stable-address leases, scrubbed before reuse.
 - Intent selection chooses adapter ownership independently of chronological KV
