@@ -70,7 +70,7 @@ class CheckpointTest(unittest.TestCase):
         return result.tokens, captured[-1]
 
     def test_rank_four_eight_restart_preserves_payload_catalog_versions_and_logits(self):
-        for rank in (4, 8):
+        for rank in (4, 8, 16):
             with self.subTest(rank=rank):
                 engine = self.engine(rank)
                 engine.register_intent_text("known", ["tok_1", "tok_2"], ring_id=0)

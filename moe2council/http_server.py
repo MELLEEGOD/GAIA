@@ -624,7 +624,7 @@ def main(argv=None):
     parser.add_argument("--queue-timeout", type=float, default=30.0)
     parser.add_argument("--checkpoint-dir", type=Path, help="Sandbox directory for HTTP checkpoint controls")
     parser.add_argument("--checkpoint", type=Path, help="Preload an adapter or council checkpoint before listening")
-    parser.add_argument("--rank", type=int, choices=(1, 4, 8), default=1)
+    parser.add_argument("--rank", type=int, choices=(1, 4, 8, 16), default=1)
     parser.add_argument("--target-layers", type=int, nargs="+", default=[-1])
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:

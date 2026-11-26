@@ -54,7 +54,7 @@ class FeedbackTest(unittest.TestCase):
         gc.collect()
 
     def test_feedback_actual_half_norm_and_exact_rollback_ranks(self):
-        for rank in (1, 4, 8):
+        for rank in (1, 4, 8, 16):
             engine = self.engine if rank == 4 else self.make_engine(rank)
             try:
                 baseline = engine.adapter_history.get(0)['id']

@@ -1,0 +1,315 @@
+{
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "gpu": "NVIDIA GeForce RTX 2060",
+  "ranks": {
+    "16": {
+      "runs": [
+        {
+          "trial": 1,
+          "mode": "graph",
+          "returned_tokens": 64,
+          "tokens_per_second": 58.35272801696335,
+          "ttft_ms": 69.18459999724291,
+          "latency_ms": {
+            "p50": 16.14036750793457,
+            "p90": 16.78514881134033,
+            "p95": 16.826387310028075,
+            "p99": 17.404581241607666,
+            "max": 17.677919387817383
+          },
+          "client_latency_ms": {
+            "p50": 16.14779999363236,
+            "p90": 16.800559998955578,
+            "p95": 17.017139997915365,
+            "p99": 17.506750011234544,
+            "max": 17.653999995673075
+          },
+          "publications": 0,
+          "same_graph": true,
+          "final_logits_repeat_exact": true,
+          "alternative_logits_delta_l2": 3.3666505813598633,
+          "drift_after_close": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "strict_zero_drift": true
+        },
+        {
+          "trial": 1,
+          "mode": "nrem",
+          "returned_tokens": 64,
+          "tokens_per_second": 56.238556223199765,
+          "ttft_ms": 75.07789999363013,
+          "latency_ms": {
+            "p50": 16.712624549865723,
+            "p90": 17.686732482910156,
+            "p95": 17.82936849594116,
+            "p99": 18.01019790649414,
+            "max": 18.047168731689453
+          },
+          "client_latency_ms": {
+            "p50": 16.739499988034368,
+            "p90": 17.712019971804693,
+            "p95": 17.839960000128485,
+            "p99": 18.050348000833765,
+            "max": 18.05939999758266
+          },
+          "publications": 6,
+          "same_graph": true,
+          "final_logits_repeat_exact": true,
+          "alternative_logits_delta_l2": 3.132059097290039,
+          "drift_after_close": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "strict_zero_drift": true
+        },
+        {
+          "trial": 2,
+          "mode": "nrem",
+          "returned_tokens": 64,
+          "tokens_per_second": 56.939071189425334,
+          "ttft_ms": 59.11000000196509,
+          "latency_ms": {
+            "p50": 16.458016395568848,
+            "p90": 18.292419624328613,
+            "p95": 18.46126022338867,
+            "p99": 19.65875835418701,
+            "max": 19.883647918701172
+          },
+          "client_latency_ms": {
+            "p50": 16.46790001541376,
+            "p90": 18.282940017525107,
+            "p95": 18.427109986077994,
+            "p99": 19.637310007819906,
+            "max": 19.863299996359274
+          },
+          "publications": 6,
+          "same_graph": true,
+          "final_logits_repeat_exact": true,
+          "alternative_logits_delta_l2": 3.911661386489868,
+          "drift_after_close": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "strict_zero_drift": true
+        },
+        {
+          "trial": 2,
+          "mode": "graph",
+          "returned_tokens": 64,
+          "tokens_per_second": 58.28175549637584,
+          "ttft_ms": 56.6582000174094,
+          "latency_ms": {
+            "p50": 16.411919593811035,
+            "p90": 17.09546527862549,
+            "p95": 17.30561285018921,
+            "p99": 17.631192359924317,
+            "max": 17.93814468383789
+          },
+          "client_latency_ms": {
+            "p50": 16.410600015660748,
+            "p90": 17.071399989072233,
+            "p95": 17.277209981693886,
+            "p99": 17.59783399407752,
+            "max": 17.88569998461753
+          },
+          "publications": 0,
+          "same_graph": true,
+          "final_logits_repeat_exact": true,
+          "alternative_logits_delta_l2": 3.3666505813598633,
+          "drift_after_close": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "strict_zero_drift": true
+        },
+        {
+          "trial": 3,
+          "mode": "graph",
+          "returned_tokens": 64,
+          "tokens_per_second": 57.45474406489453,
+          "ttft_ms": 76.84659998631105,
+          "latency_ms": {
+            "p50": 16.232144355773926,
+            "p90": 17.0333984375,
+            "p95": 17.22941493988037,
+            "p99": 18.430936546325682,
+            "max": 18.52351951599121
+          },
+          "client_latency_ms": {
+            "p50": 16.246799990767613,
+            "p90": 17.145019996678457,
+            "p95": 17.280929995467886,
+            "p99": 18.368546005222015,
+            "max": 18.48430000245571
+          },
+          "publications": 0,
+          "same_graph": true,
+          "final_logits_repeat_exact": true,
+          "alternative_logits_delta_l2": 3.3666505813598633,
+          "drift_after_close": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "strict_zero_drift": true
+        },
+        {
+          "trial": 3,
+          "mode": "nrem",
+          "returned_tokens": 64,
+          "tokens_per_second": 55.964480042965874,
+          "ttft_ms": 76.81550001143478,
+          "latency_ms": {
+            "p50": 16.78763198852539,
+            "p90": 17.96587562561035,
+            "p95": 18.142888164520265,
+            "p99": 18.501388778686522,
+            "max": 18.520479202270508
+          },
+          "client_latency_ms": {
+            "p50": 16.783200000645593,
+            "p90": 17.935800016857684,
+            "p95": 18.11733000795357,
+            "p99": 18.51357601059135,
+            "max": 18.516800017096102
+          },
+          "publications": 6,
+          "same_graph": true,
+          "final_logits_repeat_exact": true,
+          "alternative_logits_delta_l2": 3.102895736694336,
+          "drift_after_close": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "strict_zero_drift": true
+        },
+        {
+          "trial": 4,
+          "mode": "nrem",
+          "returned_tokens": 64,
+          "tokens_per_second": 56.38007003383421,
+          "ttft_ms": 59.93799999123439,
+          "latency_ms": {
+            "p50": 16.859535217285156,
+            "p90": 17.839353942871092,
+            "p95": 18.123085594177248,
+            "p99": 18.703945865631102,
+            "max": 18.765823364257812
+          },
+          "client_latency_ms": {
+            "p50": 16.88440001453273,
+            "p90": 17.865259991958737,
+            "p95": 18.13754998438526,
+            "p99": 18.66426599328406,
+            "max": 18.735999998170882
+          },
+          "publications": 6,
+          "same_graph": true,
+          "final_logits_repeat_exact": true,
+          "alternative_logits_delta_l2": 4.065892219543457,
+          "drift_after_close": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "strict_zero_drift": true
+        },
+        {
+          "trial": 4,
+          "mode": "graph",
+          "returned_tokens": 64,
+          "tokens_per_second": 56.688850311997726,
+          "ttft_ms": 62.966099998448044,
+          "latency_ms": {
+            "p50": 16.79787254333496,
+            "p90": 17.543555068969727,
+            "p95": 17.84436445236206,
+            "p99": 18.25364637374878,
+            "max": 18.56118392944336
+          },
+          "client_latency_ms": {
+            "p50": 16.796100011561066,
+            "p90": 17.52284001559019,
+            "p95": 17.755879994365387,
+            "p99": 18.220644003595226,
+            "max": 18.50820000981912
+          },
+          "publications": 0,
+          "same_graph": true,
+          "final_logits_repeat_exact": true,
+          "alternative_logits_delta_l2": 3.3666505813598633,
+          "drift_after_close": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "strict_zero_drift": true
+        }
+      ],
+      "summary": {
+        "graph": {
+          "tokens_per_second": 57.86824978063518,
+          "ttft_ms": 66.07534999784548,
+          "p99_ms": 17.942419366836546,
+          "strict_zero_drift": true
+        },
+        "nrem": {
+          "tokens_per_second": 56.30931312851699,
+          "ttft_ms": 67.50794999243226,
+          "p99_ms": 18.602667322158812,
+          "strict_zero_drift": true
+        },
+        "throughput_change_pct": -2.6939412510793903,
+        "p99_change_pct": 3.679815647061613,
+        "throughput_ranges_overlap": true,
+        "p99_ranges_overlap": true,
+        "passed": true
+      }
+    }
+  },
+  "layers": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27
+  ],
+  "scope": "Client streaming and CUDA-event ITL; model load and graph capture excluded from TTFT/timing. Selected MLP layers in layers field. NREM worker validates/stages/publishes bundles; the generation thread only enqueues jobs.",
+  "performance_gate": "Measured graph/NREM trial ranges must overlap for throughput and p99; overlap is not proof of equal population means.",
+  "status": "PASS",
+  "validation": {
+    "native_focused": "32 passed, 5 skipped, 23 subtests",
+    "cached_real_adapter_tests": "4 passed, including exact FP16 full-depth rank-16 parity on tiny and real Qwen",
+    "cpu": "279 passed, 111 skipped, 107 subtests; CUDA_VISIBLE_DEVICES empty, PYTORCH_NVML_BASED_CUDA_CHECK=1"
+  }
+}

@@ -16,14 +16,47 @@ from moe2council.native_slab import load_native
 from tests.test_live_lora_and_nrem import tiny_qwen
 
 
-def bundle(model, rank):
+def full_depth_qwen(device="cpu"):
+    from transformers import Qwen2ForCausalLM
+    config = tiny_qwen().config
+    config.num_hidden_layers = 28
+    torch.manual_seed(91)
+    return Qwen2ForCausalLM(config).to(device=device, dtype=torch.float16).eval()
+
+
+def bundle(model, rank, layers=(-2, -1)):
     return [dict(target_layer=layer, rank=rank, scaling=.5,
                  a=torch.linspace(-.2, .2, rank * model.model.layers[layer].mlp.down_proj.in_features).view(rank, -1),
                  b=torch.linspace(-.2, .2, rank * model.model.layers[layer].mlp.down_proj.out_features).view(-1, rank))
-            for layer in (-2, -1)]
+            for layer in layers]
 
 
 class AdapterBundleTest(unittest.TestCase):
+    @torch.inference_mode()
+    def test_full_depth_rank_sixteen_checkpoint_and_atomic_rejection(self):
+        import tempfile
+        from moe2council import checkpoints
+        model = full_depth_qwen()
+        engine = CouncilEngine(model, config=CouncilEngineConfig(
+            capacity=32, regions=1, target_layers=tuple(range(28)), rank=16,
+            backend="torch", device="cpu", trigger_mode="always"))
+        patches = bundle(model, 16, range(28))
+        engine.patch_bundle(0, patches, version=3, wait=True)
+        self.assertLess(engine._total_adapter_numel * 2, 64 * 1024 * 1024)
+        # Qwen2.5-1.5B's actual dimensions also fit one page, including markers.
+        self.assertEqual(28 * (16 * (8960 + 1536) + 1) * 2, 9404472)
+        before = engine._ring_pages[0].clone()
+        with self.assertRaises(ValueError):
+            engine.patch_bundle(0, patches[:-1] + [dict(patches[-1], a=torch.ones(1))], version=9)
+        self.assertTrue(torch.equal(before, engine._ring_pages[0]))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "full.json"
+            engine.save_checkpoint(path)
+            engine.patch_bundle(0, [dict(patch, b=-patch['b']) for patch in patches], wait=True)
+            engine.load_checkpoint(path)
+            self.assertTrue(torch.equal(before, engine._ring_pages[0]))
+            checkpoints.validate_state(engine, checkpoints.snapshot_state(engine))
+
     def engine(self, rank, worker=None):
         model = tiny_qwen()
         engine = CouncilEngine(model, config=CouncilEngineConfig(
@@ -43,7 +76,7 @@ class AdapterBundleTest(unittest.TestCase):
 
     @torch.inference_mode()
     def test_matrix_projection_scaling_and_rollback_for_each_rank(self):
-        for rank in (1, 4, 8):
+        for rank in (1, 4, 8, 16):
             model, engine = self.engine(rank)
             patches = bundle(model, rank)
             engine.patch_bundle(0, patches, version=3, wait=True)
@@ -122,11 +155,11 @@ class AdapterBundleTest(unittest.TestCase):
                      "Enable native CUDA tests")
 class NativeAdapterBundleTest(unittest.TestCase):
     @torch.inference_mode()
-    def check_model(self, model, rank):
+    def check_model(self, model, rank, layers=(-2, -1), exact=False):
         allocator = load_native().StaticSlabAllocator(page_bytes=64 * 1024 * 1024)
         with NREMKnowledgeSeedingWorker() as worker:
             engine = CouncilEngine(model, config=CouncilEngineConfig(
-                capacity=32, regions=1, target_layers=(-2, -1), rank=rank,
+                capacity=32, regions=1, target_layers=layers, rank=rank,
                 backend="native", device="cuda", trigger_mode="always"), allocator=allocator, worker=worker)
             engine.register_intent("active", 0, [1., 0.])
             ids = torch.tensor([[1, 4, 5]], device="cuda")
@@ -138,7 +171,7 @@ class NativeAdapterBundleTest(unittest.TestCase):
             stream = engine.generate_stream(GenerationRequest(
                 input_ids=ids, max_new_tokens=2, session_id="bundle", intent_label="active"))
             self.assertEqual(next(stream), token.item())
-            patches = bundle(model, rank)
+            patches = bundle(model, rank, layers)
             future = engine.patch_bundle(0, patches, version=4)
             future.result(timeout=10)
             kernel = engine._sessions["bundle"]["kernel"]
@@ -162,7 +195,8 @@ class NativeAdapterBundleTest(unittest.TestCase):
                         offset=engine._adapter_layouts[(patch["target_layer"], "down_proj")]["offset"],
                         trigger_mode="always")
                 reference = model(input_ids=token, past_key_values=past, use_cache=True, num_logits_to_keep=1)
-                torch.testing.assert_close(actual_logits, reference.logits[:, -1].cpu(), atol=.02, rtol=.02)
+                torch.testing.assert_close(actual_logits, reference.logits[:, -1].cpu(),
+                                           atol=0 if exact else .02, rtol=0 if exact else .02)
                 self.assertGreater((actual_logits.float() - unpatched.float()).norm().item(), 0)
                 self.assertEqual(actual_token, reference.logits[:, -1].argmax(-1).item())
             finally:
@@ -178,6 +212,16 @@ class NativeAdapterBundleTest(unittest.TestCase):
     def test_live_multi_layer_rank_four_and_eight(self):
         for rank in (4, 8):
             self.check_model(tiny_qwen("cuda"), rank)
+
+    def test_full_depth_rank_sixteen(self):
+        self.check_model(full_depth_qwen("cuda"), 16, tuple(range(28)), exact=True)
+
+    @unittest.skipUnless(os.getenv("MOE2COUNCIL_TEST_REAL_WEIGHTS") == "1", "Opt in to cached Qwen weights")
+    def test_real_full_depth_rank_sixteen(self):
+        model = AutoModelForCausalLM.from_pretrained(
+            "Qwen/Qwen2.5-1.5B-Instruct", cache_dir=Path(__file__).resolve().parents[1] / ".model-cache/hub",
+            local_files_only=True, torch_dtype=torch.float16, device_map="cuda", attn_implementation="sdpa").eval()
+        self.check_model(model, 16, tuple(range(28)), exact=True)
 
     @unittest.skipUnless(os.getenv("MOE2COUNCIL_TEST_REAL_WEIGHTS") == "1", "Opt in to cached Qwen weights")
     def test_real_live_multi_layer_rank_four_and_eight(self):

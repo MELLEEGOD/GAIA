@@ -150,8 +150,8 @@ class NREMUpdateController:
             raise ValueError('prompt and target_text must contain 1..4096 characters')
         if engine is None:
             raise RuntimeError('Council engine is closed')
-        if not rollback and (engine.config.rank not in (1, 4, 8) or not math.isfinite(engine.config.scaling) or engine.config.scaling == 0):
-            raise ValueError('Feedback requires rank 1/4/8 and finite nonzero adapter scaling')
+        if not rollback and (engine.config.rank not in (1, 4, 8, 16) or not math.isfinite(engine.config.scaling) or engine.config.scaling == 0):
+            raise ValueError('Feedback requires rank 1/4/8/16 and finite nonzero adapter scaling')
         with engine._patch_lock:
             if ring not in engine._ring_pages:
                 raise ValueError('ring_id must select a resident adapter ring')
