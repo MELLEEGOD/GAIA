@@ -46,6 +46,12 @@ jobs:
         run: |
           moe2council-serve --help
           moe2council-server --help
+          moe2council-forge --help
+
+      - name: Smoke v5 full-depth adapters router and offline formal evaluation
+        run: |
+          python -m pytest tests/test_adapter_bundles.py::AdapterBundleTest::test_full_depth_rank_sixteen_checkpoint_and_atomic_rejection tests/test_router_confusion.py::RouterTest -q
+          python benchmarks/eval_formal_suite.py --mock --limit 1 --output-dir tests/tmp_formal_smoke
 
       - name: Smoke v3 mock metrics dashboard sampling and SSE usage
         run: |

@@ -626,13 +626,26 @@ def main(argv=None):
     parser.add_argument("--queue-timeout", type=float, default=30.0)
     parser.add_argument("--checkpoint-dir", type=Path, help="Sandbox directory for HTTP checkpoint controls")
     parser.add_argument("--checkpoint", type=Path, help="Preload an adapter or council checkpoint before listening")
-    parser.add_argument("--rank", type=int, choices=(1, 4, 8, 16), default=1)
-    parser.add_argument("--target-layers", type=int, nargs="+", default=[-1])
+    parser.add_argument("--rank", type=int, choices=(1, 4, 8, 16), help="Defaults to checkpoint rank or 1")
+    parser.add_argument("--target-layers", type=int, nargs="+", help="Defaults to checkpoint layers or the final layer")
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("Port must be between 0 and 65535")
     if args.max_queue < 0 or not math.isfinite(args.queue_timeout) or args.queue_timeout <= 0:
         parser.error("Use a nonnegative max-queue and finite positive queue-timeout")
+    preload, layout = args.checkpoint, None
+    if preload is not None:
+        from .checkpoints import checkpoint_path, read_checkpoint
+        if args.checkpoint_dir is not None:
+            args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+            if preload.is_absolute():
+                preload = preload.resolve().relative_to(args.checkpoint_dir.resolve())
+        layout = read_checkpoint(checkpoint_path(preload, args.checkpoint_dir))['state']['layout']
+    args.rank = args.rank if args.rank is not None else layout['rank'] if layout else 1
+    if args.target_layers is None:
+        args.target_layers = [row['layer'] for row in layout['adapters']] if layout else [-1]
+        if layout and args.target_layers == [layout['model']['num_hidden_layers'] - 1]:
+            args.target_layers = [-1]
     from examples.serve_council import load_model_and_tokenizer
     if args.mock:
         torch.set_num_threads(1)
@@ -646,6 +659,7 @@ def main(argv=None):
         eos = getattr(tokenizer, "eos_token_id", None)
     engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(
         capacity=512, regions=1, rank=args.rank, auto_intent=args.auto_intent, target_layers=args.target_layers,
+        scaling=layout['scaling'] if layout else 1.,
         min_similarity=args.min_similarity, min_margin=args.min_margin,
         max_active_sessions=args.max_active_sessions, max_offloaded_sessions=args.max_offloaded_sessions,
         max_host_bytes=args.max_host_bytes,
@@ -653,12 +667,7 @@ def main(argv=None):
         speculative_lookup=args.speculative_lookup, speculative_k=args.speculative_k,
         device=args.device, backend=args.backend, trigger_mode="always",
         eos_token_ids=() if eos is None else tuple(eos) if isinstance(eos, list) else (eos,)))
-    if args.checkpoint is not None:
-        preload = args.checkpoint
-        if args.checkpoint_dir is not None:
-            args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
-            if preload.is_absolute():
-                preload = preload.resolve().relative_to(args.checkpoint_dir.resolve())
+    if preload is not None:
         engine.load_checkpoint(preload, directory=args.checkpoint_dir)
     for name in ('min_similarity', 'min_margin'):
         if getattr(args, name) is not None:

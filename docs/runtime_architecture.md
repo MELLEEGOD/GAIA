@@ -52,10 +52,25 @@ For target dimensions `d_in`, `d_out`, rank `r`, each contiguous FP16 slice stor
 | `r*(d_in+d_out)` | FP16 version marker |
 
 Slices concatenate across configured layer/projection targets. A slice uses
-`2 * (r*(d_in+d_out) + 1)` bytes. For a Qwen final MLP (8960/1536), rank 1/4/8
-uses 20,994 / 83,970 / 167,938 bytes per layer. Rank and target layout are fixed
+`2 * (r*(d_in+d_out) + 1)` bytes. For a Qwen MLP (8960/1536), rank 1/4/8/16
+uses 20,994 / 83,970 / 167,938 / 335,874 bytes per layer. All 28 rank-16 targets
+use 9,404,472 bytes in one 64 MiB slab page. Rank and target layout are fixed
 for a kernel. The historical `LiveRankOneProjection` name remains compatible and
 now accepts rank-r factors; rank-one vector inputs remain supported.
+
+The forge constructs model layouts on the meta device and validates serialized
+bundles through the existing checkpoint schema. PEFT factors use `B @ A * alpha/r`;
+different ranks project through QR and a rank-sized SVD. Dense specialist deltas
+are read and decomposed one layer at a time on CPU. Neither path loads specialist
+weights onto the GPU or adds a mandatory runtime package.
+
+Text routing filters filler words, weights token rows by seed-corpus IDF and
+inverse within-prompt frequency, and keeps one sub-centroid per seed. The matcher
+scores the maximum cosine per ring; the runner-up for abstention is another ring,
+not another prototype of the winning ring. Optional `min_similarity`/`min_margin`
+select base Ring 0 without dynamic allocation when evidence is weak. Unset
+thresholds preserve dynamic-ring admission. Catalog checkpoints persist prototype
+bits, token weights and thresholds; version-1 single-prototype files still load.
 
 The projection adds `engine_scaling * ((x @ A.T) @ B.T)` at its configured gate
 (`exact`, `ge`, `le`, `always`, `disabled`). Per-patch scaling is folded into B
@@ -85,11 +100,14 @@ Raw external writes are outside this engine transaction/ownership contract.
 
 `nrem_updates.py` owns the host history and bounded feedback controller. Each
 publication records the complete canonical CPU FP16 adapter prefix, including
-partial manual patches, before its GPU transfer. The ledger keeps eight versions
+partial manual patches, before its GPU transfer. The ledger keeps up to eight versions
 per ring, at most 256 records and 32 MiB globally. Eviction drops that ring's
 records; checkpoint replacement starts new histories for replaced rings. IDs
 never reset within an engine, so an old ID cannot select a recycled ring's state.
 Rollback republishes the old factors atomically with a new marker/history ID.
+At full rank-16 depth each payload is about 9 MiB, so the global cap can evict a
+resident ring's entire history. Feedback then takes a stream-ordered CPU snapshot
+of the live slab; rollback still requires an available history ID. The cap is unchanged.
 
 The controller reuses the existing NREM worker implementation in a separate
 eight-episode CPU queue, keeping learning off the publisher's queue and avoiding
@@ -368,6 +386,12 @@ all values use text content, with no external assets or script dependencies.
 
 ## Evidence
 
+The v5 driver adds full-depth rank-16 graph and feedback checks, held-out cached
+embedding routing, forge CLI help, offline formal smoke and a sustained full-depth
+bundle stage. Its 30-stage qualification records CPU/native pytest 303/409 passes,
+337 unittest passes, 16 isolated cached-weight passes and 104 exact-zero raw memory
+checks. Two failed cold p99 samples are retained before a qualified unchanged retry.
+
 The v4 driver adds isolated real-weight INT8/JSON/tools/lookup/feedback stages and
 `benchmark_v4_engine.py` to the existing qualification. The full-model HTTP stress
 also uses one GPU KV slot, comparing independent inactive host snapshots and
@@ -377,8 +401,14 @@ plus SHA-256 digests, avoiding recursively embedded historical datasets.
 
 - `test_intent_decode.py`: full-logit/token parity, post-capture admission,
   graph identity and three-counter multi-intent close drift, including cached Qwen.
-- `test_adapter_bundles.py`: rank 1/4/8 math, all-or-nothing rejection, queued-input
-  ownership, cancellation and live two-layer real-weight publication.
+- `test_adapter_bundles.py`: rank 1/4/8/16 math, all-or-nothing rejection, queued-input
+  ownership, cancellation and exact full-depth rank-16 real-weight graph parity.
+- `test_adapter_forge.py`: PEFT scaling, QR/SVD projection, sharded CPU extraction,
+  corrupt inputs, full-depth pack/load/decode and raw zero native drift.
+- `test_router_confusion.py`: distinct modes, margin abstention, checkpoint/HTTP
+  compatibility and held-out mock/cached-embedding confusion.
+- `test_formal_eval_suite.py`: numeric/code/format/tool scoring, completion and
+  timeout guards, offline reports, matched generation settings and native teardown.
 - `test_http_server.py`: localhost JSON/SSE, prefix reuse, ring 0, 429, control,
   abort, shutdown, and opt-in real-weight three-counter checks.
 - `test_static_slab_allocator.py`: native stream events, scalar/projection parity,

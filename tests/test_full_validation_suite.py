@@ -36,6 +36,18 @@ def bundle_report():
     return dict(status="PASS", ranks={str(rank): dict(runs=deepcopy(rows), summary=dict(passed=True, graph=timing, nrem=timing)) for rank in (1, 4, 8)})
 
 
+def full_depth_report():
+    data = bundle_report()
+    data['layers'] = list(range(28))
+    data['ranks'] = {'16': data['ranks']['4']}
+    return data
+
+
+def formal_mock_report():
+    from benchmarks.eval_formal_suite import CONFIGURATIONS
+    return dict(status='MOCK', mock=True, configurations={name: dict(summary=dict(pass_at_1=1.), peak_vram_bytes=None) for name in CONFIGURATIONS})
+
+
 def http_report():
     timing = dict(fresh_session_ttft_ms=100., reused_session_ttft_ms=20., server_token_latency_ms=dict(p50=16., p99=20.),
                   client_chunk_latency_ms=dict(p99=40.), median_turn_tokens_per_second=55., passed=True)
@@ -132,6 +144,19 @@ class FullValidationDriverTest(unittest.TestCase):
         data["ranks"]["8"]["trials"][0]["turns"][1]["consumed_markers"] = [3., 2.]
         self.assertFalse(driver.benchmark_passes("full_model", data))
 
+    def test_full_depth_and_formal_smoke_gates_reject_incomplete_evidence(self):
+        data = full_depth_report()
+        self.assertTrue(driver.benchmark_passes('full_depth', data))
+        data['layers'].pop()
+        self.assertFalse(driver.benchmark_passes('full_depth', data))
+        data = full_depth_report()
+        data['ranks']['16']['runs'][0]['drift_after_close']['device_used'] = -1
+        self.assertFalse(driver.benchmark_passes('full_depth', data))
+        data = formal_mock_report()
+        self.assertTrue(driver.benchmark_passes('formal_mock', data))
+        data['configurations']['vanilla_hf']['peak_vram_bytes'] = 0
+        self.assertFalse(driver.benchmark_passes('formal_mock', data))
+
     def test_v3_rechecks_raw_drift_caps_and_independent_logits(self):
         for change in (lambda data: data["trials"][0]["swaps"]["rows"][0]["drift_bytes"].update(reserved=1),
                        lambda data: data.update(host_bytes=2049),
@@ -159,10 +184,13 @@ class FullValidationDriverTest(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0)
             destination = Path(command[command.index("--output-dir") + 1])
             destination.mkdir()
+            if 'eval_formal_suite' in command[1]:
+                (destination / 'formal_comparison_report.json').write_text(json.dumps(formal_mock_report()))
+                return subprocess.CompletedProcess(command, 0)
             if "streaming_sessions" in command[1]:
                 data = streaming_report()
             elif "adapter_bundles" in command[1]:
-                data = bundle_report()
+                data = full_depth_report() if '--all-layers' in command else bundle_report()
             elif "full_model_sessions" in command[1]:
                 data = http_report()
             elif "v3_runtime" in command[1]:
@@ -183,7 +211,7 @@ class FullValidationDriverTest(unittest.TestCase):
             self.assertEqual(result["stages"]["tests"]["counts"]["passed"], 1)
             self.assertEqual(result["stages"]["streaming"]["status"], "PASS")
             self.assertEqual(result["stages"]["local"]["status"], "PASS")
-            self.assertEqual(len(calls), 24)
+            self.assertEqual(len(calls), 30)
             cpu = calls[0][1]["env"]
             self.assertEqual(cpu["CUDA_VISIBLE_DEVICES"], "")
             self.assertNotIn("MOE2COUNCIL_TEST_NATIVE", cpu)

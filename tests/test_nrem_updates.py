@@ -88,6 +88,34 @@ class FeedbackTest(unittest.TestCase):
                     del engine
                     gc.collect()
 
+    def test_full_depth_rank_sixteen_feedback_and_exact_restore(self):
+        from tests.test_adapter_bundles import full_depth_qwen
+        from examples.serve_council import MockTokenizer
+        engine = CouncilEngine(full_depth_qwen(self.device), MockTokenizer(), CouncilEngineConfig(
+            device=self.device, backend=self.backend, capacity=32, regions=1, rank=16,
+            target_layers=tuple(range(28)), trigger_mode='always'))
+
+        def logits():
+            try:
+                engine.generate(GenerationRequest(input_ids=torch.tensor([[1, 2]]), max_new_tokens=2, session_id='depth'))
+                with engine.compute_stream_context():
+                    return engine._sessions['depth']['kernel'].last_decode_logits.cpu().clone()
+            finally:
+                engine.close_session('depth')
+
+        try:
+            baseline = engine.adapter_history.get(0)['id']
+            original = logits()
+            update = wait_job(engine, engine.submit_feedback('Echo blue sky', 'The sky is blue', 0))
+            self.assertEqual(update['status'], 'published', update)
+            self.assertLessEqual(update['effective_delta_norm'], MAX_UPDATE_NORM)
+            self.assertGreater(float((logits().float() - original.float()).norm()), 0)
+            rollback = wait_job(engine, engine.submit_rollback(0, baseline))
+            self.assertEqual(rollback['status'], 'published', rollback)
+            torch.testing.assert_close(logits(), original, rtol=0, atol=0)
+        finally:
+            self.cleanup(engine)
+
     def test_manual_history_is_bounded_and_eviction_invalidates_ids(self):
         engine = self.engine
         initial = engine.adapter_history.get(0)['id']
@@ -103,6 +131,18 @@ class FeedbackTest(unittest.TestCase):
         self.assertFalse(engine.nrem_status()['history']['versions'])
         engine.acquire_ring(0)
         self.assertGreater(engine.adapter_history.get(0)['id'], initial)
+
+    def test_feedback_after_global_history_eviction_uses_live_weights(self):
+        engine = self.engine
+        initial = engine.adapter_history.get(0)['id']
+        # Model the same eviction the 32 MiB global cap causes with four 9 MiB rings.
+        engine.adapter_history.drop(0)
+        with self.assertRaises(ValueError):
+            engine.submit_rollback(0, initial)
+        result = wait_job(engine, engine.submit_feedback('hello', 'world', 0))
+        self.assertEqual(result['status'], 'published', result)
+        self.assertGreater(result['effective_delta_norm'], 0)
+        self.assertLessEqual(result['effective_delta_norm'], MAX_UPDATE_NORM)
 
     def test_zero_a_nonzero_b_uses_effective_matrix_bound(self):
         engine = self.engine
@@ -294,6 +334,12 @@ class NativeFeedbackTest(FeedbackTest):
                      and os.getenv('MOE2COUNCIL_TEST_REAL_WEIGHTS') == '1', 'Cached real-weight native opt-in')
 class RealFeedbackTest(unittest.TestCase):
     def test_real_rank_four_feedback_and_exact_rollback_zero_drift(self):
+        self.check_feedback(4, (-2, -1))
+
+    def test_real_full_depth_rank_sixteen_feedback_and_rollback(self):
+        self.check_feedback(16, tuple(range(28)))
+
+    def check_feedback(self, rank, layers):
         from transformers import AutoModelForCausalLM, AutoTokenizer
         torch.set_num_threads(1)
         cache = Path(__file__).resolve().parents[1] / '.model-cache/hub'
@@ -302,7 +348,7 @@ class RealFeedbackTest(unittest.TestCase):
         model = AutoModelForCausalLM.from_pretrained(name, cache_dir=cache, local_files_only=True,
             torch_dtype=torch.float16, device_map='cuda', attn_implementation='sdpa').eval()
         engine = CouncilEngine(model, tokenizer, CouncilEngineConfig(device='cuda', backend='native',
-            capacity=256, regions=1, rank=4, target_layers=(-2, -1), trigger_mode='always'))
+            capacity=256, regions=1, rank=rank, target_layers=layers, trigger_mode='always'))
         try:
             NativeFeedbackTest().check_logits(engine, tokenizer.encode('The sky is', return_tensors='pt'))
         finally:

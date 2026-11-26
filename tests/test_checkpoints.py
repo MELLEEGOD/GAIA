@@ -251,7 +251,7 @@ class CheckpointTest(unittest.TestCase):
         environment = dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTORCH_NVML_BASED_CUDA_CHECK="1", PYTHONUNBUFFERED="1")
         environment.pop("MOE2COUNCIL_TEST_NATIVE", None)
         command = [sys.executable, "-m", "moe2council.http_server", "--mock", "--device", "cpu", "--backend", "torch",
-                   "--port", "0", "--rank", "4", "--target-layers", "-2", "-1", "--auto-intent",
+                   "--port", "0", "--auto-intent",
                    "--checkpoint-dir", str(self.root), "--checkpoint", "startup.json"]
         child = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

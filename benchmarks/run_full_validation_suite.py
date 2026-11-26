@@ -52,6 +52,12 @@ def zero_drift(values):
 
 
 def benchmark_passes(name, data):
+    if name == 'formal_mock':
+        from benchmarks.eval_formal_suite import CONFIGURATIONS
+        return (data['status'] == 'MOCK' and data['mock'] is True
+                and set(data['configurations']) == set(CONFIGURATIONS)
+                and all(row['summary']['pass_at_1'] == 1. and row['peak_vram_bytes'] is None
+                        for row in data['configurations'].values()))
     if name == 'v4_engine':
         from benchmarks.benchmark_v4_engine import passes
         return data['status'] == 'PASS' and data['profile'] != 'tiny_smoke' and passes(data)
@@ -67,17 +73,19 @@ def benchmark_passes(name, data):
                 and len(sessions) == 2
                 and all(len(session["turns"]) == 3 and session["strict_zero_drift"] is True
                         and zero_drift(session["drift_after_close"]) for session in sessions))
-    if name in ("bundles", "full_model"):
-        expected = {"1", "4", "8"} if name == "bundles" else {"4", "8"}
+    if name in ("bundles", "full_model", "full_depth"):
+        expected = {"16"} if name == "full_depth" else {"1", "4", "8"} if name == "bundles" else {"4", "8"}
+        if name == 'full_depth' and data.get('layers') != list(range(28)):
+            return False
         if data["status"] != "PASS" or set(data["ranks"]) != expected:
             return False
         for rank in data["ranks"].values():
             if not rank["summary"]["passed"]:
                 return False
-            cases = rank["runs"] if name == "bundles" else rank["trials"]
+            cases = rank["runs"] if name != "full_model" else rank["trials"]
             if not cases or not all(case["strict_zero_drift"] and zero_drift(case["drift_after_close"]) for case in cases):
                 return False
-            if name == "bundles":
+            if name != "full_model":
                 if {case["mode"] for case in cases} != {"graph", "nrem"}:
                     return False
                 if not all(case["same_graph"] and case["final_logits_repeat_exact"] and case["alternative_logits_delta_l2"] > 0 for case in cases):
@@ -205,6 +213,12 @@ def markdown(report):
             graph, nrem = (data["summary"][mode] for mode in ("graph", "nrem"))
             lines.append(f"| {rank} | {graph['tokens_per_second']:.3f} / {nrem['tokens_per_second']:.3f} | {graph['p99_ms']:.3f} / {nrem['p99_ms']:.3f} |")
     full_model = report["stages"].get("full_model", {}).get("data")
+    full_depth = report['stages'].get('full_depth', {}).get('data')
+    if full_depth:
+        summary = full_depth['ranks']['16']['summary']
+        lines.extend(('', '## Full 28-layer rank-16 bundles', '',
+            f"Graph/NREM: {summary['graph']['tokens_per_second']:.3f} / {summary['nrem']['tokens_per_second']:.3f} tok/s. "
+            'Every measured close retains the raw three-counter zero-drift gate.'))
     if full_model:
         lines.extend(("", "## Interleaved HTTP/SSE sessions", "", "| Rank | Fresh/reused TTFT ms | Server token p50/p99 ms | Client chunk p99 ms | tok/s |", "| --- | ---: | ---: | ---: | ---: |"))
         details = []
@@ -293,6 +307,8 @@ def main(argv=None):
         *[("real_" + name, [sys.executable, "-m", "pytest", path], None) for name, path in (
             ("intent", "tests/test_intent_decode.py::IntentGraphParityTest::test_real_qwen_intent_logits"),
             ("bundles", "tests/test_adapter_bundles.py::NativeAdapterBundleTest::test_real_live_multi_layer_rank_four_and_eight"),
+            ("full_depth", "tests/test_adapter_bundles.py::NativeAdapterBundleTest::test_real_full_depth_rank_sixteen"),
+            ("router", "tests/test_router_confusion.py::RealRouterTest::test_real_cached_embeddings_held_out_four_domains"),
             ("cli", "tests/test_serve_council_demo.py::ServeCouncilDemoTest::test_real_cuda_native_streaming_two_turns"),
             ("http", "tests/test_http_server.py::RealWeightHTTPTest::test_real_json_sse_abort_and_zero_drift"),
             ("sampling", "tests/test_sampling.py::NativeSamplingTest::test_real_sampling_graphs_and_zero_drift"),
@@ -303,9 +319,16 @@ def main(argv=None):
             ('structured', 'tests/test_structured_output.py::NativeStructuredTest::test_real_schema_json_object_graphs_logprobs_and_zero_drift'),
             ('tools', 'tests/test_tool_calls.py::RealToolCallingTest::test_real_qwen_tool_json_sse_and_zero_drift'),
             ('lookup', 'tests/test_speculative.py::RealLookupTest::test_real_copy_speedup_parity_graphs_and_zero_drift'),
-            ('feedback', 'tests/test_nrem_updates.py::RealFeedbackTest::test_real_rank_four_feedback_and_exact_rollback_zero_drift'))],
+            ('feedback', 'tests/test_nrem_updates.py::RealFeedbackTest::test_real_rank_four_feedback_and_exact_rollback_zero_drift'),
+            ('full_depth_feedback', 'tests/test_nrem_updates.py::RealFeedbackTest::test_real_full_depth_rank_sixteen_feedback_and_rollback'))],
         ("cli_help", [sys.executable, "-m", "examples.serve_council", "--help"], None),
         ("http_help", [sys.executable, "-m", "moe2council.http_server", "--help"], None),
+        ("forge_help", [sys.executable, "-m", "moe2council.adapter_forge", "--help"], None),
+        ('formal_mock', [sys.executable, 'benchmarks/eval_formal_suite.py', '--mock', '--output-dir', str(run_directory / 'formal_mock')],
+         run_directory / 'formal_mock' / 'formal_comparison_report.json'),
+        ('full_depth', [sys.executable, 'benchmarks/benchmark_adapter_bundles.py', '--all-layers', '--ranks', '16',
+                        '--output-dir', str(run_directory / 'full_depth')]
+         + (['--tokens', '40', '--trials', '2'] if args.quick else []), run_directory / 'full_depth' / 'summary.json'),
         *[(name, [sys.executable, "benchmarks/" + script, "--output-dir", str(run_directory / name)]
            + (options if args.quick else []), run_directory / name / "summary.json") for name, script, options in (
                ("bundles", "benchmark_adapter_bundles.py", ["--tokens", "40", "--trials", "2"]),

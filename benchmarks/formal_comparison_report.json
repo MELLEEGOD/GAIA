@@ -1456,9 +1456,12 @@
     }
   ],
   "source_sha256": {
-    "benchmarks\\eval_formal_suite.py": "eb861c7ac652e2d4d52f9a37c1062f778472fdd841d3ed969807aea4187c5f9a",
+    "benchmarks\\eval_formal_suite.py": "d45c44e84bbaf9ac309646828e3fe0e9cccb1ae3d5e4f7c7daf051fc29bcb5ca",
     "benchmarks\\formal_inference.py": "3019826ecf39cfc4dcd5909588ebc5b3130172e99cd899102cb287f68748481c",
     "benchmarks\\formal_fixtures.py": "89d782db5947ae64e97a622f90941bf5dc7322ba258908b2a8f0ff44ce076503"
   },
-  "reproduce": ".venv/Scripts/python.exe benchmarks/eval_formal_suite.py --limit 2 --max-tokens 128 (activate .buildtools/activate.ps1 and MOE2COUNCIL_TEST_NATIVE=1 first)"
+  "reproduce": ".venv/Scripts/python.exe benchmarks/eval_formal_suite.py --limit 2 --max-tokens 128 (activate .buildtools/activate.ps1 and MOE2COUNCIL_TEST_NATIVE=1 first)",
+  "scoring_validation": "All 24 retained responses rescored unchanged after requiring the HumanEval subprocess completion marker; early exit cannot count as a pass.",
+  "model_revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+  "model_config_sha256": "98d2ff8cc47488d08a2b0b3acf4eb99ef210779b42bd48605f6b8e36acdbf670"
 }

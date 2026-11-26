@@ -155,7 +155,8 @@ class NREMUpdateController:
         with engine._patch_lock:
             if ring not in engine._ring_pages:
                 raise ValueError('ring_id must select a resident adapter ring')
-            engine.adapter_history.get(ring, version)
+            if rollback:
+                engine.adapter_history.get(ring, version)
         job = dict(id=uuid4().hex, ring_id=ring, kind='rollback' if rollback else 'feedback', status='queued')
         def run():
             started = perf_counter()
@@ -169,7 +170,16 @@ class NREMUpdateController:
                     if ring not in current._ring_pages:
                         raise ValueError('Adapter ring was evicted')
                     expected = (current._publication_epoch, current._weights_revision)
-                    payload = current.adapter_history.get(ring, version)['payload'].clone()
+                    if rollback:
+                        payload = current.adapter_history.get(ring, version)['payload'].clone()
+                    else:
+                        try:
+                            payload = current.adapter_history.get(ring)['payload'].clone()
+                        except ValueError:
+                            # The global host cap can evict even a resident ring's
+                            # latest history; feedback still starts from its live weights.
+                            with current.compute_stream_context():
+                                payload = current._ring_pages[ring][:current._total_adapter_numel].detach().cpu().clone()
                 if rollback:
                     patches, details = factors(payload, current._adapter_layouts, current.config.rank), dict(restored_version=version)
                 else:

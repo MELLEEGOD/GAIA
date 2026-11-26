@@ -60,6 +60,13 @@ class RouterTest(unittest.TestCase):
         self.assertEqual(len(matcher.ranked_matches([1., 0.])), 2)
         matcher.register_prototypes(1, [[-1., 0.], [0., -1.]])
         self.assertEqual(matcher.match([1., 0.])[0], 2)
+        with torch.no_grad():
+            weight = self.engine.model.get_input_embeddings().weight
+            weight[2] = -weight[1]
+        self.engine.register_intent_text('opposite modes', ['music', 'math'], ring_id=1)
+        for seed in ('music', 'math'):
+            vector = encode_intent_text(self.engine.model, self.engine.tokenizer, seed)
+            self.assertEqual(self.engine.intent_matcher.match(vector), (1, 1.))
 
     def test_abstention_uses_base_without_allocating_dynamic_rings(self):
         engine = self.engine

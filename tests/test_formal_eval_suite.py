@@ -29,6 +29,7 @@ class FormalEvaluatorTest(unittest.TestCase):
         for text in ['```python\ndef add(a, b):\n    return a + b\n```', '    return a + b\n']:
             self.assertTrue(suite.evaluate_python(text, case)['passed'])
         self.assertFalse(suite.evaluate_python('def add(a, b):\n    return a - b', case)['passed'])
+        self.assertFalse(suite.evaluate_python('def add(a, b):\n    return 0\nimport sys\nsys.exit(0)', case)['passed'])
         result = suite.evaluate_python('def add(a, b):\n    while True: pass', case, timeout=.2)
         self.assertEqual(result, dict(passed=False, timed_out=True))
 

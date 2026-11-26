@@ -28,7 +28,7 @@ from core.neural_os_control import (
     SlabBackedGAIAControlPlane,
 )
 from .sampling import SamplingConfig, stopped_text, validate_stop
-from .text_intents import encode_intent_seeds, encode_intent_text, encode_intent_tokens, intent_idf
+from .text_intents import encode_intent_text, encode_intent_tokens, intent_idf
 from .generation_kernel import (
     LiveAdaptedQwenKernel,
     LiveRankOneProjection,
@@ -654,7 +654,8 @@ class CouncilEngine:
             if sum(prototype.get(key) is not None for key in ("seed_texts", "embedding", "prototypes")) != 1:
                 raise ValueError("Supply exactly one of seed_texts, embedding or prototypes")
             if seeds is not None:
-                encode_intent_seeds(self.model, self.tokenizer, seeds)
+                if not isinstance(seeds, (str, list, tuple)) or not seeds:
+                    raise ValueError("Use a nonempty list of seed texts")
                 seeds = [seeds] if isinstance(seeds, str) else list(seeds)
                 vectors = [encode_intent_text(self.model, self.tokenizer, text) for text in seeds]
             else:

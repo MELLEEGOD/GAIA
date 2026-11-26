@@ -93,8 +93,10 @@ def evaluate_python(text, case, timeout=2.):
     env = {key: os.environ[key] for key in ('SystemRoot', 'WINDIR', 'PATH', 'TEMP', 'TMP') if key in os.environ}
     with tempfile.TemporaryDirectory(prefix='gaia_eval_') as directory:
         path = Path(directory) / 'candidate.py'
+        completion = Path(directory) / 'completed'
         # The candidate cannot start before the parent installs its Windows job.
-        path.write_text('import sys\nsys.stdin.readline()\n' + limits + code, encoding='utf-8')
+        trailer = "\nimport builtins as _gaia_builtins\nwith _gaia_builtins.open('completed', 'w') as _gaia_result:\n _gaia_result.write('passed')\n"
+        path.write_text('import sys\nsys.stdin.readline()\n' + limits + code + trailer, encoding='utf-8')
         child = subprocess.Popen([getattr(sys, '_base_executable', sys.executable), '-I', '-S', str(path)], cwd=directory, env=env,
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=os.name != 'nt',
@@ -105,7 +107,8 @@ def evaluate_python(text, case, timeout=2.):
                 close_job = windows_process_job(child)
             child.stdin.write(b'go\n')
             child.stdin.close()
-            return dict(passed=child.wait(timeout=timeout) == 0, timed_out=False)
+            exited = child.wait(timeout=timeout) == 0
+            return dict(passed=exited and completion.is_file() and completion.read_text() == 'passed', timed_out=False)
         except subprocess.TimeoutExpired:
             if os.name == 'nt':
                 child.kill()
