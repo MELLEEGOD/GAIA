@@ -6,7 +6,9 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import torch
 from safetensors.torch import save_file
@@ -195,6 +197,60 @@ class ForgeTest(unittest.TestCase):
         index.write_text(json.dumps(dict(weight_map=mapping)))
         with self.assertRaises(ValueError):
             forge.tensor_map(root)
+
+    def test_aligned_training_freezes_base_and_exports_nonzero_all_layer_factors(self):
+        data = self.root / 'train.jsonl'
+        data.write_text(json.dumps(dict(prompt='Add', answer='Two',
+            source=dict(dataset='openai/gsm8k', split='train'))), encoding='utf-8')
+        model = deepcopy(self.model).float()
+        original = {key: tensor.clone() for key, tensor in model.state_dict().items()}
+        tokenizer = SimpleNamespace(eos_token_id=1,
+            apply_chat_template=lambda *a, **k: [1, 3], encode=lambda *a, **k: [4, 5])
+        output = self.root / 'aligned.ckpt'
+        with patch.object(forge.AutoModelForCausalLM, 'from_pretrained', return_value=model), \
+             patch.object(forge.AutoTokenizer, 'from_pretrained', return_value=tokenizer):
+            result = forge.train_lora(self.base, data, output, rank=4, device='cpu', max_steps=2, max_seconds=60)
+        self.assertEqual(result['training']['steps'], 2)
+        self.assertEqual(result['training']['layers'], 2)
+        self.assertIsNone(result['training']['memory'])
+        for key, tensor in model.state_dict().items():
+            self.assertTrue(torch.equal(original[key], tensor), key)
+        engine = forge.engine_for_layout(checkpoints.read_checkpoint(output)['state']['layout'])
+        self.engines.append(engine)
+        engine.load_checkpoint(output)
+        from moe2council.nrem_updates import factors
+        for row in factors(engine._ring_pages[0], engine._adapter_layouts, 4):
+            self.assertGreater(float(row['b'].abs().sum()), 0.)
+
+    def test_training_refuses_eval_sources_before_model_loading(self):
+        data = self.root / 'rejected.jsonl'
+        with patch.object(forge.AutoModelForCausalLM, 'from_pretrained', side_effect=AssertionError('No model load')):
+            for dataset, split in [('openai/gsm8k', 'test'), ('google/IFEval', 'train'),
+                                   ('openai/openai_humaneval', 'train'), ('openai/gsm8k', 'dev')]:
+                data.write_text(json.dumps(dict(prompt='x', answer='y', source=dict(dataset=dataset, split=split))))
+                with self.assertRaisesRegex(ValueError, 'train rows'):
+                    forge.train_lora(self.base, data, self.root / 'bad.ckpt', device='cpu')
+
+    def test_training_skips_overflow_instead_of_updating_parameters(self):
+        data = self.root / 'train.jsonl'
+        data.write_text(json.dumps(dict(prompt='Add', answer='Two',
+            source=dict(dataset='openai/gsm8k', split='train'))), encoding='utf-8')
+        tokenizer = SimpleNamespace(eos_token_id=1,
+            apply_chat_template=lambda *a, **k: [1, 3], encode=lambda *a, **k: [4, 5])
+        scaler = SimpleNamespace(scale=lambda loss: loss, unscale_=lambda optimizer: None,
+            is_enabled=lambda: True, get_scale=lambda: 65536., update=Mock(),
+            step=Mock(side_effect=lambda optimizer: optimizer.step()))
+        with patch.object(forge.AutoModelForCausalLM, 'from_pretrained', return_value=deepcopy(self.model).float()), \
+             patch.object(forge.AutoTokenizer, 'from_pretrained', return_value=tokenizer), \
+             patch('torch.cuda.amp.GradScaler', return_value=scaler), \
+             patch('torch.nn.utils.clip_grad_norm_', side_effect=[torch.tensor(float('inf')), torch.tensor(1.)]):
+            result = forge.train_lora(self.base, data, self.root / 'overflow.ckpt', rank=4,
+                                      device='cpu', max_steps=2, max_seconds=60)
+        self.assertEqual(result['training']['attempted_steps'], 2)
+        self.assertEqual(result['training']['overflow_skips'], 1)
+        self.assertEqual(result['training']['steps'], 1)
+        self.assertEqual(scaler.step.call_count, 1)
+        self.assertEqual(scaler.update.call_count, 2)
 
 
 @unittest.skipUnless(torch.cuda.is_available() and os.getenv('MOE2COUNCIL_TEST_NATIVE') == '1', 'Native CUDA opt-in')

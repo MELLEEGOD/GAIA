@@ -369,6 +369,7 @@ def main(argv=None):
     parser.add_argument('--max-tokens', type=int, default=128)
     parser.add_argument('--seed', type=int, default=123)
     parser.add_argument('--code-timeout', type=float, default=2.)
+    parser.add_argument('--dev-only', action='store_true', help='Train/dev data only: skip repeated prefix timing probes')
     parser.add_argument('--worker', choices=CONFIGURATIONS, help=argparse.SUPPRESS)
     parser.add_argument('--worker-output', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -376,6 +377,12 @@ def main(argv=None):
         parser.error('Use 1..1024 tokens, a positive code timeout <=60s, and a nonnegative seed <2**63')
     suites = args.suites.split(',')
     cases = load_cases(suites, args.dataset_dir, args.limit)
+    if args.dev_only:
+        for entries in cases.values():
+            for case in entries:
+                source = case.get('source', {})
+                if source.get('split') not in ('train', 'dev') or source.get('dataset') in ('google/IFEval', 'openai/openai_humaneval'):
+                    parser.error('--dev-only requires explicit non-evaluation train/dev provenance')
     if args.dataset_dir:
         dataset_root = args.dataset_dir.parent if args.dataset_dir.name == 'dev' else args.dataset_dir
         os.environ['GAIA_IFEVAL_RUNTIME'] = str(dataset_root.resolve() / 'ifeval_runtime')
@@ -398,6 +405,8 @@ def main(argv=None):
             for option, value in (('--limit', args.limit), ('--dataset-dir', args.dataset_dir), ('--checkpoint', args.checkpoint)):
                 if value is not None:
                     command.extend([option, str(value)])
+            if args.dev_only:
+                command.append('--dev-only')
             with (run_directory / (name + '.log')).open('w', encoding='utf-8') as log:
                 result = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))

@@ -70,6 +70,8 @@ class RouterTest(unittest.TestCase):
 
     def test_abstention_uses_base_without_allocating_dynamic_rings(self):
         engine = self.engine
+        self.assertEqual(engine.intent_matcher.ranked_matches([1., 0., 0.]), [])
+        self.assertEqual(engine.match_text_intent([1., 0., 0.]), (0, 0.))
         engine.register_intents([dict(label='one', ring_id=1, prototypes=[[1., 0., 0.], [0., 1., 0.]]),
                                  dict(label='two', ring_id=2, embedding=[.99, .01, 0.])])
         cursor = engine.control_plane._next_dynamic_ring_id

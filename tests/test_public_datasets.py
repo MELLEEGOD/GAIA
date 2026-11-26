@@ -74,6 +74,15 @@ class PublicDatasetTest(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 prep.prepare(Path(directory), offline=True)
 
+    def test_dev_only_rejects_public_test_and_ifeval_train(self):
+        # IFEval calls its evaluation split "train"; the name alone is insufficient.
+        for dataset, split in [('openai/gsm8k', 'test'), ('google/IFEval', 'train'), ('openai/openai_humaneval', 'test')]:
+            with tempfile.TemporaryDirectory() as directory:
+                row = dict(prompt='1+1?', answer='2', source=dict(dataset=dataset, split=split))
+                (Path(directory) / 'gsm8k.jsonl').write_text(json.dumps(row), encoding='utf-8')
+                with self.assertRaises(SystemExit):
+                    evaluation.main(['--mock', '--dev-only', '--suites', 'gsm8k', '--dataset-dir', directory])
+
 
 if __name__ == '__main__':
     unittest.main()

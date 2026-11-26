@@ -23,6 +23,7 @@ SOURCES = {
     'gsm8k': ('openai/gsm8k', '740312add88f781978c0658806c59bc2815b9866'),
     'humaneval': ('openai/openai_humaneval', '7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544'),
     'ifeval': ('google/IFEval', '966cd89545d6b6acfd7638bc708b98261ca58e84'),
+    'mbpp': ('google-research-datasets/mbpp', '4bb6404fdc6cacfda99d4ac4205087b89d32030c'),
 }
 IFEVAL_REVISION = 'e6890f85757dd84e27ca6df2dd30651dafad28e0'
 NLTK_DATA_REVISION = '550b6625bcef1f2abff2ff770a5a0d272c9c6b2a'
@@ -162,6 +163,18 @@ def prepare(output, *, offline=False, seed=42):
             source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), source_rows=len(rows))
     save('tools.jsonl', tool_cases())
     save('dev/humaneval.jsonl', coding_dev_cases())
+    repo, revision = SOURCES['mbpp']
+    path = download(f'https://huggingface.co/datasets/{repo}/resolve/{revision}/full/train-00000-of-00001.parquet',
+                    raw / 'mbpp' / 'train.parquet', offline)
+    import pyarrow.parquet as pq
+    rows = pq.read_table(path).to_pylist()
+    save('train/mbpp.jsonl', [dict(id=f'mbpp/train/{row["task_id"]}',
+        source=dict(dataset=repo, revision=revision, split='train', index=index),
+        prompt='Implement a Python solution matching these tests. Output only Python code.\n'
+               + row['text'] + '\nTests:\n' + '\n'.join(row['test_list']), answer=row['code'])
+        for index, row in enumerate(rows)])
+    manifest['files']['train/mbpp.jsonl'].update(dataset=repo, revision=revision, split='train',
+        source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), source_rows=len(rows))
     runtime = output / 'ifeval_runtime'
     for filename in ('__init__.py', 'instructions.py', 'instructions_util.py', 'instructions_registry.py', 'evaluation_lib.py'):
         destination = runtime / 'instruction_following_eval' / filename

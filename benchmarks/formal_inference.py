@@ -124,20 +124,21 @@ def configuration_pass(name, cases, args, *, warm_only=False):
     eos = tuple(eos) if isinstance(eos, list) else () if eos is None else (eos,)
     engine, provenance = make_engine(model, tokenizer, name, args, capacity) if name != 'vanilla_hf' else (None, None)
 
-    def generate(suite, case, ids, prefix=False):
+    def generate(suite, case, ids, prefix=False, max_tokens=None):
+        max_tokens = args.max_tokens if max_tokens is None else max_tokens
         if engine is None:
             gpu_ids = ids.to('cuda')
             past = model(input_ids=gpu_ids[:, :ids.shape[1] // 2], use_cache=True).past_key_values if prefix else None
             torch.cuda.synchronize()
             streamer = TokenArrivals()
             output = model.generate(input_ids=gpu_ids, attention_mask=torch.ones_like(gpu_ids), past_key_values=past,
-                max_new_tokens=args.max_tokens, do_sample=False, pad_token_id=getattr(tokenizer, 'pad_token_id', None) or 0,
+                max_new_tokens=max_tokens, do_sample=False, pad_token_id=getattr(tokenizer, 'pad_token_id', None) or 0,
                 repetition_penalty=1., temperature=1., top_p=1., top_k=0,
                 eos_token_id=list(eos) if eos else None, streamer=streamer, use_cache=True)
             tokens = output[0, ids.shape[1]:].cpu().tolist()
             return tokenizer.decode(tokens, skip_special_tokens=True), streamer.arrivals, None
         request = GenerationRequest(input_ids=ids, intent_text=case['prompt'] if name == 'gaia_council' else None,
-            max_new_tokens=args.max_tokens, eos_token_ids=eos, session_id='formal', seed=args.seed,
+            max_new_tokens=max_tokens, eos_token_ids=eos, session_id='formal', seed=args.seed,
             shared_prefix=ids[0, :ids.shape[1] // 2].tolist() if prefix else (),
             response_format=constraints(suite, case) if name == 'gaia_council' else None)
         torch.cuda.synchronize()
@@ -154,12 +155,17 @@ def configuration_pass(name, cases, args, *, warm_only=False):
             engine.close_session('formal')
 
     rows = []
+    dev_only = getattr(args, 'dev_only', False)
     try:
         # All prompt/prefix/constraint shapes are warmed before raw drift sampling.
         for suite, case, ids in prepared:
-            generate(suite, case, ids)
-            generate(suite, case, ids, prefix=True)
-            generate(suite, case, ids, prefix=True)
+            generate(suite, case, ids, max_tokens=1 if dev_only else args.max_tokens)
+            if not dev_only:
+                generate(suite, case, ids, prefix=True)
+                generate(suite, case, ids, prefix=True)
+        if dev_only:
+            # Exercise full decode capacity without repeating every dev answer.
+            generate(*max(prepared, key=lambda row: row[2].shape[1]))
         gc.collect()
         if warm_only:
             return None
@@ -171,8 +177,10 @@ def configuration_pass(name, cases, args, *, warm_only=False):
         for suite, case, ids in prepared:
             text, arrivals, routed = generate(suite, case, ids)
             # Populate this prefix even when the bounded prefix LRU evicted it.
-            generate(suite, case, ids, prefix=True)
-            _, prefix_arrivals, _ = generate(suite, case, ids, prefix=True)
+            prefix_arrivals = []
+            if not dev_only:
+                generate(suite, case, ids, prefix=True)
+                _, prefix_arrivals, _ = generate(suite, case, ids, prefix=True)
             rows.append(row_result(suite, case, text, arrivals=arrivals, routed=routed,
                 prefix_ttft=prefix_arrivals[0] * 1000 if prefix_arrivals else None, timeout=args.code_timeout))
             observed_peak = max(observed_peak, memory()['device_used'])
@@ -189,7 +197,8 @@ def configuration_pass(name, cases, args, *, warm_only=False):
             ceiling_scope='Tracked owned peak is strictly below physical capacity. WDDM device-used can saturate; saturation alone does not establish available physical headroom.',
             post_close_drift_bytes=close_drift, speculative_acceptance_rate=lookup_status(engine.speculative_stats)['acceptance_rate'] if engine else None,
             adapter_provenance=provenance, gpu_slots=len(engine.session_cache.slots) if engine else None,
-            measurement_scope='Client token arrivals; model load and graph capture excluded. Prefix: HF retained FP16 KV; GAIA restored INT8 host prefix in one GPU slot.')
+            measurement_scope=('Dev sanity check; prefix timings omitted.' if dev_only else
+                'Client token arrivals; model load and graph capture excluded. Prefix: HF retained FP16 KV; GAIA restored INT8 host prefix in one GPU slot.'))
     finally:
         if engine:
             for sid in tuple(engine._sessions):
