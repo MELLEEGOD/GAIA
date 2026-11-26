@@ -16,3 +16,5 @@ benchmarks/native_test_extensions/
 tests/tmp*/
 local_datasets/
 local_checkpoints/
+*.sheet
+local_outputs/

@@ -8,6 +8,57 @@ Qwen2.5-1.5B-Instruct, plus explicitly identified synthetic projection probes.
 
 ## Workloads and proof
 
+### v7 modular residual rings
+
+The [modular report](../benchmarks/modular_ring_report.md) and
+[raw measurements](../benchmarks/modular_ring_report.json) use cached real Qwen
+weights, a pinned six-expert width-256 FP16 sheet and one live native KV slot.
+Twenty swaps per layout/mode preserve fixed addresses; cache hits copy zero bytes.
+Expert-major columns use one contiguous weight DMA; layer-major columns use 28.
+Measured publication medians are 11.24/11.28 ms respectively, with approximately
+5.9 GB/s effective end-to-end bandwidth. Cache-hit medians are 0.13–0.14 ms.
+
+Base steady decode measures 58.78 tok/s; modular Column K=1/K=2 measures
+51.02/50.41, and Stitched K=1/K=2 measures 52.09/50.66. All configured slots execute
+regardless of mask, so K=1 and K=2 activation do not change launch topology.
+Every zero-init mode matches base token IDs and logits exactly. CUDA profiling
+observes over 7,500 replay kernels per modular mode with zero host/device memcpy
+events in the device-only replay window. Streamed token delivery separately
+performs scalar D2H readbacks.
+
+Peak owned reservation is 3,542,089,728 bytes, below 5.65 GB. The benchmark binds
+the native KV kernel directly and does not allocate the separate legacy 2 GB
+LoRA pool. A separate combined CouncilEngine probe includes that pool and peaks
+at 5,560,964,096 owned bytes with two active modular slots and one live KV slot.
+Its Column/Stitched zero-init tokens match and close/swap drift is 0/0/0.
+WDDM device-wide usage reaches 6,442,123,264 bytes; paging cannot be excluded.
+All five warmed session-close checks, the mid-session Column-to-Stitched swap,
+and full teardown measure exact allocated/reserved/device-used drift of 0/0/0.
+Full process teardown clears PyTorch's retained per-stream cuBLAS workspace cache
+only after closing every graph, then releases allocator caches. Session closes
+and swaps use raw counters without either cleanup operation.
+
+The local math residual used train-only data for 15 successful optimizer steps
+in 19.28 seconds, with one FP16 overflow skipped and a 180-second process budget.
+Four disjoint held-out train/dev examples give 0/4 exact answers for base, zero-init
+and trained modes; final-answer markers occur in 1/4, 1/4 and 2/4 respectively.
+Both general-language probes remain text-identical to base. This is a bounded
+integration sanity check with truncated answers, not evidence of accuracy gains.
+The new qualification never opens public test splits. The two-stage Kaggle
+script is supplied but has not been executed on external T4 hardware.
+
+Full offline CPU pytest passes 331 tests (129 skipped); native pytest passes
+442 (18 skipped). Native unittest discovery runs 388 tests with 370 passes,
+18 skips and no failures/errors. Five new CLI help paths also pass with CUDA
+hidden and HuggingFace/Transformers offline flags enabled.
+
+The [v7 regression ledger](../benchmarks/modular_regression_report.json) records
+30/30 sustained stages verified after one retained cold-process retry. The initial
+8-ring serving sample exceeded the unchanged worst-window p99/median limit
+(1.631 versus 1.5); all its memory counters were zero. An unchanged 12-window
+retry passed both 8/16-ring configurations (ratios 1.416/1.117). The original failed
+stage and report hashes remain in the ledger; the historical v6 sign-off is intact.
+
 ### v6 public benchmark
 
 The [public report](../benchmarks/public_benchmark_report.md) and

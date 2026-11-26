@@ -1,5 +1,65 @@
 # Runtime architecture
 
+## Modular sheet and execution ring (v0.7)
+
+`expert_sheet.py` owns the `.sheet` format: a magic/version prefix, bounded JSON
+header protected by SHA-256, a payload checksum, and 64-byte-aligned uniform FP16
+cells. Each cell packs gate/up/down and router tensors. Production storage is
+`[expert][layer]`; the controlled `layer_major` alternative exists for DMA
+comparison. CPU-only loads allocate ordinary host tensors and require no CUDA
+runtime or network. No quantized-cell encoding is implemented in this version.
+
+`SheetSlicePlan` coalesces adjacent source/destination spans. An expert-major
+column is one span; a layer-major column requires one span per layer. Stitched
+rings gather individual cells, coalescing only genuinely adjacent spans.
+
+`ActiveRing` owns K fixed byte columns and a `[layers,K]` FP16 GPU active mask.
+Its dedicated publication stream waits for the compute-stream event before
+overwriting cells. The compute stream waits for the completed publication event
+before consuming the mask or weights. This is an atomic publication boundary for
+the owning stream, not a multi-stream concurrent-read protocol. Use one owning
+thread and compute stream; do not mutate source sheets while async DMA is in
+flight. Invalid descriptors are rejected before copying. File integrity is checked
+on load, before any publication.
+Repeated requests transfer zero bytes. Residency uses the sheet's Torch mutation
+counter, so edits through cell tensor views invalidate cached weights. Raw writes
+through NumPy or `.data` aliases are unsupported; they bypass that counter.
+
+`ModularFFN` retains the original anchor and adds every configured slot's
+`sigmoid(x @ router / sqrt(hidden)) * SwiGLU(x) * mask`. Slot count, matrix shapes
+and launch topology stay fixed. GPU weight views are built once, before capture;
+the decode forward has no host-sheet reference. Zero slots, one slot and K slots
+share the captured graph. Graph input and position updates use device copies and
+fill kernels; public streaming additionally reads token scalars back to the CPU.
+
+`CouncilEngine.enable_modular_ring` is opt-in before creating sessions;
+`materialize_ring` is its locked Council publication boundary. The caller supplies
+the Column or Stitched plan selected by its routing policy. Publication increments
+the weights revision, invalidating shared-prefix reuse. Existing session KV
+history remains historical context across mid-session swaps. The legacy LoRA
+publisher and serialized checkpoints remain independent. The current HTTP API
+continues to expose the legacy LoRA protocol; modular plans use the Python API.
+
+The ring is process-resident across session closes, like common model weights.
+After releasing kernels/graphs and engine session storage, close the ring on its
+owning stream to release its resources. Full teardown qualification collects
+cycles and releases allocator caches; warmed session-close checks do neither.
+The primary modular decode table uses the native KV kernel directly, with one KV
+slot and no separate 2 GB legacy LoRA pool. A separate combined CouncilEngine
+probe includes that pool outside PyTorch when checking the owned VRAM bound.
+Complete process teardown also clears PyTorch's per-stream cuBLAS workspace
+cache using `torch._C._cuda_clearCublasWorkspaces()` after every graph is closed,
+before `empty_cache()`. This private Torch API is used only by the isolated
+benchmark teardown; clearing it while another captured graph can replay is unsafe.
+Session-close and mid-session swap checks never clear either cache.
+
+Forge uses one residual trainer for LoRA and modular cells. Modular FP32 optimizer
+parameters are exported as finite FP16 cells. Gate-only calibration can load a
+multi-expert sheet and train all token gates jointly with every expert matrix and
+the common model frozen. The local CLI uses a subprocess deadline; the API checks
+time at step boundaries. No public test split participates in local training or
+the held-out development sanity check.
+
 `CouncilEngine` in `moe2council/council_runtime.py` owns the intent matcher, adapter
 layouts, slab views, bridge and session registry. `CouncilServingRuntime` remains
 an alias. The caller owns the model and may supply an allocator/NREM worker.

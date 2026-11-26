@@ -4,6 +4,16 @@ moe2council is an inference proof of concept combining fixed-address slab leases
 intent-selected low-rank adapters, Qwen2 KV storage, captured decode graphs,
 background NREM publication and a local OpenAI-compatible HTTP/SSE server.
 
+The optional v0.7 path adds non-standalone per-layer SwiGLU residual experts in
+a checksummed, pinned `[expert][layer]` host sheet. The original FFN remains the
+Anchor FFN. Column or Stitched plans publish into K fixed VRAM columns and a GPU
+active mask through a dedicated copy stream; captured decode consumes only those
+resident views. All K branches remain in the graph, including inactive slots.
+Zero-initialized down matrices give exact base parity. Current cells are FP16;
+INT8 expert cells are not implemented. See the
+[modular architecture](runtime_architecture.md#modular-sheet-and-execution-ring-v07)
+for publication ownership, cache revision rules and legacy compatibility.
+
 ## Mechanisms
 
 1. A native 2,000,000,000-byte device pool supplies stable page addresses. Release

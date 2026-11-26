@@ -47,12 +47,21 @@ jobs:
           moe2council-serve --help
           moe2council-server --help
           moe2council-forge --help
+          moe2council-forge init-sheet --help
+          moe2council-forge pack-sheet --help
+          moe2council-forge train-modular-expert --help
+          python scripts/kaggle_distill_modular_experts.py --help
+          python benchmarks/bench_modular_ring.py --help
           python benchmarks/prepare_public_datasets.py --help
 
       - name: Smoke v5 full-depth adapters router and offline formal evaluation
         run: |
           python -m pytest tests/test_adapter_bundles.py::AdapterBundleTest::test_full_depth_rank_sixteen_checkpoint_and_atomic_rejection tests/test_router_confusion.py::RouterTest -q
           python benchmarks/eval_formal_suite.py --mock --limit 1 --output-dir tests/tmp_formal_smoke
+
+      - name: Smoke v7 offline modular sheets publication and forge
+        run: |
+          python -m pytest tests/test_expert_sheet.py tests/test_modular_ring.py tests/test_modular_ffn.py tests/test_modular_forge.py -q
 
       - name: Smoke v3 mock metrics dashboard sampling and SSE usage
         run: |

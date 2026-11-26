@@ -7,6 +7,50 @@ An inference proof of concept for Qwen2/2.5 serving on an RTX 2060 6 GB.
 CUDA graph decode, and background NREM publication. The local HTTP/SSE server
 uses Python's standard library and the existing Torch/Transformers dependencies.
 
+## v0.7 modular residual rings
+
+The optional FP16 expert sheet keeps complete per-layer SwiGLU residuals in pinned
+host RAM. Embeddings, attention, norms, LM head and the original Anchor FFN stay
+resident. A width-256 cell holds gate/up/down matrices and a router vector;
+zero-initialized down matrices preserve the base output exactly. Experts require
+the common model and cannot run independently. Existing LoRA checkpoints and
+Forge commands retain their formats.
+
+```python
+from moe2council.expert_sheet import ExpertSheet, SheetSlicePlan
+
+# engine is an FP16 CouncilEngine; enable before its first session.
+sheet = ExpertSheet.load("local_checkpoints/gaia_v7_6expert.sheet")
+ring = engine.enable_modular_ring(sheet, slots=2)
+engine.materialize_ring(SheetSlicePlan.column(sheet.spec, 0))
+# Or select a different expert at every layer:
+engine.materialize_ring(SheetSlicePlan.stitched(sheet.spec, [l % 6 for l in range(28)]))
+```
+
+Publish at a generation boundary on the owning thread. The dedicated copy stream
+waits for preceding compute, copies fixed-address cells, publishes the GPU mask,
+then fences subsequent decode. Graph replay runs all configured slots with
+device-side masks and gates. It reads no host expert weights. Device-only replay
+can avoid PCIe entirely; returning streamed tokens still requires scalar D2H
+readbacks. See the [architecture](docs/runtime_architecture.md) and the
+[hardware report](benchmarks/modular_ring_report.md) for measured scope and limits.
+
+```powershell
+moe2council-forge init-sheet --base-model <local-model> --output local_checkpoints/zeros.sheet --experts 5
+moe2council-forge train-modular-expert --base-model <local-model> --data local_datasets/train/gsm8k.jsonl --output local_checkpoints/math.sheet --max-seconds 600
+moe2council-forge pack-sheet --sources local_checkpoints/math.sheet local_checkpoints/zeros.sheet --output local_checkpoints/combined.sheet
+```
+
+Training freezes the common model, uses completion-only loss, checkpointing and
+microbatch one, and caps local modular width at 512. The CLI process deadline
+includes loading; timeout fails the run. The Python training API checks the
+budget between optimizer steps. Training rejects test/eval/dev paths and accepts
+labelled GSM8K/MBPP train rows or validated teacher traces. The
+[Kaggle script](scripts/kaggle_distill_modular_experts.py) trains up to six experts
+on two T4s, then jointly calibrates their token gates on mixed training data.
+That external workflow is supplied for execution on Kaggle; local qualification
+does not establish T4 performance or expert accuracy gains.
+
 ## Run the server
 
 ```powershell
