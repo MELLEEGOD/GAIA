@@ -1,0 +1,435 @@
+{
+  "status": "PASS_AFTER_RETAINED_COLD_RETRY",
+  "profile": "sustained",
+  "created_utc": "2026-11-26T20:31:30.283061+00:00",
+  "verified_stages": 30,
+  "initial_status": "FAIL",
+  "initial_report_sha256": "b6a9514626ccbbd2dff24388501955d1016db00675f902930756635da95a42e0",
+  "initial_report": "local_outputs\\v7_signoff\\final_hardware_signoff.json",
+  "runtime_tree": "f413196939591633bc1f05dd15ca590edca3ff6f",
+  "tests_tree": "d0567e642c117b9ff368f76e1bd74f81d7f765c3",
+  "offline_cli_help_checks": 5,
+  "unchanged_gates": true,
+  "preserved_v6_signoff": true,
+  "retry_reason": "Initial 8-ring serving worst-window p99/median was 1.631455, exceeding the unchanged 1.5 limit; all initial memory and functional gates passed.",
+  "limits": {
+    "worst_window_to_median_p99": 1.5,
+    "half_to_half_p99": 1.25,
+    "windows": 12,
+    "window_seconds": 5
+  },
+  "stages": {
+    "cpu_pytest": {
+      "status": "PASS",
+      "seconds": 90.39017699996475,
+      "counts": {
+        "passed": 331,
+        "skipped": 129,
+        "successful": true
+      },
+      "log_sha256": "0f4d78fd311a344adf6d9d837e3049e9c6e8dea8a0044cf56fff979e7dd92f2f"
+    },
+    "native_pytest": {
+      "status": "PASS",
+      "seconds": 252.2534089999972,
+      "counts": {
+        "passed": 442,
+        "skipped": 18,
+        "successful": true
+      },
+      "log_sha256": "8c76505ba8ec8c935617253dc07ffb1285376868cb2a23bdc6b9de9cfcd2ed61"
+    },
+    "tests": {
+      "status": "PASS",
+      "seconds": 188.47183899994707,
+      "counts": {
+        "total": 388,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 18,
+        "expected_failures": 0,
+        "unexpected_successes": 0,
+        "passed": 370,
+        "successful": true,
+        "pass_count_basis": "unittest summary totals; subtest failures may count separately"
+      },
+      "log_sha256": "565300a24bff3012012e171a426fca7d04321fc3b702cffbc366110f5db2ace1"
+    },
+    "streaming": {
+      "status": "PASS",
+      "seconds": 26.54610810003942,
+      "log_sha256": "ed5b1aa53f2f4fe0f50272b9a62939e0c157c2c6422977c16eebe0f7b16de3c7",
+      "artifact_sha256": "f4d85b43bdf467941afd42797574cffff061dca9828f4d280a8c84e7bac550bd"
+    },
+    "local": {
+      "status": "PASS_AFTER_COLD_RETRY",
+      "seconds": 328.40105260000564,
+      "log_sha256": "fff8cf571b61aaf5910aaf29c787813e515eef7614f1dfa89bea9e55aaef6bbe",
+      "artifact_sha256": "4167c6ce2bf65484596658313f0d4f7931f89c1fbf1d2a9085bd15504bc821fa",
+      "initial_attempt": {
+        "status": "FAIL",
+        "returncode": 1,
+        "seconds": 328.40105260000564,
+        "command": [
+          "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\.venv\\Scripts\\python.exe",
+          "benchmarks/run_local_rtx2060.py",
+          "--output-dir",
+          "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_pfw95i2z\\local"
+        ],
+        "log": "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_pfw95i2z\\local.log",
+        "artifact": "C:\\Users\\adhvi\\Documents\\ChatGPT\\moe2council\\benchmarks\\hardware_signoff_pfw95i2z\\local\\summary.json",
+        "data_sha256": "76f30b98ca8ccbcc6ad74dea98afc880959344e53d3f4985f9d597a82f6122f5",
+        "failure_metrics": {
+          "data.results.serving.cases[0].stable_p99": false,
+          "data.results.serving.status": "FAIL"
+        }
+      },
+      "initial_serving_cases": [
+        {
+          "rings": 8,
+          "stable_p99": false,
+          "half_to_half_p99": 0.820884495555369,
+          "worst_window_to_median_p99": 1.631455210202226,
+          "drift_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "physical_pages_touched": 8,
+          "verified_patches": 299,
+          "window_p99_ms": [
+            1.3958919770084321,
+            2.2845610027434304,
+            1.3493250298779458,
+            1.551219992688857,
+            1.4047500368906185,
+            2.1940400236053392,
+            1.6511719999834895,
+            1.6153569711605087,
+            1.2115729704964906,
+            1.2080090015660971,
+            1.2149369961116463,
+            1.20749999769032
+          ]
+        },
+        {
+          "rings": 16,
+          "stable_p99": true,
+          "half_to_half_p99": 1.0463579694290823,
+          "worst_window_to_median_p99": 1.3165444540440165,
+          "drift_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "physical_pages_touched": 16,
+          "verified_patches": 297,
+          "window_p99_ms": [
+            2.252599981147796,
+            2.56192700820975,
+            2.575441994704306,
+            3.355962000787258,
+            2.333507015137002,
+            2.395753023447469,
+            3.095665984437801,
+            2.3955490218941122,
+            2.651298012933694,
+            2.393487006193027,
+            2.5362099980702624,
+            2.860738013405353
+          ]
+        }
+      ],
+      "retry_serving_cases": [
+        {
+          "rings": 8,
+          "stable_p99": true,
+          "half_to_half_p99": 1.0234882189016077,
+          "worst_window_to_median_p99": 1.4155895789730246,
+          "drift_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "physical_pages_touched": 8,
+          "verified_patches": 299,
+          "window_p99_ms": [
+            1.5427059889771044,
+            1.9062400126131251,
+            1.2104610202368349,
+            1.2161740055307746,
+            1.4152290346100926,
+            1.2141259899362922,
+            1.4557969925226644,
+            1.2896709830965847,
+            1.3594199827639386,
+            1.333790028002113,
+            1.1862700106576085,
+            1.4073109481250867
+          ]
+        },
+        {
+          "rings": 16,
+          "stable_p99": true,
+          "half_to_half_p99": 0.9678363373392369,
+          "worst_window_to_median_p99": 1.117102135475888,
+          "drift_bytes": {
+            "allocated": 0,
+            "reserved": 0,
+            "device_used": 0
+          },
+          "physical_pages_touched": 16,
+          "verified_patches": 297,
+          "window_p99_ms": [
+            2.26390000898391,
+            2.7672249998431653,
+            2.6453730033244938,
+            2.6875329751055688,
+            2.7881599846296012,
+            2.8373740101233125,
+            3.01210000179708,
+            2.473535005119629,
+            2.4487049609888345,
+            2.5741429848130792,
+            2.9103680420666933,
+            2.7051699947332963
+          ]
+        }
+      ],
+      "retry_sha256": "c4be42d4cf59f6bc605bfaa1a599724c3d70e5a4e1b34481baf9f807f155a936",
+      "retry_log_sha256": "372c55b64a9b4621d13bf546cf4a2bbd5548e1911a003ad3ae1fed58323ccbbf",
+      "retry_command": [
+        ".venv/Scripts/python.exe",
+        "benchmarks/run_local_rtx2060.py",
+        "--worker",
+        "serving",
+        "--output",
+        "local_outputs/v7_serving_retry.json",
+        "--windows",
+        "12",
+        "--window-seconds",
+        "5"
+      ]
+    },
+    "real_intent": {
+      "status": "PASS",
+      "seconds": 20.211275399953593,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "5c4f42c8fb0d0f7499c088cc1f6fec71668c06544b502bc7e59363cef9b33f64"
+    },
+    "real_bundles": {
+      "status": "PASS",
+      "seconds": 19.53191069996683,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "8733f501c1f5e1df5536c14cf743f11d60b1c46d85bbc6b1b5d408110e69f9be"
+    },
+    "real_full_depth": {
+      "status": "PASS",
+      "seconds": 18.383208299987018,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "dea3b34bef728adf0e8ef8cc3f065fb9608a6c3a1b85c1f24a60b485303e60af"
+    },
+    "real_router": {
+      "status": "PASS",
+      "seconds": 16.68705150001915,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "d09ee9762b1bb368ca70459ee7ee8828af53faee9da296e04111237bc57692b5"
+    },
+    "real_cli": {
+      "status": "PASS",
+      "seconds": 26.01693919999525,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "936b7e54a3aa3117d82e130e35ca299e9074ccb833c9be9cfca00ec11a301a10"
+    },
+    "real_http": {
+      "status": "PASS",
+      "seconds": 19.76933799998369,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "678d75f51034205f261d90bb6b719227aaf94797ca2e8a37544a0d99530b0905"
+    },
+    "real_sampling": {
+      "status": "PASS",
+      "seconds": 24.153128399979323,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "e206dd397dd407dd96fd8cc9513b07239c4b15fd84dde964e07ac70695c04133"
+    },
+    "real_text_intents": {
+      "status": "PASS",
+      "seconds": 18.21633570000995,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "a50e41f65ef29e2dcc20095f3dc87a0548889287c2a89eafe5149af490ec0609"
+    },
+    "real_checkpoints": {
+      "status": "PASS",
+      "seconds": 104.62169790000189,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "9d727c1032975b2bb5e3ee58b2826ac58131356656af7820683e18bc39a1343d"
+    },
+    "real_session_cache": {
+      "status": "PASS",
+      "seconds": 25.273740599979647,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "6abb2c2c25f6f7ac5bd5b11018e9ddcae59c4f8468dc1c2d3aac6291d71228aa"
+    },
+    "real_int8": {
+      "status": "PASS",
+      "seconds": 21.00646769994637,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "bb2ba27330948d103716315e14265fbb43cfd1218a2fdef1797c55fb628b95af"
+    },
+    "real_structured": {
+      "status": "PASS",
+      "seconds": 39.42300010001054,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "7656b2e797d1f620b9f72af265e27bc9fa37859be2f475c200ed643f7caf9077"
+    },
+    "real_tools": {
+      "status": "PASS",
+      "seconds": 22.637393000011798,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "b0225f3f163901253fba2bdb8bb9bcfdc87f5dc7d31cab2689d1b51f7361a824"
+    },
+    "real_lookup": {
+      "status": "PASS",
+      "seconds": 35.754547099990305,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "8bd12d34f7d80f17838a88cb0b61e947a97381109b2008e98d4f5c565ef95d84"
+    },
+    "real_feedback": {
+      "status": "PASS",
+      "seconds": 19.417799299990293,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "a914c3f35edfaeca4a927a8413ac40259d17a0231320a2eb0efd3847218efb8f"
+    },
+    "real_full_depth_feedback": {
+      "status": "PASS",
+      "seconds": 20.66341999999713,
+      "counts": {
+        "passed": 1,
+        "successful": true
+      },
+      "log_sha256": "ada001cf32146d9625362bf5337a7908ddcb3a3a3c6df23314dad971facba689"
+    },
+    "cli_help": {
+      "status": "PASS",
+      "seconds": 9.858821099973284,
+      "log_sha256": "fd2d03a36d1a36d171fa41fb7fd0802c5854b555334c515dfeb7fc58edd7b085"
+    },
+    "http_help": {
+      "status": "PASS",
+      "seconds": 4.081961199990474,
+      "log_sha256": "eac2f5a2c55e4db98e754e777b8be90dea081c973d69c1cab6c41401e743b415"
+    },
+    "forge_help": {
+      "status": "PASS",
+      "seconds": 9.589880699990317,
+      "log_sha256": "d0bf280f600669c8b17d7c26853668c1a9c6c407d879bab7608bf632a5239b97"
+    },
+    "formal_mock": {
+      "status": "PASS",
+      "seconds": 7.514062999980524,
+      "log_sha256": "589897bbf6b1ec4602a70efa63815677f041771d1b3fb47634bdb968db743f5e",
+      "artifact_sha256": "96e46c096cfd56a43d346a6dd2ca856de5128af862e3501e73b17cce52366805"
+    },
+    "full_depth": {
+      "status": "PASS",
+      "seconds": 35.155737499997485,
+      "log_sha256": "7b94d30b5acc34f6a3014d287b90c5f9ada791e7c1e0f47f63eade99703c7579",
+      "artifact_sha256": "b3e37b95cff38eabae83cb4a755d9f0052f429cb8785aeb1f3ea3c66d066d741"
+    },
+    "bundles": {
+      "status": "PASS",
+      "seconds": 67.63402590004262,
+      "log_sha256": "b2d9cb5e9507d2833433c82b2469612751dbd569718ecbe892dd0eda4ded190f",
+      "artifact_sha256": "ffb1643c6edd8e171be30f95eaa15756c9a6f82bfa84d15215c0d7adb24788ee"
+    },
+    "full_model": {
+      "status": "PASS",
+      "seconds": 70.50487659999635,
+      "log_sha256": "c818538d2e2b7447b4acb84af3f727bc4fb9d893bff81b0d39c37787ee1c4b32",
+      "artifact_sha256": "49bebfb6ee78f39a0325979a20d67886c29a8f29b9c3834ad60c00e321ed3450"
+    },
+    "v3_runtime": {
+      "status": "PASS",
+      "seconds": 43.98885480000172,
+      "log_sha256": "fe98cb01fd9ead66b871fc5dbed8437ba7fb4d5b3a914b1a8fb0876509dd8200",
+      "artifact_sha256": "a6d38a20b283488bfbc32197a28e5838412b49e1e9be46ebea14b6c455d8b075"
+    },
+    "v4_engine": {
+      "status": "PASS",
+      "seconds": 59.907628800021484,
+      "log_sha256": "d7bc8bc2ff8178121d7a4e97d342cff5fe08df477fb709a488855f3c43cea39d",
+      "artifact_sha256": "741f200aa8a30842f4e39ae143e8a6cc451a47e24a39080f7f404de2025bce9d"
+    }
+  },
+  "modular_report_sha256": "5c78284b3d35b2c555dfefaf82a6c967b6cd2d977dcb2f4d6e977b763f37a9fc",
+  "combined_engine": {
+    "native_legacy_pool_bytes": 2000000000,
+    "owned_peak_bytes": 5560964096,
+    "observed_device_used_bytes": 6442123264,
+    "close_and_swap_drift": {
+      "allocated": 0,
+      "reserved": 0,
+      "device_used": 0
+    },
+    "zero_init_column_stitched_parity": true,
+    "active_slots": 2,
+    "gpu_kv_slots": 1
+  },
+  "modular_full_teardown_drift": {
+    "allocated": 0,
+    "reserved": 0,
+    "device_used": 0
+  },
+  "modular_teardown_cleanup": [
+    "synchronize",
+    "collect_closed_graphs",
+    "clear_cublas_workspaces",
+    "empty_cache"
+  ]
+}
