@@ -1,0 +1,80 @@
+{
+  "opt1_final_decode.log": [
+    "3/3 EAGLE-3 NIAH, zero recaptures, replays {1: 0, 4: 9}",
+    "mapped EAGLE-3 peak allocated/reserved GiB [3.559046745300293, 3.650390625]"
+  ],
+  "4b_live.log": [
+    "hypernet_warmstart {'mode': 'hypernet_warmstart', 'emit_ms': 144.38369999697898, 'K': 1, 'effective_rank': 8, 'initial': [1.226484775543213], 'final': [0.11391966789960861], 'anchor_kl': 1.1754474414757583e-14, 'steps': 11, 'rank': 2, 'refine_ms': 96.14960000908468, 'retention': True} {'allocated_gib': 3.7003870010375977, 'reserved_gib': 3.955078125, 'peak_allocated_gib': 3.757822036743164, 'peak_reserved_gib': 3.994140625, 'ceiling_gib': 4.5}"
+  ],
+  "5b_full.log": [
+    "Gate 1 PASS exact graph and 5/5 HTTP recall after restart",
+    "Gate 5 PASS peak allocated/reserved GiB 3.7798752784729004 4.0078125"
+  ],
+  "5c_full.log": [
+    "Gate 2 PASS 6/6 JSON + 4/4 required tools",
+    "Gate 4 PASS {'allocated_gib': 3.6716599464416504, 'reserved_gib': 3.908203125, 'peak_allocated_gib': 3.736513137817383, 'peak_reserved_gib': 3.908203125, 'ceiling_gib': 4.5}"
+  ],
+  "6a_opt1_results.md": [
+    "One warmed sample per path and prompt, batch one, fresh mapped FP16 chart, speculation disabled. Each entry gives seconds and tokens per second. The 576 MiB native arena is included in the memory figures. The server sweep used the GPU owner with the routing activation hook so the full prompt could fit without a generated token.",
+    "| 1,024 | 0.87984 / 1,163.85 | 0.79447 / 1,288.92 | 0.60612 / 1,689.43 | 3.2621 / 3.4277 | 3.2691 / 3.4297 |",
+    "| 8,192 | 7.24176 / 1,131.22 | 5.88427 / 1,392.19 | 5.05480 / 1,620.64 | 3.2792 / 3.4277 | 3.3289 / 3.4316 |",
+    "| 16,384 | 13.94390 / 1,174.99 | 11.29845 / 1,450.11 | 9.73360 / 1,683.24 | 3.2793 / 3.4277 | 3.3770 / 3.4316 |",
+    "| 32,768 | 27.12681 / 1,207.96 | 22.75041 / 1,440.33 | 19.52289 / 1,678.44 | 3.2794 / 3.4277 | 3.4588 / 3.4980 |",
+    "At all four lengths both fast paths matched the same eager reference exactly. Maximum final-logit and full FP16 chart absolute errors were 0, with no nonfinite values. At both 16K and 32K all three passcodes matched through EOS at 10%, 50% and 90% depth without graph recapture. Phase 6A and Opt1 greedy IDs matched 97/97 each for the 33- and 29-token algebra prompts and the 1,024-token archive.",
+    "The sm_75 kernel processes a 128 \u00d7 128 tile in 64-wide groups. It unpacks group-64 INT4 in registers and uses two 32 KiB shared-memory pages and FP32 tensor-core accumulators. It reproduces the CUDA 12.6 cuBLASLt split reductions in registers. The main kernel used 168 registers and the 128-row K/V specialization used 175. Both compiled with zero spill stores, spill loads and stack bytes. The existing sm_75 PyTorch efficient attention kernel performs tiled online softmax. RoPE writes grouped queries directly, and a bounded FP16 causal bias is reused across heads and layers.",
+    "The first two unmodified decode bandwidth runs missed their thresholds. The first recorded 203.80 GB/s for M=1 K and 238.39 GB/s for aggregate M=4. The second cleared M=1 but recorded 240.95 GB/s for M=4. The third passed at 272.29 GB/s aggregate M=1, 213.38 GB/s minimum M=1 and 246.70 GB/s aggregate M=4. The M=4 threshold is 245 GB/s."
+  ],
+  "opt1_benchmark.log": [
+    "fast 1 fused 1 32768 seconds 19.52289 tok/s 1678.44 GiB [3.2794, 3.4277] first 279",
+    "Opt1 speed target FAIL"
+  ],
+  "6b_live.log": [
+    "Gate 4 PASS zero recaptures {'allocated_gib': 3.7111263275146484, 'reserved_gib': 3.966796875, 'peak_allocated_gib': 3.800462245941162, 'peak_reserved_gib': 3.966796875, 'ceiling_gib': 4.5}"
+  ],
+  "6c_live.log": [
+    "Gate 3 PASS {'allocated_gib': 3.7255802154541016, 'reserved_gib': 3.9453125, 'peak_allocated_gib': 3.8243207931518555, 'peak_reserved_gib': 3.9453125, 'ceiling_gib': 4.5} recaptures 0",
+    "Gate 2 restart 3/3 PASS",
+    "Gate 3 PASS {'allocated_gib': 3.7027530670166016, 'reserved_gib': 3.951171875, 'peak_allocated_gib': 3.7890801429748535, 'peak_reserved_gib': 3.951171875, 'ceiling_gib': 4.5} recaptures 0"
+  ],
+  "6d_live_final.log": [
+    "6D gate 2 PASS zero recaptures",
+    "6D gate 3 PASS FP16 max error 0.0 {'allocated_gib': 3.703634738922119, 'reserved_gib': 3.9453125, 'peak_allocated_gib': 3.8066701889038086, 'peak_reserved_gib': 3.9453125, 'ceiling_gib': 4.5} {'nodes': 10, 'leaves': 1, 'pinned_nodes': 2, 'cached_tokens': 763, 'pool_used_mb': 117.728515625, 'pool_budget_mb': 208.0, 'hits': 5, 'misses': 1, 'hit_rate': 0.8333333333333334, 'evictions': 7}"
+  ],
+  "6e_full.log": [
+    "6E gate 1 PASS",
+    "6E gate 2 PASS",
+    "6E gate 3 PASS cpu {'allocated_gib': 3.702828884124756, 'reserved_gib': 3.943359375, 'peak_allocated_gib': 3.7915282249450684, 'peak_reserved_gib': 3.943359375, 'ceiling_gib': 4.5}",
+    "6E gate 3 PASS cuda_transient {'allocated_gib': 3.702828884124756, 'reserved_gib': 3.91796875, 'peak_allocated_gib': 3.7915282249450684, 'peak_reserved_gib': 3.919921875, 'ceiling_gib': 4.5}"
+  ],
+  "7_gates.log": [
+    "7 gate 1 PASS M=1 and EAGLE-3, 0 recaptures",
+    "calibrate cumulative allocated/reserved GiB including arena (3.965630531311035, 4.125)",
+    "timeseries held-out 12 /12 ['A', 'B', 'A', 'B', 'A', 'B', 'A', 'B', 'A', 'B', 'A', 'B']",
+    "calibrate cumulative allocated/reserved GiB including arena (3.972754955291748, 4.146484375)",
+    "bytes held-out 12 /12 ['A', 'B', 'A', 'B', 'A', 'B', 'A', 'B', 'A', 'B', 'A', 'B']"
+  ],
+  "8_memory.log": [
+    "seed 0 graph recaptures {'allocated_gib': 3.75606632232666, 'reserved_gib': 4.203125, 'peak_allocated_gib': 4.046814441680908, 'peak_reserved_gib': 4.203125, 'ceiling_gib': 4.5}",
+    "Gate 2 PASS preemption, recall, clean replacement and restart",
+    "Gate 4 PASS peak allocated/reserved GiB with arena 4.046814441680908 4.203125"
+  ],
+  "p9live.log": [
+    "SSE ['propose', 'probe', 'probe', 'compose', 'retired']",
+    "Post-flush 'Remove the leading dot slash'",
+    "Deep NREM and serving {'allocated_gib': 3.7252187728881836, 'reserved_gib': 4.14453125, 'peak_allocated_gib': 3.9997334480285645, 'peak_reserved_gib': 4.14453125, 'ceiling_gib': 4.5} recaptures 0"
+  ],
+  "9b-live.log": [
+    "Gate 1 PASS max Shapley error 2.6756374893466273e-14 collective winner; valid hits/160 78 naive 0 incorrect/hits 0 78 budget .045",
+    "Live SSE False miss/median hit ms 1197.9227999981958 11.65729999775067 speedup 102.76160004712418 all hits ms [19.251599995186552, 3.494799995678477, 11.65729999775067, 2.6883000100497156, 4.196599998977035, 23.812700004782528, 16.30940000177361]",
+    "Live SSE True miss/median hit ms 1197.9227999981958 15.206200012471527 speedup 78.77857709458686 all hits ms [2.8590000001713634, 28.2978000032017, 2.5942000065697357, 27.554600004805252, 15.59159999305848, 15.206200012471527, 14.811100001679733]",
+    "seed peak {'allocated_gib': 3.75606632232666, 'reserved_gib': 4.193359375, 'peak_allocated_gib': 4.046223163604736, 'peak_reserved_gib': 4.193359375, 'ceiling_gib': 4.5} recaptures 0",
+    "Gate 3 PASS Jade -> Ruby; index and trust restored; revoked"
+  ],
+  "9c_live.log": [
+    "Calibration peak incl. arena GiB [3.947711944580078, 4.068359375] recaptures 0",
+    "Held-out 0.6666666666666666 mean coordinate L1 0.07959401938650344 [('DONE', [0.556, 0.318], ''), ('SCROLL_DOWN', [0.745, 0.803], ''), ('TYPE', [0.251, 0.217], 'violet'), ('CLICK', [0.41, 0.244], ''), ('CLICK', [0.644, 0.653], ''), ('SCROLL_DOWN', [0.634, 0.832], ''), ('TYPE', [0.609, 0.579], 'violet'), ('CLICK', [0.607, 0.665], ''), ('DONE', [0.441, 0.248], ''), ('SCROLL_DOWN', [0.636, 0.812], ''), ('TYPE', [0.492, 0.392], 'violet'), ('DONE', [0.535, 0.311], '')]",
+    "33 steps peak incl. arena GiB [3.947711944580078, 4.068359375] recaptures 0",
+    "transfer calibration and accuracy preserved",
+    "Gate 3 PASS"
+  ]
+}

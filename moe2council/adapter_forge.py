@@ -254,13 +254,15 @@ def training_rows(path):
 
 def train_lora(base_model, data, output, rank=16, max_steps=128, max_seconds=600.,
                max_length=256, seed=42, device='cuda', *, _modular_size=None,
-               _initial_sheet=None, _gate_only=False):
+               _initial_sheet=None, _gate_only=False, residual_scale=.25, beta_kl=.02):
     """Microbatch-one, checkpointed, down_proj-only base-aligned LoRA; no PEFT."""
     if (type(rank) is not int or rank not in RANKS or type(max_steps) is not int or max_steps < 1
             or not math.isfinite(max_seconds) or not 0 < max_seconds <= 3600
             or type(max_length) is not int or not 16 <= max_length <= 1024
             or type(seed) is not int or not 0 <= seed < 2**63 or device not in ('cpu', 'cuda')):
         raise ValueError('Invalid rank, step/time budget, sequence length, seed or device')
+    if not math.isfinite(residual_scale) or not 0 < residual_scale <= 1 or not math.isfinite(beta_kl) or beta_kl < 0:
+        raise ValueError('Use a residual scale in (0, 1] and a nonnegative KL weight')
     rows = modular_training_rows(data) if _modular_size is not None else training_rows(data)
     started = perf_counter()
     torch.manual_seed(seed)
@@ -313,7 +315,7 @@ def train_lora(base_model, data, output, rank=16, max_steps=128, max_seconds=600
                 module = LoRADownProjection(layer.mlp.down_proj, rank)
                 layer.mlp.down_proj = module
             else:
-                module = TrainableModularFFN(layer.mlp, model.config.hidden_size, _modular_size, expert_count)
+                module = TrainableModularFFN(layer.mlp, model.config.hidden_size, _modular_size, expert_count, residual_scale=residual_scale)
                 layer.mlp = module
             wrapped.append((layer, module))
         if initial is not None:
@@ -335,7 +337,9 @@ def train_lora(base_model, data, output, rank=16, max_steps=128, max_seconds=600
             if len(prompt) >= len(ids):
                 skipped += 1
                 continue
-            examples.append((ids, [-100] * len(prompt) + ids[len(prompt):]))
+            domain = row.get('domain', {'openai/gsm8k': 'math', 'google-research-datasets/mbpp': 'code'}.get(row['source']['dataset']))
+            target = {'math': 0, 'code': 1}.get(domain, -1)
+            examples.append((ids, [-100] * len(prompt) + ids[len(prompt):], target))
         if not examples:
             raise ValueError('No training answers fit the sequence budget')
         random.Random(seed).shuffle(examples)
@@ -350,12 +354,38 @@ def train_lora(base_model, data, output, rank=16, max_steps=128, max_seconds=600
         for step in range(max_steps):
             if perf_counter() - started >= max_seconds:
                 break
-            ids, labels = examples[step % len(examples)]
+            ids, labels, router_target = examples[step % len(examples)]
+            if _gate_only:
+                for _, module in wrapped:
+                    module.router_target = router_target
+                    module.router_aux_loss = None
             attempts += 1
             optimizer.zero_grad(set_to_none=True)
+            input_ids = torch.tensor([ids], device=device)
+            target_labels = torch.tensor([labels], device=device)
+            teacher = None
+            if _modular_size is not None and beta_kl:
+                # Reuse the frozen anchor; no second model or base autograd graph.
+                model.eval()
+                for _, module in wrapped:
+                    module.residual_enabled = False
+                try:
+                    with torch.no_grad(), torch.autocast(device_type=device, dtype=torch.float16, enabled=device == 'cuda'):
+                        base_output = model(input_ids=input_ids, use_cache=False)
+                        teacher = base_output.logits[:, :-1][target_labels[:, 1:] != -100].detach().cpu()
+                        del base_output
+                finally:
+                    for _, module in wrapped:
+                        module.residual_enabled = True
+                    model.train()
             with torch.autocast(device_type=device, dtype=torch.float16, enabled=device == 'cuda'):
-                loss = model(input_ids=torch.tensor([ids], device=device),
-                    labels=torch.tensor([labels], device=device), use_cache=False).loss
+                prediction = model(input_ids=input_ids, labels=target_labels, use_cache=False)
+                loss = prediction.loss
+                if teacher is not None:
+                    loss = loss + beta_kl * completion_kl(prediction.logits, teacher, target_labels)
+                del prediction
+                if _gate_only:
+                    loss = loss + torch.stack([module.router_aux_loss for _, module in wrapped]).mean()
             if not torch.isfinite(loss):
                 raise ValueError('Non-finite training loss')
             scaler.scale(loss).backward()
@@ -384,13 +414,18 @@ def train_lora(base_model, data, output, rank=16, max_steps=128, max_seconds=600
             for index, (_, module) in enumerate(wrapped):
                 for expert in range(expert_count):
                     for name, value in sheet.cell(expert, index).items():
-                        source = getattr(module, name)[expert].detach().cpu().half()
+                        source = getattr(module, name)[expert].detach().cpu()
+                        # Sheets have no scale field: bake it into down_proj once for inference.
+                        if name == 'down_proj':
+                            source = source * residual_scale
+                        source = source.half()
                         if not source.isfinite().all():
                             raise ValueError('Modular parameters overflow FP16')
                         value.copy_(source)
             sheet.save(output)
             return dict(output=str(output), training=dict(method='gates_only' if _gate_only else 'anchor_residual_swiglu',
                 steps=len(losses), attempted_steps=attempts, losses=losses, seed=seed, microbatch=1,
+                residual_scale=residual_scale, beta_kl=beta_kl, scale_baked_into_down_proj=True,
                 completion_only=True, max_seconds=max_seconds, elapsed_seconds=perf_counter() - started,
                 data_sha256=hashlib.sha256(Path(data).read_bytes()).hexdigest(), memory=memory))
         engine = layout_engine(model.config, rank, list(range(len(wrapped))))
@@ -420,8 +455,10 @@ def train_lora(base_model, data, output, rank=16, max_steps=128, max_seconds=600
 
 class TrainableModularFFN(torch.nn.Module):
     """FP32 trainable residual paired with a frozen common FP16/FP32 anchor."""
-    def __init__(self, anchor, hidden, width, experts=1):
+    def __init__(self, anchor, hidden, width, experts=1, residual_scale=.25):
         super().__init__()
+        self.residual_scale = residual_scale
+        self.residual_enabled = True
         self.anchor = anchor
         self.anchor.requires_grad_(False)
         device = next(anchor.parameters()).device
@@ -430,17 +467,80 @@ class TrainableModularFFN(torch.nn.Module):
         self.down_proj = torch.nn.Parameter(torch.zeros(experts, hidden, width, device=device))
         self.router = torch.nn.Parameter(torch.zeros(experts, hidden, device=device))
         self.scale = hidden ** -.5
+        self.router_target = None
+        self.router_aux_loss = None
 
     def forward(self, x):
         f = torch.nn.functional
         # FP32 parameters retain optimizer precision; autocast owns CUDA compute.
         value = x.float()
         output = self.anchor(x)
+        if not self.residual_enabled:
+            return output
+        if self.router_target is not None:
+            # Compute regularizers in FP32 even under mixed precision.
+            with torch.autocast(device_type=x.device.type, enabled=False):
+                logits = f.linear(value, self.router) * self.scale
+                self.router_aux_loss = router_calibration_loss(logits, self.router_target)
         for k in range(self.router.shape[0]):
             hidden = f.silu(f.linear(value, self.gate_proj[k])) * f.linear(value, self.up_proj[k])
             gate = torch.sigmoid(f.linear(value, self.router[k].unsqueeze(0)) * self.scale)
-            output = output + (f.linear(hidden, self.down_proj[k]) * gate).to(x.dtype)
+            output = output + (f.linear(hidden, self.down_proj[k]) * gate * self.residual_scale).to(x.dtype)
         return output
+
+
+def completion_kl(logits, teacher, labels):
+    """KL(base || adapted) on shifted completion tokens, with bounded FP32 workspaces."""
+    student = logits[:, :-1][labels[:, 1:] != -100]
+    if len(student) != len(teacher) or not len(student):
+        raise ValueError('KL requires matching nonempty completion logits')
+    total = student.new_zeros((), dtype=torch.float32)
+    for start in range(0, len(student), 8):
+        log_p = student[start:start + 8].float().log_softmax(-1)
+        log_q = teacher[start:start + 8].to(student.device).float().log_softmax(-1)
+        total = total + torch.nn.functional.kl_div(log_p, log_q, log_target=True, reduction='sum')
+    return total / len(student)
+
+
+def router_calibration_loss(logits, target):
+    """Batch token load balance, labelled domain supervision and logit z-loss."""
+    logits = logits.float().reshape(-1, logits.shape[-1])
+    probabilities = logits.softmax(-1)
+    load = probabilities.mean(0)
+    balance = logits.shape[-1] * load.square().sum() - 1
+    z_loss = logits.logsumexp(-1).square().mean()
+    supervised = logits.sum() * 0
+    if target >= 0:
+        if target >= logits.shape[-1]:
+            raise ValueError('Router domain label has no corresponding expert')
+        supervised = torch.nn.functional.cross_entropy(
+            logits, torch.full((logits.shape[0],), target, device=logits.device, dtype=torch.long))
+    return .02 * balance + supervised + .001 * z_loss
+
+
+def calibrate_gates(base_model, data, output, math_sheet=Path('local_checkpoints/math.sheet'),
+                    code_sheet=Path('local_checkpoints/code.sheet'), **kwargs):
+    """Stage 3: restart from the two original specialists, never a calibrated final sheet."""
+    from tempfile import TemporaryDirectory
+    from .expert_sheet import ExpertSheet
+    rows = modular_training_rows(data)
+    if any(row.get('domain') not in (None, 'math', 'code', 'chat') for row in rows):
+        raise ValueError('Calibration domain must be math, code or chat')
+    if not all(any(row.get('domain', {'openai/gsm8k': 'math', 'google-research-datasets/mbpp': 'code'}.get(row['source']['dataset'])) == domain for row in rows) for domain in ('math', 'code')):
+        raise ValueError('Mixed calibration requires both math and code training rows')
+    sources = [ExpertSheet.load(path, pin_memory=False) for path in (math_sheet, code_sheet)]
+    if any(sheet.spec.experts != 1 for sheet in sources):
+        raise ValueError('Stage 3 requires one math expert and one code expert')
+    width = sources[0].spec.intermediate_size
+    with TemporaryDirectory(prefix='gaia_gate_calibration_') as directory:
+        packed = Path(directory) / 'specialists.sheet'
+        pack_sheet([math_sheet, code_sheet], packed)
+        result = train_modular_expert(base_model, data, output, intermediate_size=width,
+            initial_sheet=packed, gate_only=True, **kwargs)
+    result['training']['router_losses'] = dict(load_balance_alpha=.02, supervised_ce=1., z_loss=.001)
+    result['training']['expert_sources'] = [dict(path=str(path), sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest())
+        for path in (math_sheet, code_sheet)]
+    return result
 
 
 def modular_training_rows(path):
@@ -509,7 +609,7 @@ def train_modular_expert(base_model, data, output, intermediate_size=256, initia
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ('init-sheet', 'pack-sheet', 'train-modular-expert'):
+    for command in ('init-sheet', 'pack-sheet', 'train-modular-expert', 'calibrate-gates'):
         child = commands.add_parser(command)
         child.add_argument('--output', type=Path, required=True)
         if command == 'pack-sheet':
@@ -522,14 +622,20 @@ def main(argv=None):
             child.add_argument('--layout', choices=('expert_major', 'layer_major'), default='expert_major')
         if command == 'init-sheet':
             child.add_argument('--experts', type=int, default=6)
-        if command == 'train-modular-expert':
+        if command in ('train-modular-expert', 'calibrate-gates'):
             child.add_argument('--data', type=Path, required=True)
             child.add_argument('--max-steps', type=int, default=128)
             child.add_argument('--max-seconds', type=float, default=600.)
             child.add_argument('--max-length', type=int, default=256)
             child.add_argument('--device', choices=('cpu', 'cuda'), default='cuda')
-            child.add_argument('--initial-sheet', type=Path)
-            child.add_argument('--gate-only', action='store_true')
+            if command == 'calibrate-gates':
+                child.add_argument('--math-sheet', type=Path, default=Path('local_checkpoints/math.sheet'))
+                child.add_argument('--code-sheet', type=Path, default=Path('local_checkpoints/code.sheet'))
+            else:
+                child.add_argument('--initial-sheet', type=Path)
+                child.add_argument('--gate-only', action='store_true')
+            child.add_argument('--residual-scale', type=float, default=.25)
+            child.add_argument('--beta-kl', type=float, default=.02)
             child.add_argument('--_worker', action='store_true', help=argparse.SUPPRESS)
     for command in ("import-peft", "extract-svd"):
         child = commands.add_parser(command)
@@ -558,7 +664,7 @@ def main(argv=None):
     child.add_argument("--base-model", type=Path)
     args = vars(parser.parse_args(argv))
     command = args.pop("command")
-    if command == 'train-modular-expert' and not args.pop('_worker'):
+    if command in ('train-modular-expert', 'calibrate-gates') and not args.pop('_worker'):
         # A process deadline also bounds loading and a single slow CUDA step.
         if not math.isfinite(args['max_seconds']) or not 0 < args['max_seconds'] <= 3600:
             parser.error('Use a wall-clock budget in (0, 3600] seconds')
@@ -579,10 +685,12 @@ def main(argv=None):
             bundles[ring] = path
         args["bundles"] = bundles
         args["intents"] = json.loads(args["intents"].read_text(encoding="utf-8")) if args["intents"] else []
+    if command == 'calibrate-gates':
+        args.pop('intermediate_size')
     result = {"import-peft": import_peft, "extract-svd": extract_svd,
               "pack-council": pack_council, 'train-lora': train_lora,
               'init-sheet': init_sheet, 'pack-sheet': pack_sheet,
-              'train-modular-expert': train_modular_expert}[command](**args)
+              'train-modular-expert': train_modular_expert, 'calibrate-gates': calibrate_gates}[command](**args)
     print(json.dumps(result, indent=2, allow_nan=False))
     return 0
 

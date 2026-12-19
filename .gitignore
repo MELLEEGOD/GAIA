@@ -18,3 +18,19 @@ local_datasets/
 local_checkpoints/
 *.sheet
 local_outputs/
+local_state/
+
+# Local verification, packaging and native build residue
+.pytest_cache/
+.coverage
+htmlcov/
+*.pyd
+*.obj
+*.exp
+*.ilk
+*.pdb
+*.whl
+/tmp/pdfs/
+/benchmarks/overnight_eval.log
+/local_state_restored/
+/gaia-memory.zip

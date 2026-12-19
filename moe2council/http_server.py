@@ -218,12 +218,12 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
         except OSError:
             return True
 
-    def _body(self):
+    def _body(self, max_bytes=MAX_BODY_BYTES):
         if self.headers.get("Transfer-Encoding") is not None:
             raise ValueError("Chunked request bodies are not supported")
         length = int(self.headers.get("Content-Length", "0"))
-        if not 0 < length <= MAX_BODY_BYTES:
-            raise ValueError("Use a JSON body between 1 byte and 8 MiB")
+        if not 0 < length <= max_bytes:
+            raise ValueError(f"Use a JSON body between 1 byte and {max_bytes >> 20} MiB")
         raw = self.rfile.read(length)
         if len(raw) != length:
             raise ValueError("Incomplete request body")
@@ -357,6 +357,9 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
         extra = body.get("extra_body", {})
         if not isinstance(extra, dict):
             raise ValueError("extra_body must be an object")
+        if hasattr(engine.model, "sampling_defaults"):
+            thinking = body.get("enable_thinking", extra.get("enable_thinking", False))
+            body = {**engine.model.sampling_defaults(thinking), **body, "enable_thinking": thinking}
         lookup_args = {name: body.get(name, extra.get(name)) for name in ('speculative_lookup', 'speculative_k')}
         engine._lookup_options(GenerationRequest(**lookup_args))
         intent = self.headers.get("X-Council-Intent", body.get("intent", extra.get("intent")))
@@ -399,6 +402,8 @@ class CouncilRequestHandler(BaseHTTPRequestHandler):
         try:
             def template(rows, generation):
                 options = dict(add_generation_prompt=generation, return_tensors='pt')
+                if hasattr(engine.model, "sampling_defaults"):
+                    options["enable_thinking"] = body["enable_thinking"]
                 if plan.active:
                     options['tools'] = plan.tools
                 return engine.tokenizer.apply_chat_template(rows, **options)
@@ -609,6 +614,22 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--state-dir", type=Path, default=Path("local_state"))
+    parser.add_argument("--fresh-state", action="store_true")
+    parser.add_argument("--auto-sleep", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--idle-nrem-sec", type=float, default=300)
+    parser.add_argument("--idle-rem-sec", type=float, default=900)
+    parser.add_argument("--nrem-mode", choices=("gd_only", "hypernet_only", "hypernet_warmstart"),
+                        default="gd_only")
+    parser.add_argument("--workspace-root", type=Path, help="Enable GAIA agent reads and repo ingestion under this directory")
+    parser.add_argument("--semantic-cache-max-entries", type=int, default=4096)
+    parser.add_argument("--semantic-cache-error-budget", type=float, default=.045)
+    parser.add_argument("--semantic-cache-probe-rate", type=float, default=.02)
+    parser.add_argument("--radix-ram-mb", type=int, default=512, help="GAIA FP16 prefix pool in MiB")
+    parser.add_argument("--sidecar-device", choices=("cpu", "cuda_transient"), default="cpu")
+    parser.add_argument("--sidecar-models-dir")
+    parser.add_argument("--mcp-config", type=Path, help="Trusted local MCP server allowlist for GAIA")
+    parser.add_argument("--gaia", action="store_true", help="Serve the local GAIA Qwen3 console")
     parser.add_argument("--mock", action="store_true")
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--backend", choices=("torch", "native"), default="native")
@@ -633,6 +654,17 @@ def main(argv=None):
         parser.error("Port must be between 0 and 65535")
     if args.max_queue < 0 or not math.isfinite(args.queue_timeout) or args.queue_timeout <= 0:
         parser.error("Use a nonnegative max-queue and finite positive queue-timeout")
+    if args.gaia:
+        from .gaia_server import serve
+        return serve(args.host, args.port, workspace_root=args.workspace_root, mcp_config=args.mcp_config,
+                     radix_ram_mb=args.radix_ram_mb,
+                     semantic_cache_max_entries=args.semantic_cache_max_entries,
+                     semantic_cache_error_budget=args.semantic_cache_error_budget,
+                     semantic_cache_probe_rate=args.semantic_cache_probe_rate,
+                     sidecar_device=args.sidecar_device, sidecar_models_dir=args.sidecar_models_dir,
+                     state_dir=args.state_dir, fresh_state=args.fresh_state,
+                     auto_sleep=args.auto_sleep, idle_nrem_sec=args.idle_nrem_sec,
+                     idle_rem_sec=args.idle_rem_sec, nrem_mode=args.nrem_mode)
     preload, layout = args.checkpoint, None
     if preload is not None:
         from .checkpoints import checkpoint_path, read_checkpoint

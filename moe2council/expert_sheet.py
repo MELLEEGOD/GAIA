@@ -13,13 +13,20 @@ import sys
 
 import torch
 
-from core.atomic_io import atomic_write
+from core.atomic_io import atomic_write_chunks
 
 
 MAGIC = b"GAIASHT1"
 PREFIX = struct.Struct("<8sI32s")
 MAX_HEADER = 1024 * 1024
 MAX_PAYLOAD = 8 * 1024**3
+
+
+def is_expert_sheet(path):
+    if path is None:
+        return False
+    with Path(path).open("rb") as stream:
+        return stream.read(len(MAGIC)) == MAGIC
 
 
 def aligned(size):
@@ -130,15 +137,20 @@ class ExpertSheet:
                 cell["router"].zero_()
         return self
 
+    def validate_finite(self):
+        for chunk in self.storage.split(64 * 1024**2):
+            if not chunk.view(torch.float16).isfinite().all():
+                raise ValueError("Sheet cells must contain finite FP16 values")
+
     def save(self, path):
-        payload = self.storage.numpy().tobytes()
+        payload = memoryview(self.storage.numpy())
         header = dict(version=1, dtype="float16-le", **vars(self.spec),
                       cell_bytes=self.spec.cell_bytes, payload_bytes=len(payload),
                       sha256=hashlib.sha256(payload).hexdigest())
         encoded = json.dumps(header, sort_keys=True, separators=(",", ":")).encode()
         prefix = PREFIX.pack(MAGIC, len(encoded), hashlib.sha256(encoded).digest())
         padding = b"\0" * (aligned(len(prefix) + len(encoded)) - len(prefix) - len(encoded))
-        atomic_write(path, prefix + encoded + padding + payload)
+        atomic_write_chunks(path, (prefix, encoded, padding, payload))
 
     @classmethod
     def load(cls, path, *, pin_memory=None):
@@ -171,6 +183,5 @@ class ExpertSheet:
             target = memoryview(sheet.storage.numpy())
             if stream.readinto(target) != len(target) or hashlib.sha256(target).hexdigest() != header["sha256"]:
                 raise ValueError("Sheet payload checksum mismatch")
-            if not sheet.storage.view(torch.float16).isfinite().all():
-                raise ValueError("Sheet cells must contain finite FP16 values")
+            sheet.validate_finite()
         return sheet

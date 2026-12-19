@@ -1,0 +1,880 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GAIA · Neural OS</title>
+<style>
+:root{color-scheme:dark;--line:#273138;--muted:#99aab3;--mint:#70e4bd;--blue:#83b5ff;background:#0c1014;color:#e2eaef;font:14px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0}header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:64px;padding:0 3vw;border-bottom:1px solid var(--line)}strong{letter-spacing:.17em;font-size:18px}svg{color:var(--mint);vertical-align:middle;margin-right:10px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(390px,35%);height:calc(100dvh - 64px);max-width:1700px;margin:auto}
+section,aside{min-height:0;padding:24px 3vw}section{display:flex;flex-direction:column}aside{border-left:1px solid var(--line);background:#10161b;overflow:auto;padding:20px 26px}
+h1,h2,p{margin:0}h1{font-size:21px;font-weight:550}h2{font-size:14px;font-weight:600}article{border-top:1px solid var(--line);padding:17px 0;display:grid;gap:10px}
+aside>div{margin-bottom:15px}small,output,code,.badge,dt,dd{font:12px/1.6 Consolas,monospace;color:var(--muted)}
+output,dd{color:#d9e6ed}.badge{color:var(--mint);background:#16332e;padding:2px 7px;border-radius:5px}
+button,select,textarea{font:inherit;color:inherit;background:#1b242c;border:1px solid #33414b;border-radius:7px;padding:8px 13px}
+button,select,summary{cursor:pointer}button:hover{border-color:var(--mint)}button:disabled{opacity:.5;cursor:wait}button[type=submit]{background:var(--mint);color:#081913;font-weight:600;min-width:85px}
+form{border:1px solid #384651;border-radius:13px;padding:13px;background:#141b21}textarea{width:100%;resize:vertical;min-height:65px;background:none;border:none}
+footer{flex-wrap:wrap;font-size:13px}select{padding:5px}input{accent-color:var(--mint)}#feed{flex:1;overflow:auto;margin:18px 0;scrollbar-width:thin}
+#empty{display:grid;place-content:center;height:100%;gap:10px;text-align:center;color:var(--muted)}#empty svg{margin:auto;width:56px;height:56px}
+.turn{max-width:89%;margin:18px 0 30px;overflow-wrap:anywhere}.user{margin-left:auto;width:fit-content;background:#1d2933;border-radius:12px;padding:12px 18px}
+.body,details div{white-space:pre-wrap;line-height:1.7}details{color:var(--muted);font-size:13px;margin:10px 0}summary{color:var(--blue)}
+.track{height:7px;position:relative;border-radius:3px;background:#26313a;overflow:hidden}.track i{position:absolute;height:100%;background:var(--mint);left:0}.track .blue{background:var(--blue)}
+dl{display:grid;grid-template-columns:1fr auto;margin:0;gap:5px}dd{margin:0;text-align:right}#log,#jobs{white-space:pre-wrap;overflow-wrap:anywhere}
+#log{max-height:90px;overflow:auto;color:var(--blue)}#notice{color:#ffb79d}#jobs button{font-size:12px;flex:1}#live{color:var(--mint)}
+#deepMemory button{font-size:12px;padding:5px 9px}
+#deepMemory progress{width:100%;accent-color:var(--mint);height:7px}
+#deepTraces{max-height:168px;overflow:auto}
+#deepTraces .row{border-top:1px solid var(--line);padding:7px 0;font-size:13px;overflow-wrap:anywhere}
+#deepTraces small{display:block}
+@media(max-width:850px){main{display:block}section{height:80dvh}aside{border:0}header small{display:none}aside,section{padding:16px}}
+body{font-variant-numeric:tabular-nums}
+article{min-width:0;grid-template-columns:minmax(0,1fr)}
+canvas{display:block;width:100%;height:132px;background:#080f15;border:1px solid var(--line);border-radius:10px}
+#graph{height:212px;touch-action:none;cursor:grab}#graph:active{cursor:grabbing}
+#tabs{display:flex;gap:4px}#tabs button{flex:auto;font:12px system-ui;padding:7px 3px}
+#tabs [aria-pressed=true]{color:#7effce;background:#10302a;border-color:#387968}
+#legend{min-height:20px;display:flex;gap:12px;flex-wrap:wrap}
+#stage{color:#52e5ff}#tip{overflow-wrap:anywhere}
+.body strong{font:inherit;font-weight:700;letter-spacing:normal}
+.body code{color:#8df1d2;background:#0a1219;border-radius:4px;padding:2px 5px;font-size:13px}
+.body pre{overflow:auto;background:#0a1219;padding:14px;border:1px solid var(--line);border-radius:9px}
+.body ul{margin:6px 0;padding-left:22px}.body li::marker{color:var(--mint)}
+#drop{width:100%;border:1px dashed #598d92;color:var(--mint);background:#122528;padding:14px}
+#drop.over{border-color:white;background:#224441}
+#knowledge input[type=text]{min-width:0;width:100%;background:#10161b;color:inherit;border:1px solid #33414b;border-radius:6px;padding:8px}
+#knowledge .row{gap:6px;margin:7px 0;white-space:normal;overflow-wrap:anywhere}
+#knowledge button{font-size:12px;white-space:nowrap;padding:7px}
+#knowledge label{flex:1}#knowledge progress{width:100%;accent-color:var(--mint)}
+#sessions{display:flex;gap:6px;overflow:auto;padding:14px 0 4px;flex:none}
+#sessions span{display:flex;border:1px solid var(--line);border-radius:9px;background:#141b21}
+#sessions button,.branch{white-space:nowrap;background:none;border:0;font-size:12px;color:var(--muted);padding:7px 10px}
+#sessions span[aria-current],#sessions button:hover,.branch:hover{background:#16332e;color:var(--mint);border-color:#286252}
+#sessions span[aria-current] button,#sessions>button{color:var(--mint)}
+#sessions span button:first-child{overflow:hidden;text-overflow:ellipsis;max-width:155px}
+#semantic,#radix{border-radius:20px;padding:5px 11px;text-align:center}
+@media(max-width:620px){#live{display:none}#radix{font-size:10px}}
+.media{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.media button{font-size:13px;padding:5px 9px}
+#mic{touch-action:none;user-select:none}#mic[aria-pressed=true]{color:#ffb79d;border-color:currentColor}
+#preview{max-width:100px;max-height:62px;vertical-align:middle;border-radius:6px}
+#sidecar{margin-left:auto}
+#inputs summary{color:#54dbff}#inputs summary small{float:right;color:#ffc766}
+#inputList{max-height:240px;overflow:auto;overflow-wrap:anywhere}
+#inputList div{border-left:2px solid #54dbff;padding:2px 10px;margin-top:10px}
+#inputList b{color:#e2eaef}#inputList output{display:block;color:#ffc766}
+</style>
+<header><div><svg id="mark" width="30" height="30" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2"><circle cx="20" cy="20" r="17"/><ellipse cx="20" cy="20" rx="8" ry="17" transform="rotate(35 20 20)"/><path d="M4 14Q19 26 36 26"/><circle cx="28" cy="25" r="3" fill="currentColor"/></svg><strong>GAIA</strong> &nbsp; <small>NEURAL OS / LOCAL</small></div><output class="badge" id="radix">Radix Cache</output><output class="badge" id="semantic">Semantic Cache</output><code id="live">Connecting…</code></header>
+<main><section><div class="row"><h1>Live chat</h1><button id="reset">Reset session</button></div>
+<nav id="sessions" aria-label="Chat sessions"></nav>
+<div id="feed"><div id="empty"><svg><use href="#mark"/></svg><h1>Qwen3 · 4B</h1><p>Send a message to trace a turn through GAIA.</p></div></div>
+<p id="notice" role="alert"></p>
+<form><div class="media">
+<button type="button" id="mic" aria-pressed="false">Hold to talk</button>
+<button type="button" id="attach" title="Choose, paste or drop a PNG, JPEG or BMP">Attach image</button>
+<input type="file" id="picture" accept="image/png,image/jpeg,image/bmp" hidden>
+<span id="attachment" hidden><img id="preview" alt="Attached image"> <button type="button" id="removeImage">Remove</button></span>
+<output class="badge" id="sidecar">Sidecar · idle</output></div>
+<textarea aria-label="Message" placeholder="Message GAIA or paste an image…" required></textarea>
+<footer><label><input type="checkbox" id="thinking"> Thinking</label><label><input type="checkbox" id="agent"> Agent Tools</label><label>EAGLE-3 <select id="mode"><option>Auto</option><option>On</option><option>Off</option></select></label><button id="send" type="submit">Send ↑</button></footer></form>
+</section><aside>
+<details id="knowledge" open><summary>Knowledge drawer</summary>
+<div class="row"><input id="ringName" type="text" aria-label="Ring name" placeholder="Ring name (optional)">
+<label><input id="learn" type="checkbox">Consolidate</label></div>
+<div class="row"><label for="docMode">Sleep mode</label><select id="docMode"><option value="hypernet_only">Hypernet</option><option value="hypernet_warmstart">Hypernet + GD</option><option value="gd_only">GD only</option></select></div>
+<button id="drop">Drop PDF / Markdown / Code or Ingest Folder</button><input id="files" type="file" multiple hidden>
+<div class="row"><input type="text" id="folder" aria-label="Workspace folder" placeholder="Folder under workspace root"><button id="indexFolder">Ingest folder</button></div>
+<progress id="progress" max="100" value="0"></progress><output id="ingestStatus" aria-live="polite"></output>
+<div id="sources"></div></details>
+<div class="row"><h1>Telemetry</h1><code>RTX 2060</code></div>
+<article><div id="tabs"><button aria-pressed="true">Throughput</button><button>Control plane</button><button>EAGLE / VRAM</button></div>
+<canvas id="scope" aria-label="Last 120 telemetry samples"></canvas><output id="legend"></output></article>
+<article><div class="row"><h2>VRAM</h2><output id="vram"></output></div>
+<div class="track"><i id="reserved" class="blue"></i><i id="allocated"></i></div><small id="usage"></small></article>
+<article><div class="row"><h2>Control plane</h2><span class="badge" id="regime"></span></div><output id="ring"></output><div class="row"><small>RINGGRAPH / BACKLINKS</small><output id="stage"></output></div>
+<canvas id="graph" aria-label="Ring graph. Drag nodes to reposition."></canvas><small id="tip"></small><code id="log"></code></article>
+<details id="inputs"><summary>Input Rings <small id="inputCount">Layer 0</small></summary>
+<div id="inputList">No projectors registered.</div></details>
+<article><div class="row"><h2>3-zone memory · FP16</h2><span id="tier" class="badge"></span></div>
+<dl><dt>Illuminated / total</dt><dd id="tokens"></dd><dt>Spotlight hits</dt><dd id="hits"></dd><dt>Graph recaptures</dt><dd id="captures"></dd></dl></article>
+<article><div class="row"><h2>EAGLE-3</h2><span class="badge" id="active"></span></div>
+<dl><dt>EMA α / gate</dt><dd id="alpha"></dd><dt>Accepted / verify</dt><dd id="mean"></dd></dl></article>
+<article><details id="wakeHarness">
+<summary>Wake Harness <small id="wakeCount" aria-live="polite"></small></summary>
+<small id="wakeStatus"></small><ul id="wakeQueue"></ul>
+</details></article>
+<article><div class="row"><h2>GUI Agent</h2><span class="badge" id="guiState"></span></div>
+<output id="guiAction"></output><small id="guiStats"></small></article>
+<article id="deepMemory">
+<div class="row"><h2>Deep Memory</h2><button id="exportMemory" title="Download active traces, document content and calibration data">Export</button></div>
+<output id="deepStatus">Loading memory…</output>
+<progress id="deepProgress" aria-label="Deep NREM steps" max="1" value="0"></progress>
+<small id="deepStats"></small><div id="deepTraces"></div>
+</article>
+<article><h2>Wake–sleep</h2><div id="jobs" class="row"><button id="nrem">Run NREM Sleep</button><button id="rem">Run REM Dream</button></div>
+<output id="sleep"></output><small id="loss"></small><small id="adapters"></small></article>
+</aside></main>
+<script>
+const $ = id => document.getElementById(id)
+const set = (id,value) => $(id).textContent = value
+const short = id => id.slice(0,8)
+const fmt = n => n == null ? '—' : n.toFixed(2)
+const pct = n => n == null ? '—' : Math.round(n*100)+'%'
+const messages = [], log = []
+const feed = $('feed'), input = document.querySelector('textarea')
+const source = new EventSource('/v1/gaia/telemetry')
+async function showHarness(){
+  const res=await fetch('/v1/gaia/harness/status')
+  if(!res.ok) return
+  const h=await res.json()
+  set('wakeCount',h.wake_temporary+' pending')
+  set('wakeStatus',h.wake_tokens+' wake tokens / 256 · '+h.lessons+' lessons')
+  $('wakeQueue').replaceChildren(...h.pending.map(p=>{
+    const li=document.createElement('li')
+    li.textContent=p.tool+' · '+p.rule+' · '+(p.status==='active'?'awaiting sleep':'queued')
+    return li
+  }))
+}
+showHarness()
+$('wakeHarness').addEventListener('toggle',showHarness)
+source.addEventListener('harness',e=>{
+  if(['compose','retired'].includes(JSON.parse(e.data).stage)) showHarness()
+})
+source.addEventListener('admission',showHarness)
+function semanticStats(s){
+  set('semantic','Semantic Cache · '+pct(s.hit_rate)+' · '+s.entry_count)
+  $('semantic').title=(s.status||'Ready')+' · verified error '+pct(s.error_rate)
+}
+source.addEventListener('cache',e=>semanticStats(JSON.parse(e.data)))
+source.addEventListener('open',()=>fetch('/v1/gaia/cache/stats').then(r=>r.json()).then(semanticStats))
+function showDeep(job){
+  const status=job.error || (job.queue.length ? job.queue.length+' queued' : job.active_ring ? 'All 36 layers active' : 'Idle')
+  set('deepStatus',status+' · '+job.step+' / '+job.total_steps+' steps')
+  $('deepProgress').max=job.total_steps||1
+  $('deepProgress').value=job.active_ring?job.total_steps:job.step
+  set('deepStats','Loss '+(job.loss_curve.at(-1)?.toFixed(4)??'—')+' · '+job.preemptions+' preemptions')
+}
+function showTraces(data){
+  const list=$('deepTraces')
+  list.replaceChildren()
+  for(const trace of data.traces.slice().reverse()){
+    if(trace.status!=='active')continue
+    const row=document.createElement('div'), note=document.createElement('span')
+    const button=document.createElement('button'), caption=document.createElement('small')
+    row.className='row'
+    note.textContent=trace.content
+    caption.textContent=(trace.tier==='tier2_deep_nrem'?'Deep':'Fast')+' · '+trace.consolidation
+    note.append(caption)
+    button.textContent='Revoke'
+    button.setAttribute('aria-label','Revoke '+trace.content)
+    button.onclick=async()=>{
+      button.disabled=true
+      try{showTraces(await (await post('gaia/memory/revoke',{trace_id:trace.id})).json())}
+      catch(error){button.disabled=false;set('notice',error.message)}
+    }
+    row.append(note,button)
+    list.append(row)
+  }
+  if(!list.childElementCount)list.textContent='No saved facts yet'
+}
+for(const [name,render] of [['admission',showTraces],['deep_nrem',showDeep]]){
+  source.addEventListener(name,e=>render(JSON.parse(e.data)))
+  source.addEventListener('open',()=>fetch('/v1/gaia/memory/'+name).then(r=>r.json()).then(render)
+    .catch(e=>set('notice',e.message)))
+}
+$('exportMemory').onclick=async()=>{
+  try{
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(await (await post('gaia/memory/export')).blob())
+    a.download='gaia-memory.json'
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+  }catch(error){set('notice',error.message)}
+}
+source.addEventListener('sidecar',e=>{
+  const m=JSON.parse(e.data)
+  set('sidecar','Sidecar · '+m.modality+' · '+(m.device==='cpu'?'CPU':'GPU-SWAP')+' · '+m.latency_ms+' ms')
+})
+let imageUrl='', reading=null
+function preview(url){
+  reading?.abort()
+  reading=null
+  imageUrl=url
+  $('attachment').hidden=!url
+  input.required=!url
+  if(url) $('preview').src=url
+  else $('preview').removeAttribute('src')
+}
+function attachImage(file){
+  if(!file)return
+  if(!['image/png','image/jpeg','image/bmp'].includes(file.type)||file.size>8*1024**2)
+    return set('notice','Choose a PNG, JPEG or BMP up to 8 MiB.')
+  preview('')
+  const reader=reading=new FileReader()
+  reader.onerror=()=>{reading=null;set('notice','Cannot read image')}
+  reader.onload=()=>{preview(reader.result);input.focus()}
+  reader.readAsDataURL(file)
+}
+$('attach').onclick=()=>$('picture').click()
+$('picture').onchange=e=>{attachImage(e.target.files[0]);e.target.value=''}
+$('removeImage').onclick=()=>preview('')
+input.form.onpaste=e=>{
+  const file=[...e.clipboardData.files].find(f=>f.type.startsWith('image/'))
+  if(file){e.preventDefault();attachImage(file)}
+}
+input.form.ondragover=e=>e.preventDefault()
+input.form.ondrop=e=>{e.preventDefault();attachImage(e.dataTransfer.files[0])}
+
+function encodeWav(chunks,rate){
+  const size=chunks.reduce((n,x)=>n+x.length*2,0)
+  const view=new DataView(new ArrayBuffer(44+size))
+  function tag(offset,s){for(let i=0;i<s.length;i++)view.setUint8(offset+i,s.charCodeAt(i))}
+  tag(0,'RIFF');tag(8,'WAVEfmt ');tag(36,'data')
+  for(const [i,n] of [[4,36+size],[16,16],[24,rate],[28,rate*2],[40,size]])view.setUint32(i,n,true)
+  for(const [i,n] of [[20,1],[22,1],[32,2],[34,16]])view.setUint16(i,n,true)
+  let i=44
+  for(const chunk of chunks)for(const sample of chunk){
+    view.setInt16(i,Math.max(-32768,Math.min(32767,Math.round(sample*32768))),true)
+    i+=2
+  }
+  return new Blob([view.buffer],{type:'audio/wav'})
+}
+const mic=$('mic')
+let recording=null
+async function record(){
+  if(recording||mic.disabled)return
+  const take=recording={chunks:[],session}
+  mic.setAttribute('aria-pressed','true')
+  set('mic','Allow microphone…')
+  try{
+    const ctx=take.ctx=new AudioContext({sampleRate:16000})
+    await ctx.resume()
+    if(recording!==take)return
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true})
+    if(recording!==take){stream.getTracks().forEach(t=>t.stop());return}
+    take.stream=stream
+    const node=take.node=ctx.createScriptProcessor(2048,1,1)
+    node.onaudioprocess=e=>take.chunks.push(e.inputBuffer.getChannelData(0).slice())
+    ctx.createMediaStreamSource(stream).connect(node)
+    node.connect(ctx.destination)
+    take.timer=setTimeout(stopMic,60000)
+    set('mic','Release to finish')
+  }catch(e){if(recording===take){stopMic(false);set('notice',e.message)}}
+}
+async function stopMic(submit=true){
+  const take=recording
+  if(!take)return
+  recording=null
+  clearTimeout(take.timer)
+  take.node?.disconnect()
+  take.stream?.getTracks().forEach(t=>t.stop())
+  take.ctx?.close()
+  mic.setAttribute('aria-pressed','false')
+  set('mic','Hold to talk')
+  if(!submit||!take.chunks.length)return
+  mic.disabled=true
+  set('mic','Transcribing…')
+  try{
+    const body=new FormData()
+    body.append('file',encodeWav(take.chunks,take.ctx.sampleRate),'voice.wav')
+    const res=await fetch('/v1/audio/transcriptions',{method:'POST',body})
+    const data=await res.json()
+    if(session!==take.session)return
+    if(!res.ok)throw Error(data.error.message)
+    if(!data.transcribed)return set('notice',data.text||'No speech detected.')
+    input.setRangeText(data.text,input.selectionStart,input.selectionEnd,'end')
+    input.focus()
+  }catch(e){set('notice',e.message)}
+  finally{mic.disabled=false;set('mic','Hold to talk')}
+}
+mic.onpointerdown=e=>{if(e.button===0){mic.setPointerCapture(e.pointerId);record()}}
+mic.onpointerup=()=>stopMic()
+mic.onpointercancel=()=>stopMic(false)
+mic.onkeydown=e=>{if([' ','Enter'].includes(e.key)){e.preventDefault();if(!e.repeat)record()}}
+mic.onkeyup=e=>{if([' ','Enter'].includes(e.key))stopMic()}
+window.addEventListener('blur',()=>{if(recording?.stream)stopMic(false)})
+source.onopen = () => set('live','● Connected')
+source.onerror = () => set('live','○ Reconnecting')
+function add(parent,tag,cls,text=''){
+  const el = document.createElement(tag)
+  el.className = cls
+  el.textContent = text
+  parent.append(el)
+  return el
+}
+let inputSnapshot=''
+function renderInputs(rings){
+  const snapshot=JSON.stringify(rings)
+  if(snapshot===inputSnapshot)return
+  inputSnapshot=snapshot
+  set('inputCount','Layer 0 · '+rings.length)
+  set('inputList',rings.length?'':'No projectors registered.')
+  for(const r of rings){
+    const row=add($('inputList'),'div','')
+    add(row,'b','',r.ring_id===r.modality?r.ring_id:r.ring_id+' · '+r.modality)
+    const m=r.last
+    add(row,'output','',m?m.raw_units+' units → '+r.num_tokens+' tokens · '+fmt(m.compression_ratio)+'× · '+fmt(m.project_ms)+' ms':r.num_tokens+' tokens · Awaiting input')
+    const loss=n=>n<.01?n.toPrecision(2):fmt(n)
+    const status=r.calibration?r.calibration_steps+' steps · Loss '+loss(r.calibration.loss_start)+' → '+loss(r.calibration.loss_end):'Uncalibrated'
+    add(row,'small','',status+' · Links to '+(Object.keys(r.backlinks).map(short).join(', ')||'none'))
+  }
+}
+function render(s){
+  const cache=s.radix
+  if(cache)set('radix','Radix Cache · '+pct(cache.hit_rate)+' · '+cache.nodes+' nodes · '+cache.pool_used_mb.toFixed(1)+' MB')
+  const v = s.vram, m = s.memory, e = s.eagle3, n = s.last_nrem
+  set('vram',fmt(v.reserved_gib)+' / 4.50 GiB')
+  for(const key of ['allocated','reserved']) $(key).style.width = pct(v[key+'_gib']/4.5)
+  set('usage',fmt(v.allocated_gib)+' allocated  ·  '+fmt(v.reserved_gib)+' reserved  ·  GiB')
+  set('ring',s.domain+' / '+short(s.ring_id))
+  set('regime',s.regime)
+  syncGraph(s)
+  renderInputs(s.input_rings||[])
+  const gui=s.gui, step=gui?.last
+  set('guiState',gui?.calibrated?'Calibrated':'Uncalibrated')
+  set('guiAction',step?step.action+' / '+pct(step.confidence)+' confidence':'Waiting for a screenshot')
+  set('guiStats',step?step.patches_kept+'/'+step.patches_total+' patches kept · '+step.history_steps+
+    ' history · '+step.total_context_tokens+' tokens · '+fmt(step.timings.total_ms)+' ms':'')
+  set('tier',m.tier)
+  set('tokens',m.illuminated_tokens+' / '+m.total_tokens)
+  set('hits',pct(m.spotlight_hit_rate))
+  set('captures',m.graph_recaptures)
+  set('active',e.active?'On':'Off')
+  set('alpha',fmt(e.alpha)+' / 0.55')
+  set('mean',fmt(e.mean_accepted))
+  set('adapters','Distilled adapters · '+(s.adapters.map(short).join(', ')||'None'))
+  set('loss',n?'NLL '+n.initial.map(fmt).join(', ')+' → '+n.final.map(fmt).join(', ')+
+    ' · Retention '+(n.retention==null?'pending':n.retention?'passed':'failed'):'')
+  const job = s.sleep
+  set('sleep',job?[job.kind.toUpperCase(),job.status,job.error||job.dream||
+    (job.pruned?'Pruned '+job.pruned.length:'')].filter(Boolean).join(' · '):'Idle')
+}
+for(const type of ['telemetry','handoff','sleep','gui_step']){
+  source.addEventListener(type,event=>{
+    const s = JSON.parse(event.data)
+    render(s)
+    if(type==='handoff'){
+      flash(s)
+      const stage = {evicted:'Eviction',cushion:'Cushion',hot_attach:'Council hot-attach',unload:'Unload'}
+      log.push(stage[s.stage]+' · '+s.domain)
+      if(log.length>8) log.shift()
+      set('log',log.join('\n'))
+      $('log').scrollTop = $('log').scrollHeight
+    }
+  })
+}
+function markdown(el,text){
+  // Only text nodes receive model output, including unfinished fences.
+  el.replaceChildren()
+  let code,list
+  for(const line of text.split(/\r?\n/)){
+    if(/^\s*```/.test(line)){
+      code=code?null:add(add(el,'pre',''),'code','')
+      list=null
+      continue
+    }
+    if(code){code.append(line+'\n');continue}
+    const bullet=line.match(/^\s*[-*+]\s+/)
+    if(!bullet) list=null
+    const row=bullet?add(list??=add(el,'ul',''),'li',''):add(el,'div','')
+    const body=line.slice(bullet?.[0].length||0)
+    if(!body) row.append(document.createElement('br'))
+    let pos=0
+    for(const m of body.matchAll(/`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g)){
+      row.append(body.slice(pos,m.index))
+      add(row,m[1]?'code':m[2]?'strong':'em','',m[1]||m[2]||m[3])
+      pos=m.index+m[0].length
+    }
+    row.append(body.slice(pos))
+  }
+}
+const mint='#56f5af',cyan='#54dbff',pink='#fc78cf',gold='#ffc766'
+const scope=$('scope'),graph=$('graph')
+function surface(canvas){
+  const w=canvas.clientWidth,h=canvas.clientHeight,d=devicePixelRatio
+  const ctx=canvas.getContext('2d')
+  if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
+    canvas.width=Math.round(w*d)
+    canvas.height=Math.round(h*d)
+  }
+  ctx.setTransform(d,0,0,d,0,0)
+  ctx.clearRect(0,0,w,h)
+  return {ctx,w,h}
+}
+const N=120
+const [speed,primary,scout,kl,alpha,vram,flip]=Array.from({length:7},()=>new Float32Array(N))
+let idleTimer
+let head=0,size=0,peak=0,mode=0,regime,lastTick=-Infinity,period=40
+function legend(){
+  const idle=performance.now()-lastTick>500
+  const i=(head+N-1)%N
+  $('legend').replaceChildren()
+  function label(name,value,color){
+    add($('legend'),'span','',name+' '+(size&&Number.isFinite(value)?fmt(value):'—')).style.color=color
+  }
+  if(mode===0){
+    label('tok/s',idle?0:speed[i],mint)
+    label('Peak',peak,cyan)
+  }else if(mode===1){
+    label('Primary',primary[i],mint)
+    label('Scout',scout[i],cyan)
+    label('KL',kl[i],pink)
+    if(size) $('legend').lastChild.title='KL scale 0 – '+fmt(Math.max(1,...kl))
+  }else{
+    label('EMA α',alpha[i],alpha[i]>=.55?mint:gold)
+    label('Reserved GiB',vram[i],cyan)
+  }
+}
+const tabs=document.querySelectorAll('#tabs button')
+tabs.forEach((button,i)=>button.onclick=()=>{
+  mode=i
+  tabs.forEach(b=>b.setAttribute('aria-pressed',b===button))
+  legend()
+})
+legend()
+source.addEventListener('tick',event=>{
+  const t=JSON.parse(event.data),now=performance.now()
+  period=Math.min(100,Math.max(25,now-lastTick))
+  lastTick=now
+  clearTimeout(idleTimer)
+  idleTimer=setTimeout(legend,550)
+  speed[head]=t.tok_s
+  peak=Math.max(peak,t.tok_s)
+  primary[head]=t.c_primary
+  scout[head]=Math.max(0,...Object.values(t.c_scouts))
+  kl[head]=t.kl_div
+  alpha[head]=t.eagle_active?t.eagle_alpha:NaN
+  vram[head]=t.vram_res_gib
+  flip[head]=regime!=null&&regime!==t.regime
+  regime=t.regime
+  head=(head+1)%N
+  size=Math.min(size+1,N)
+  legend()
+})
+function plot(now){
+  const {ctx:c,w,h}=surface(scope)
+  const shift=Math.min(1,(now-lastTick)/period)
+  const x=j=>w-(j+shift)*w/N,y=v=>h-9-v*(h-18)
+  function line(x1,y1,x2,y2,color){
+    c.strokeStyle=color
+    c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke()
+  }
+  c.lineWidth=1
+  for(let i=0;i<=4;i++) line(0,y(i/4),w,y(i/4),'#192932')
+  for(let i=1;i<10;i++) line(w*i/10,0,w*i/10,h,'#14232c')
+  if(!size){
+    c.fillStyle='#90a8b5';c.font='12px Consolas, monospace'
+    c.fillText('Waiting for decode…',12,h/2+4)
+  }
+  const index=j=>(head+N-1-j)%N
+  function trace(data,max,color){
+    c.lineWidth=1.7
+    c.shadowBlur=6
+    c.beginPath()
+    let connected=false
+    for(let j=size-1;j>=0;j--){
+      const v=data[index(j)]
+      if(!Number.isFinite(v)){connected=false;continue}
+      if(data===alpha&&connected){
+        c.stroke()
+        c.beginPath()
+        c.moveTo(x(j+1),y(data[index(j+1)]))
+      }
+      c.strokeStyle=c.shadowColor=data===alpha&&v<.55?gold:color
+      if(connected)c.lineTo(x(j),y(v/max))
+      else c.moveTo(x(j),y(v/max))
+      connected=true
+    }
+    c.stroke()
+    c.shadowBlur=0
+    if(data===speed&&size){
+      c.lineTo(x(0),h);c.lineTo(x(size-1),h)
+      const fill=c.createLinearGradient(0,0,0,h)
+      fill.addColorStop(0,'#56f5af55');fill.addColorStop(1,'#56f5af00')
+      c.fillStyle=fill;c.fill()
+    }
+  }
+  if(mode===0) trace(speed,peak||1,mint)
+  if(mode===1){
+    for(let j=0;j<size;j++) if(flip[index(j)])line(x(j),0,x(j),h,gold)
+    trace(primary,1,mint);trace(scout,1,cyan);trace(kl,Math.max(1,...kl),pink)
+  }
+  if(mode===2){
+    c.setLineDash([4,4])
+    line(0,y(.55),w,y(.55),gold);line(0,y(1),w,y(1),cyan)
+    c.setLineDash([])
+    c.fillStyle=gold;c.fillText('α 0.55',7,y(.55)-4)
+    c.fillStyle=cyan;c.fillText('4.50 GiB',7,21)
+    trace(vram,4.5,cyan);trace(alpha,1,mint)
+  }
+}
+const nodes=new Map()
+const flashes=[]
+let edges=[],active,drag,hover,previous=performance.now()
+function tooltip(){
+  const n=hover||drag
+  set('tip',n?(n.name||n.id)+' · '+(n.distilled?'Distilled':'Live')+' · Backlinks '+(n.backlinks.map(short).join(', ')||'none'):
+    'Cyan and amber inputs · Peach documents · Purple repos · Gold marks distilled rings')
+}
+function syncGraph(s){
+  active=s.ring_id
+  const inputs=s.nodes.filter(n=>n.ring_type==='input')
+  graph.style.height=inputs.length?212+48*Math.ceil(inputs.length/4)+'px':''
+  for(const id of nodes.keys()) if(!s.nodes.some(n=>n.id===id))nodes.delete(id)
+  for(const n of s.nodes){
+    const a=nodes.size*2.4
+    const point=nodes.get(n.id)||{x:graph.clientWidth/2+65*Math.cos(a),y:95+60*Math.sin(a),vx:0,vy:0}
+    nodes.set(n.id,Object.assign(point,n))
+  }
+  edges=s.edges.map(e=>({a:nodes.get(e.source),b:nodes.get(e.target),weight:e.weight}))
+  graph.setAttribute('aria-label',s.nodes.map(n=>short(n.id)+(n.ring_type==='input'?' Layer 0 input':'')+(n.id===active?' active':'')+
+    (n.distilled?' distilled':'')+' from '+n.backlinks.map(short).join(', ')).join('. '))
+  tooltip()
+}
+function flash(s){
+  if(s.stage==='evicted')return
+  const start=Math.max(performance.now(),flashes.at(-1)?.end||0)
+  const stage=s.stage==='hot_attach'?'ATTACH':s.stage.toUpperCase()
+  flashes.push({start,end:start+320,stage,from:s.from_ring,to:s.to_ring})
+}
+graph.onpointermove=e=>{
+  const x=e.offsetX,y=e.offsetY
+  if(drag) Object.assign(drag,{x,y,vx:0,vy:0})
+  hover=drag||Array.from(nodes.values()).find(n=>Math.hypot(n.x-x,n.y-y)<19)
+  graph.title=hover?hover.id+' · '+hover.backlinks.length+' backlinks':''
+  tooltip()
+}
+graph.onpointerdown=e=>{
+  graph.onpointermove(e)
+  if(hover){drag=hover;graph.setPointerCapture(e.pointerId)}
+}
+graph.onlostpointercapture=()=>{drag=null}
+graph.onpointerleave=()=>{hover=null;tooltip()}
+function drawGraph(now,dt){
+  const {ctx:c,w,h}=surface(graph)
+  const points=Array.from(nodes.values())
+  const tier=points.filter(p=>p.ring_type==='input')
+  const top=48*Math.ceil(tier.length/4)
+  if(top){
+    c.fillStyle='#0d2430';c.fillRect(0,0,w,top)
+    c.fillStyle=gold;c.font='11px Consolas, monospace';c.textAlign='left';c.fillText('L0',6,19)
+  }
+  function force(a,b,spring){
+    const dx=b.x-a.x,dy=b.y-a.y,r=Math.max(1,Math.hypot(dx,dy))
+    const f=dt*(spring?(r-104)*5:-Math.min(1200,950000/(r*r)))/r
+    a.vx+=dx*f;a.vy+=dy*f;b.vx-=dx*f;b.vy-=dy*f
+  }
+  for(let i=0;i<points.length;i++)for(let j=0;j<i;j++)force(points[i],points[j],false)
+  for(const e of edges)force(e.a,e.b,true)
+  for(const p of points){
+    const i=tier.indexOf(p)
+    if(i>=0&&p!==drag){
+      const count=Math.min(4,tier.length-4*Math.floor(i/4))
+      p.x=20+(w-20)*(i%4+.5)/count;p.y=15+48*Math.floor(i/4)
+      p.vx=p.vy=0
+      continue
+    }
+    if(p!==drag){
+      p.vx=(p.vx+(w/2-p.x)*dt*3)*Math.exp(-4*dt)
+      p.vy=(p.vy+((h+top)/2-6-p.y)*dt*3)*Math.exp(-4*dt)
+      p.x+=p.vx*dt;p.y+=p.vy*dt
+    }
+    p.x=Math.max(33,Math.min(w-33,p.x))
+    p.y=Math.max(i>=0?15:top+22,Math.min(h-32,p.y))
+  }
+  while(flashes.length&&now>=flashes[0].end)flashes.shift()
+  const burst=flashes[0]
+  if($('stage').textContent!==(burst?.stage||''))set('stage',burst?.stage||'')
+  function dot(x,y,r,color){
+    c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=color;c.fill()
+  }
+  for(const {a,b,weight} of edges){
+    const x=(a.x+b.x)/2+(a.y-b.y)*.2,y=(a.y+b.y)/2+(b.x-a.x)*.2
+    const lit=burst&&burst.from===a.id&&burst.to===b.id
+    c.beginPath();c.moveTo(a.x,a.y);c.quadraticCurveTo(x,y,b.x,b.y)
+    c.lineWidth=1+weight*4;c.strokeStyle=lit?cyan:'#316078';c.stroke()
+    if(a.ring_type==='input'){
+      const t=.45+.22*Math.sin(now/750),u=1-t
+      c.save();c.translate(u*u*a.x+2*u*t*x+t*t*b.x,u*u*a.y+2*u*t*y+t*t*b.y)
+      c.rotate(Math.atan2(u*(y-a.y)+t*(b.y-y),u*(x-a.x)+t*(b.x-x)))
+      c.fillStyle=gold;c.beginPath();c.moveTo(6,0);c.lineTo(-5,-5);c.lineTo(-5,5);c.fill();c.restore()
+    }
+    if(lit){
+      c.shadowBlur=12;c.shadowColor=cyan
+      for(let k=0;k<5;k++){
+        const t=((now-burst.start)/240+1-k*.05)%1,u=1-t
+        dot(u*u*a.x+2*u*t*x+t*t*b.x,u*u*a.y+2*u*t*y+t*t*b.y,3-k*.45,'white')
+      }
+      c.shadowBlur=0
+    }
+  }
+  c.font='12px Consolas, monospace';c.textAlign='center'
+  for(const p of points){
+    const on=p.id===active,color=on?mint:p===hover?'white':p.ring_type==='repo'?'#c09aff':p.ring_type==='document'?'#ffac73':cyan
+    if(on)dot(p.x,p.y,17+4*Math.sin(now/280),'#46ffc125')
+    if(p.ring_type==='input'){dot(p.x,p.y,10,gold);dot(p.x,p.y,8,'#0d2430')}
+    if(p.distilled){
+      c.beginPath();c.arc(p.x,p.y,14,0,Math.PI*2);c.lineWidth=2;c.strokeStyle=gold;c.stroke()
+    }
+    c.shadowColor=color;c.shadowBlur=on?17:7
+    dot(p.x,p.y,on?9:6,color);c.shadowBlur=0
+    if(p.ring_type==='input'){
+      const width=(w-20)/Math.min(tier.length,4)-8
+      const limit=Math.floor(width/7)
+      const name=p.id.length>limit?p.id.slice(0,limit-1)+'…':p.id
+      c.fillStyle='#0d2430';c.fillRect(p.x-width/2,p.y+15,width,16)
+      c.fillStyle=color;c.fillText(name,p.x,p.y+27,width)
+    }else c.fillText(short(p.name||p.id),p.x,p.y+27)
+  }
+}
+function frame(now){
+  drawGraph(now,Math.min(.033,(now-previous)/1000))
+  plot(now)
+  previous=now
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+async function post(path,body={}){
+  const response = await fetch('/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  if(!response.ok) throw Error((await response.json()).error.message)
+  return response
+}
+const selectedDocs=new Set(), drop=$('drop')
+async function listDocs(){
+  const res=await fetch('/v1/gaia/ingest/sources')
+  if(!res.ok)throw Error('Cannot load sources')
+  const {sources}=await res.json()
+  $('sources').replaceChildren()
+  for(const id of selectedDocs)if(!sources.some(s=>s.ring_id===id))selectedDocs.delete(id)
+  for(const s of sources){
+    const row=add($('sources'),'div','row'), label=add(row,'label',''), box=add(label,'input','')
+    box.type='checkbox';box.checked=selectedDocs.has(s.ring_id)
+    box.onchange=()=>box.checked?selectedDocs.add(s.ring_id):selectedDocs.delete(s.ring_id)
+    label.append(' '+s.ring_name)
+    add(label,'small','', ' · '+s.files+' files · '+s.tokens+' tok')
+    if(s.consolidated)add(row,'span','badge','Learned')
+    else add(row,'button','','Consolidate').onclick=()=>ingest('consolidate',{ring_id:s.ring_id})
+    add(row,'button','','Delete').onclick=()=>{
+      if(confirm('Delete '+s.ring_name+' and its stored knowledge?'))ingest('delete',{ring_id:s.ring_id})
+    }
+  }
+}
+const ingestError=e=>set('ingestStatus',e.message)
+async function ingest(kind,body){
+  try{
+    if(kind==='delete'){
+      const res=await fetch('/v1/gaia/ingest/sources/'+body.ring_id,{method:'DELETE'})
+      if(!res.ok)throw Error((await res.json()).error.message)
+      set('ingestStatus','Removed');$('progress').value=0
+    }else{
+      const res=await post('gaia/ingest/'+kind,{ring_name:$('ringName').value,consolidate:$('learn').checked,nrem_mode:$('docMode').value,...body})
+      selectedDocs.add((await res.json()).ring_id)
+    }
+    await listDocs()
+  }catch(e){ingestError(e)}
+}
+source.addEventListener('ingest',event=>{
+  const p=JSON.parse(event.data)
+  $('progress').value=p.progress
+  set('ingestStatus',p.stage+' · '+p.progress+'% · '+p.tokens+' tok · '+fmt(p.emit_ms)+' ms emit')
+  if(p.stage==='ready')listDocs().catch(ingestError)
+})
+async function upload(list){
+  const files=[]
+  let total=0
+  for(const file of list){
+    total+=file.size
+    if(file.size>2097152||total>5242880||list.length>128)throw Error('Limit 2 MiB per file, 5 MiB total and 128 files')
+    const data=await new Promise((resolve,reject)=>{
+      const reader=new FileReader()
+      reader.onload=()=>resolve(reader.result.split(',')[1])
+      reader.onerror=()=>reject(reader.error)
+      reader.readAsDataURL(file)
+    })
+    files.push({name:file.name,base64:data})
+  }
+  if(files.length)await ingest('upload',{files})
+}
+drop.onclick=()=>$('files').click()
+$('files').onchange=e=>{upload([...e.target.files]).catch(ingestError);e.target.value=''}
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')}
+drop.ondragleave=()=>drop.classList.remove('over')
+drop.ondrop=e=>{e.preventDefault();drop.ondragleave();upload([...e.dataTransfer.files]).catch(ingestError)}
+$('indexFolder').onclick=()=>ingest('repo',{path:$('folder').value})
+let session='default'
+const drafts=new Map()
+async function changeTab(action){
+  if($('send').disabled)return
+  $('send').disabled=$('reset').disabled=true
+  try{
+    const next=await action()
+    const res=await fetch('/v1/gaia/sessions')
+    if(!res.ok)throw Error('Cannot load sessions')
+    const {sessions,active}=await res.json()
+    const tab=sessions.find(t=>t.session_id===(next||active))||sessions[0]
+    if(sessions.some(t=>t.session_id===session))drafts.set(session,input.value)
+    else drafts.delete(session)
+    session=tab.session_id
+    input.value=drafts.get(session)||''
+    const bar=$('sessions')
+    bar.replaceChildren()
+    for(const t of sessions){
+      const id=t.session_id, group=add(bar,'span','')
+      if(id===session)group.setAttribute('aria-current','page')
+      const button=add(group,'button','',t.title)
+      button.title=t.title+' · '+t.turn_count+' turns'
+      button.onclick=()=>changeTab(()=>id)
+      if(id!=='default'){
+        const close=add(group,'button','','×')
+        close.setAttribute('aria-label','Close '+t.title)
+        close.onclick=()=>changeTab(async()=>{
+          const res=await fetch('/v1/gaia/sessions/'+id,{method:'DELETE'})
+          if(!res.ok)throw Error((await res.json()).error.message)
+          return id===session?'default':session
+        })
+      }
+    }
+    add(bar,'button','','+ New Tab').onclick=()=>openTab('gaia/sessions',{title:'Chat '+(sessions.length+1)})
+    bar.querySelector('[aria-current]').scrollIntoView({block:'nearest',inline:'nearest'})
+    preview('')
+    stopMic(false)
+    messages.length=0
+    feed.querySelectorAll('.turn').forEach(el=>el.remove())
+    let index=0
+    for(const m of tab.messages){
+      messages.push(m)
+      if(m.role==='system')continue
+      const turn=add(feed,'div',m.role==='user'?'turn user':'turn')
+      markdown(add(turn,'div','body'),m.content||'')
+      if(m.role==='assistant'&&!m.tool_calls)branch(turn,index++)
+    }
+    $('empty').style.display=index?'none':''
+    feed.scrollTop=feed.scrollHeight
+    selectedDocs.clear()
+    tab.active_doc_rings.forEach(id=>selectedDocs.add(id))
+    await listDocs()
+    set('notice','')
+  }catch(error){set('notice',error.message)}
+  finally{$('send').disabled=$('reset').disabled=false}
+}
+function openTab(path,body){
+  changeTab(async()=> (await (await post(path,body)).json()).session_id)
+}
+function branch(turn,index){
+  add(turn,'button','branch','↳ Branch from here').onclick=()=>
+    openTab('gaia/sessions/'+session+'/fork',{turn_index:index,title:'Branch · '+(index+1)})
+}
+changeTab(()=>null)
+for(const kind of ['nrem','rem']) $(kind).onclick = async()=>{
+  set('notice','')
+  try{await post('gaia/sleep/'+kind)}catch(error){set('notice',error.message)}
+}
+$('reset').onclick = async()=>{
+  $('send').disabled = $('reset').disabled = true
+  try{
+    await post('gaia/session/reset',{session_id:session})
+    preview('')
+    stopMic(false)
+    messages.length = log.length = flashes.length = 0
+    head=size=peak=0
+    kl.fill(0)
+    regime=null
+    legend()
+    feed.querySelectorAll('.turn').forEach(el=>el.remove())
+    $('empty').style.display = ''
+    set('log','')
+    set('notice','')
+  }catch(error){set('notice',error.message)}
+  finally{$('send').disabled = $('reset').disabled = false}
+}
+input.onkeydown = event=>{
+  if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){
+    event.preventDefault()
+    if(!$('send').disabled) input.form.requestSubmit()
+  }
+}
+input.form.onsubmit = async event=>{
+  event.preventDefault()
+  const content = input.value.trim()
+  const url=imageUrl
+  if((!content&&!url)||reading||recording||$('send').disabled) return
+  preview('')
+  input.value=''
+  $('empty').style.display='none'
+  $('send').disabled = $('reset').disabled = true
+  set('notice','')
+  const user={role:'user',content:url?[{type:'text',text:content},{type:'image_url',image_url:{url}}]:content}
+  messages.push(user)
+  markdown(add(feed,'div','turn user body'),(url?'[Image] ':'')+content)
+  const turn = add(feed,'div','turn')
+  const badge = add(turn,'small','badge','GAIA · Prefill…')
+  const details = add(turn,'details','')
+  details.hidden=true
+  add(details,'summary','','Reasoning')
+  const reasoning = add(details,'div','')
+  const cards = add(turn,'div','')
+  const reply = add(turn,'div','body')
+  const tools = new Map()
+  function showTool(event){
+    const t = JSON.parse(event.data)
+    if(!tools.has(t.step)){
+      const card = add(cards,'details','')
+      tools.set(t.step,[add(card,'summary',''),add(card,'pre','body')])
+    }
+    const [title,body] = tools.get(t.step)
+    const label = t.source === 'mcp' ? 'MCP / '+t.mcp_server+' / '+t.tool_name.split('__').slice(2).join('__') : t.tool_name
+    title.textContent = t.step+' · '+label+' · '+t.status+' · '+t.elapsed_ms+' ms'
+    body.textContent = JSON.stringify(t.arguments,null,2)+'\n'+t.result_preview
+  }
+  source.addEventListener('tool',showTool)
+  feed.scrollTop=feed.scrollHeight
+  let raw = ''
+  let start=performance.now(), first, count=0, buffer='', done=false, timing
+  try{
+    const thinking = $('thinking').checked
+    const res = await post('chat/completions',{session_id:session,messages,stream:true,enable_thinking:thinking,agent_mode:$('agent').checked,
+      active_doc_rings:$('agent').checked?[]:[...selectedDocs],
+      use_eagle3:['auto',true,false][$('mode').selectedIndex],max_tokens:thinking?2048:768})
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+    while(!done){
+      const part = await reader.read()
+      if(part.done) throw Error('Stream ended before completion')
+      buffer+=part.value
+      const frames=buffer.split('\n\n')
+      buffer=frames.pop()
+      for(const frame of frames){
+        if(frame==='data: [DONE]'){done=true;break}
+        if(frame.startsWith('event: input_ring\n'))continue
+        const data=JSON.parse(frame.slice(6))
+        if(data.error) throw Error(data.error.message)
+        const delta=data.choices[0].delta
+        if(data.timings) timing=data.timings
+        if(data.x_gaia_media_context)user.content=data.x_gaia_media_context
+        if(data.citations)add(turn,'small','',data.citations.join(' · '))
+        const text=delta.content||delta.reasoning_content
+        if(!text) continue
+        const follow=feed.scrollHeight-feed.scrollTop-feed.clientHeight<65
+        if(delta.reasoning_content) details.hidden=false
+        if(delta.reasoning_content) reasoning.append(text)
+        else markdown(reply,raw+=text)
+        const now=performance.now()
+        first??=now
+        badge.textContent='GAIA · '+(count++?Math.round((count-1)*1000/(now-first))+' tok/s · ':'')+
+          Math.round(first-start)+' ms TTFT'
+        if(follow) feed.scrollTop=feed.scrollHeight
+      }
+    }
+    badge.textContent='GAIA · '+timing['tok/s']+' tok/s · '+timing.ttft_ms+' ms TTFT'
+    branch(turn,messages.filter(m=>m.role==='assistant'&&!m.tool_calls).length)
+    messages.push({role:'assistant',content:raw})
+  }catch(error){
+    messages.pop()
+    badge.textContent='Interrupted'
+    set('notice',error.message)
+    if(!input.value) input.value=content
+    if(url&&!imageUrl&&!reading)preview(url)
+  }finally{
+    source.removeEventListener('tool',showTool)
+    $('send').disabled = $('reset').disabled = false
+    input.focus()
+  }
+}
+</script></html>

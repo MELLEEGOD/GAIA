@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 import math
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from weakref import WeakKeyDictionary
 
 import torch
 from torch import nn
@@ -68,7 +69,7 @@ class RegionalKVCache(Cache):
         self.pages = math.ceil(capacity / page_size)
         self.capacity = self.pages * page_size
         self.heads = config.num_key_value_heads
-        self.head_dim = config.hidden_size // config.num_attention_heads
+        self.head_dim = getattr(config, "head_dim", None) or config.hidden_size // config.num_attention_heads
         self._native = None
         self._graph_position = None
         if backend == "native":
@@ -470,6 +471,8 @@ class RegionalQwenKernel:
         self.replacements = []
         self.live_replacements = []
         self.modular_replacements = []
+        self._modular_ring = None
+        self._modular_graphs = WeakKeyDictionary()
         self.current_ring = None
         # Prepare everything before altering the model, so allocation failure is atomic.
         for layer in model.model.layers:
@@ -623,16 +626,61 @@ class RegionalQwenKernel:
             layer.mlp = original
 
     def attach_modular_ring(self, ring):
-        """Bind fixed residual weights before graph capture; retain the anchor FFN."""
+        """Bind ring weights at a prompt boundary, restoring its fixed-address graphs."""
         from .modular_ring import ModularFFN
         ring._check()
+        if ring is self._modular_ring:
+            return
         weight = self.model.model.embed_tokens.weight
-        if (self._used or self.modular_replacements or ring.spec.layers != len(self.model.model.layers)
+        if (ring.spec.layers != len(self.model.model.layers)
                 or ring.spec.hidden_size != weight.shape[1] or ring.storage.device != weight.device
                 or weight.dtype != torch.float16):
-            raise ValueError("Attach a compatible FP16 modular ring before using the kernel")
-        self.modular_replacements = [(layer, layer.mlp, ModularFFN(layer.mlp, ring, index))
-                                     for index, layer in enumerate(self.model.model.layers)]
+            raise ValueError("Attach a compatible FP16 modular ring")
+        if self.cache.get_seq_length():
+            raise RuntimeError("Reset the previous prompt before switching rings")
+        anchors = [(layer, anchor) for layer, anchor, _ in self.modular_replacements]
+        if not anchors:
+            anchors = [(layer, layer.mlp) for layer in self.model.model.layers]
+        replacements = [(layer, anchor, ModularFFN(anchor, ring, index))
+                        for index, (layer, anchor) in enumerate(anchors)]
+        self._bind_modular_ring(ring, replacements)
+
+    _graph_fields = ("decode_graphs", "_decode_logits", "_graph_input", "_graph_pos",
+                     "_intent_decode_graph", "_intent_decode_pages", "_intent_decode_logits",
+                     "_lookup_graphs", "_managed_staging")
+
+    def _bind_modular_ring(self, ring, replacements):
+        if self._modular_ring is not None and self.decode_graphs is not None:
+            self._modular_graphs[self._modular_ring] = tuple(getattr(self, name) for name in self._graph_fields)
+        state = self._modular_graphs.pop(ring, None) if ring is not None else None
+        if state is None:
+            state = (None, [], None, None, None, [], None, {}, False)
+        for name, value in zip(self._graph_fields, state):
+            setattr(self, name, value)
+        self.last_decode_logits = None
+        self.last_was_graph = False
+        if self._hook is not None:
+            for layer, anchor, _ in self.modular_replacements:
+                layer.mlp = anchor
+            for layer, _, replacement in replacements:
+                layer.mlp = replacement
+        self.modular_replacements = replacements
+        self._modular_ring = ring
+
+    def release_modular_ring(self, ring):
+        ring._check()
+        if ring.compute_stream is not None:
+            ring.compute_stream.synchronize()
+        if ring is self._modular_ring:
+            self._bind_modular_ring(None, [])
+        self._modular_graphs.pop(ring, None)
+
+    def detach_modular_ring(self):
+        """Return to the backbone while retaining the resident ring's capture."""
+        if self.cache.get_seq_length():
+            raise RuntimeError("Reset the previous prompt before detaching the ring")
+        if self._modular_ring is not None:
+            self._bind_modular_ring(None, [])
 
     @torch.inference_mode()
     def prepare_decode_graphs(self, *, staged=False):
@@ -644,6 +692,8 @@ class RegionalQwenKernel:
         if (self.backend != "native" or self.cache.get_seq_length() != 0 or self._hook is None
                 or self.model.config._attn_implementation != "sdpa"):
             raise ValueError("Prepare native SDPA graphs inside a fresh kernel context")
+        if self._modular_ring is not None and self.decode_graphs is not None:
+            return
         device = self.context.device
         stream = torch.cuda.current_stream(device)
         if stream.cuda_stream == 0:
@@ -705,6 +755,8 @@ class RegionalQwenKernel:
             torch.cuda.synchronize(device)
         except Exception:
             self.decode_graphs = None
+            self._decode_logits.clear()
+            self.last_decode_logits = None
             raise
         finally:
             self.current_ring = None

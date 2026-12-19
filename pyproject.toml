@@ -7,7 +7,7 @@ name = "moe2council"
 version = "0.1.0"
 description = "An inference proof of concept for stateful hierarchical MoE routing"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "torch>=2.2", "transformers>=4.44,<4.48"]
+dependencies = ["numpy>=1.24", "torch>=2.2", "transformers>=4.44,<4.52"]
 
 [project.scripts]
 moe2council-serve = "examples.serve_council:main"
@@ -15,12 +15,17 @@ moe2council-server = "moe2council.http_server:main"
 moe2council-forge = "moe2council.adapter_forge:main"
 
 [project.optional-dependencies]
+qwen3 = ["transformers>=4.51,<4.52", "torch>=2.7,<2.8", "triton-windows>=3.3,<3.4; sys_platform == 'win32'", "triton>=3.3,<3.4; sys_platform == 'linux'"]
 cuda = ["ninja>=1.11", "accelerate>=0.26"]
-test = ["pytest>=7"]
+control = ["moe2council[qwen3]", "pydantic>=2.7,<3"]
+test = ["pytest>=7", "pydantic>=2.7,<3"]
 public-eval = ["pyarrow>=15", "absl-py==2.5.1", "langdetect==1.0.9", "nltk==3.10.4", "immutabledict==4.3.1"]
 
 [tool.setuptools.packages.find]
 include = ["moe2council*", "core*", "examples*"]
 
 [tool.setuptools.package-data]
+"moe2council.gaia_server" = ["static/*.html"]
 moe2council = ["csrc/*.cpp", "csrc/*.cu", "csrc/*.h"]
+"moe2council.gaia_slabs" = ["csrc/*.cpp", "csrc/*.cu", "csrc/*.h"]
+"moe2council.gaia_qwen3" = ["csrc/*.cpp", "csrc/*.cu"]

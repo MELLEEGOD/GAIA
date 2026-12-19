@@ -10,12 +10,17 @@ _WINDOWS = os.name == "nt"
 
 
 def atomic_write(path, data):
+    atomic_write_chunks(path, (data,))
+
+
+def atomic_write_chunks(path, chunks):
     path = Path(path)
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(dir=path.parent, prefix="." + path.name, suffix=".tmp", delete=False) as stream:
             temporary = Path(stream.name)
-            stream.write(data)
+            for chunk in chunks:
+                stream.write(chunk)
             stream.flush()
             os.fsync(stream.fileno())
         for attempt in range(12):

@@ -23,10 +23,10 @@ class ActiveRing:
             raise ValueError("Use a positive active slot count")
         self.sheet, self.spec, self.slots = sheet, sheet.spec, slots
         self.device = torch.device(device)
-        self.storage = torch.zeros((slots, self.spec.layers * self.spec.cell_bytes), dtype=torch.uint8, device=device)
-        self.slot_table = torch.zeros((self.spec.layers, slots), dtype=torch.float16, device=device)
         if self.device.type == "cuda" and not sheet.storage.is_pinned():
             raise ValueError("CUDA materialization requires a pinned host sheet")
+        self.storage = torch.zeros((slots, self.spec.layers * self.spec.cell_bytes), dtype=torch.uint8, device=device)
+        self.slot_table = torch.zeros((self.spec.layers, slots), dtype=torch.float16, device=device)
         self._thread = get_ident()
         self.compute_stream = torch.cuda.current_stream(self.device) if self.device.type == "cuda" else None
         self.copy_stream = torch.cuda.Stream(device=self.device) if self.compute_stream is not None else None

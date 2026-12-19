@@ -1,0 +1,458 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R 9 0 R 11 0 R 13 0 R 15 0 R 17 0 R 19 0 R] /Count 8 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 4142 >>
+stream
+0.00 0.39 0.39 rg 49 788 15 15 re f
+BT /F2 10 Tf 0.06 0.16 0.25 rg 74 791 Td (GAIA   /   NEURAL OS) Tj ET
+BT /F1 9 Tf 0.28 0.36 0.43 rg 408 791 Td (TECHNICAL PAPER    /    V1.0) Tj ET
+0.00 0.39 0.39 rg 49 57 497 1 re f
+BT /F1 9 Tf 0.28 0.36 0.43 rg 49 37 Td (RTX 2060     /     PHASES 1 - 9C) Tj ET
+BT /F2 9 Tf 0.00 0.39 0.39 rg 502 37 Td (01   /   08) Tj ET
+BT /F2 24 Tf 0.06 0.16 0.25 rg 49 746 Td (GAIA Neural OS) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 712 Td (ABSTRACT     /     A local inference and memory system for a constrained GPU) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 689 Td (A conversation can outlive its working set. On the RTX 2060, keeping every past attention key,) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 673 Td (every tool result and every learned update resident would compete with the model itself. GAIA) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 657 Td (separates the state needed for the next token from the evidence needed to reconstruct a) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 641 Td (session.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 613 Td (A frozen INT4 Qwen3-4B serves as the common target. The GPU reuses fixed buffers while the) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 597 Td (host retains exact FP16 history and a ledger of durable observations. This arrangement gives) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 581 Td (interactive requests priority over background learning. It also lets an operator move the evidence) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 565 Td (to another installation without copying CUDA addresses.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 531 Td (Design contracts) Tj ET
+0.06 0.16 0.25 rg 49 504 497 18 re f
+BT /F2 9.6 Tf 1 1 1 rg 56 507 Td (Constraint) Tj ET
+BT /F2 9.6 Tf 1 1 1 rg 206 507 Td (Implementation boundary) Tj ET
+0.91 0.95 0.95 rg 49 486 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 489 Td (<= 4.50 GiB) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 206 489 Td (Include the native arena in the GPU memory budget.) Tj ET
+0.96 0.97 0.98 rg 49 468 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 471 Td (100% FP16 KV) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 206 471 Td (Keep anchors, window and spotlight uncompressed.) Tj ET
+0.91 0.95 0.95 rg 49 450 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 453 Td (0 recaptures) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 206 453 Td (Reuse captured graphs after initial warmup.) Tj ET
+0.96 0.97 0.98 rg 49 432 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 435 Td (Offline operation) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 206 435 Td (Retain canonical inputs for local reconstruction.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 403 Td (What the measurements establish) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 381 Td (At 32K, FP32 accumulation took 19.52 s against a target of <15 s. The standalone Opt1 and) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 365 Td (Deep NREM peaks span 3.428 GiB to 4.203 GiB \(rounded\). The largest reservation in the) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 349 Td (selected runs occurred during memory consolidation. Prompt processing remains the clearest) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 333 Td (performance limitation.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 305 Td (The evaluation separates exact comparisons against an eager reference from task outcomes.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 289 Td (Matching logits checks an implementation. Recalling a document after restart tests persistence.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 273 Td (Choosing an action on a rendered control tests a learned mapping. Each supports a different) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 257 Td (claim.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 223 Td (Reading guide) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 201 Td (Sections 1 and 2 follow the model and its caches. Sections 3 and 4 examine tool, document and) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 185 Td (visual inputs. Section 5 follows a correction through sleep and migration. Sections 6 and 7 report) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 169 Td (the measured envelope and the work needed to move beyond it.) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 3642 >>
+stream
+0.00 0.39 0.39 rg 49 788 15 15 re f
+BT /F2 10 Tf 0.06 0.16 0.25 rg 74 791 Td (GAIA   /   NEURAL OS) Tj ET
+BT /F1 9 Tf 0.28 0.36 0.43 rg 408 791 Td (TECHNICAL PAPER    /    V1.0) Tj ET
+0.00 0.39 0.39 rg 49 57 497 1 re f
+BT /F1 9 Tf 0.28 0.36 0.43 rg 49 37 Td (RTX 2060     /     PHASES 1 - 9C) Tj ET
+BT /F2 9 Tf 0.00 0.39 0.39 rg 502 37 Td (02   /   08) Tj ET
+BT /F2 24 Tf 0.06 0.16 0.25 rg 49 746 Td (1   Inference on sm_75) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 712 Td (PHASES 1-6A OPT1     /     Frozen weights, mutable context) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 683 Td (Decode and control) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 661 Td (The Phase 1 backbone reads packed INT4 weights. In w4.cu, the decode path unpacks weights) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 645 Td (as it consumes them. A short decode step has little opportunity to reuse a weight across rows.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 629 Td (Sustained memory traffic therefore matters even when the arithmetic count looks modest.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 601 Td (Phase 2 separates control decisions from target execution. The orchestrator can select a) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 585 Td (different working set while the buffers visible to the captured graph retain their addresses. Phase) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 569 Td (4A adds EAGLE-3 proposals. The target verifies draft tokens before acceptance. The mapped) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 553 Td (needle test and greedy identity checks exercise different failure modes, retrieval loss and token) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 537 Td (divergence.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 503 Td (How the slabs hold context) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 481 Td (Phase 3A divides the active arena into logical anchors, a rolling recent window and a spotlight for) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 465 Td (selected older pages. A mapped chart backs the active set. A spotlight change transfers KV rows) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 449 Td (into the existing arena. Selection can omit relevant history even when every stored value is) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 433 Td (exact.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 405 Td (Phases 3B and 3C connect sleep and recall to serving. Phase 4B compares gradient refinement,) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 389 Td (hypernetwork emission and a warm start that combines them. Testing after a flush helps) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 373 Td (distinguish an adapter response from a reply copied out of live context.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 339 Td (Prefill uses a different kernel) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 317 Td (Phase 6A batches prompt rows. In prefill_w4a16_mma.cu, Opt1 unpacks grouped weights in) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 301 Td (registers and accumulates tensor-core products in FP32. Its reduction order tracks the reference) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 285 Td (implementation. Certain tail shapes still use the expansion path to preserve parity.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 257 Td (The matched sweep recorded zero maximum absolute error for both final logits and the FP16) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 241 Td (chart. This comparison covers the tested prompts, shapes and software stack. Bandwidth checks) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 225 Td (varied across retries.) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 197 Td (Evidence     6a_opt1_results.md, opt1_final_decode.log and 4b_live.log) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 10 0 R >>
+endobj
+10 0 obj
+<< /Length 3927 >>
+stream
+0.00 0.39 0.39 rg 49 788 15 15 re f
+BT /F2 10 Tf 0.06 0.16 0.25 rg 74 791 Td (GAIA   /   NEURAL OS) Tj ET
+BT /F1 9 Tf 0.28 0.36 0.43 rg 408 791 Td (TECHNICAL PAPER    /    V1.0) Tj ET
+0.00 0.39 0.39 rg 49 57 497 1 re f
+BT /F1 9 Tf 0.28 0.36 0.43 rg 49 37 Td (RTX 2060     /     PHASES 1 - 9C) Tj ET
+BT /F2 9 Tf 0.00 0.39 0.39 rg 502 37 Td (03   /   08) Tj ET
+BT /F2 24 Tf 0.06 0.16 0.25 rg 49 746 Td (2   Two kinds of cache hit) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 712 Td (PHASES 6D AND 9B     /     Reusing an answer versus reusing computation) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 683 Td (AstralCache runs before the GPU) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 661 Td (An eligible deterministic request first reaches a CPU index. AstralCache groups candidate) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 645 Td (answers and uses Shapley contributions to evaluate their collective support. A trust decision can) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 629 Td (return an existing answer without launching a target pass. The index needs no dedicated VRAM.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 613 Td (The serving process still holds the model.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 585 Td (A bypass skips this decision. The live tests cover tools, audio, continuous inputs and sampling) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 569 Td (options. Reusing an earlier answer in those cases could suppress a tool invocation or discard) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 553 Td (information that never appeared in the text.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 519 Td (Radix matches the actual prefix) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 497 Td (On a miss, a tab can recover an exact token prefix from the host Radix tree. Shared branches) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 481 Td (avoid storing repeated prompt segments independently. The server restores the corresponding) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 465 Td (FP16 rows and computes the remaining suffix. A bounded pool forces eviction, while pinned) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 449 Td (paths protect context still in use.) Tj ET
+0.06 0.16 0.25 rg 49 416 497 18 re f
+BT /F2 9.6 Tf 1 1 1 rg 56 419 Td (Request) Tj ET
+BT /F2 9.6 Tf 1 1 1 rg 206 419 Td (Reusable state) Tj ET
+0.91 0.95 0.95 rg 49 398 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 401 Td (Eligible semantic hit) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 206 401 Td (Scoped answer and supporting trust evidence) Tj ET
+0.96 0.97 0.98 rg 49 380 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 383 Td (Exact prefix only) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 206 383 Td (KV rows up to the compatible branch point) Tj ET
+0.91 0.95 0.95 rg 49 362 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 365 Td (Changed document) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 206 365 Td (Invalidate affected answers and resolve new context) Tj ET
+0.96 0.97 0.98 rg 49 344 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 347 Td (GUI step) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 206 347 Td (Bypass semantic reuse and evaluate current input) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 315 Td (Correctness and latency) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 293 Td (The live test replaced Jade with Ruby. The next answer changed on a semantic miss. Restart) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 277 Td (restored the index and trust state, and revocation was tested separately. The offline hit count in) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 261 Td (Section 6 describes the verifier's sample only.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 233 Td (The slowest recorded 9B HTTP hit took 28.30 ms \(SSE\). The end-to-end interval includes) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 217 Td (delivery to the client. Internal lookup timing alone would hide this outlier.) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 189 Td (Evidence     6d_live_final.log and 9b-live.log) Tj ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 12 0 R >>
+endobj
+12 0 obj
+<< /Length 3598 >>
+stream
+0.00 0.39 0.39 rg 49 788 15 15 re f
+BT /F2 10 Tf 0.06 0.16 0.25 rg 74 791 Td (GAIA   /   NEURAL OS) Tj ET
+BT /F1 9 Tf 0.28 0.36 0.43 rg 408 791 Td (TECHNICAL PAPER    /    V1.0) Tj ET
+0.00 0.39 0.39 rg 49 57 497 1 re f
+BT /F1 9 Tf 0.28 0.36 0.43 rg 49 37 Td (RTX 2060     /     PHASES 1 - 9C) Tj ET
+BT /F2 9 Tf 0.00 0.39 0.39 rg 502 37 Td (04   /   08) Tj ET
+BT /F2 24 Tf 0.06 0.16 0.25 rg 49 746 Td (3   Tools, documents and media) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 712 Td (PHASES 5B-6E     /     Boundaries around the shared server) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 683 Td (From a session to a tool call) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 661 Td (Phase 5B restores persistent session state and tests recall over HTTP. Phase 5C adds) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 645 Td (constrained JSON and required tool calls. Schema checks address the shape of a call. The) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 629 Td (receiving tool still decides whether a path or operation is valid.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 601 Td (Phase 6B exposes MCP 2026-07-28 on the loopback /mcp route. A stdio bridge forwards) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 585 Td (requests to that same instance. In the other direction an optional registry discovers configured) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 569 Td (peers and namespaces their tools. The live test uses controlled peers. Compatibility depends on) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 553 Td (the client's protocol and supported schemas.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 519 Td (Sleep-to-Learn) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 497 Td (Phase 6C turns a document or repository into labeled chunks with a source manifest. Retrieval) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 481 Td (can present the relevant text while consolidation prepares a learned representation. Keeping the) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 465 Td (source and label lets the system rebuild an adapter or invalidate dependent answers when) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 449 Td (content changes.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 421 Td (The restart test asks for passphrases from Markdown, Python and PDF fixtures. A correct) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 405 Td (answer after restart establishes that the ingestion path retained useful information. It does not) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 389 Td (isolate how much came from retrieval versus learned weights.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 355 Td (Sidecar lifetime) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 333 Td (Phase 6E can keep media processing on the CPU or temporarily move it onto CUDA. The server) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 317 Td (converts the result into context for the frozen target. The verifier measures the peak during the) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 301 Td (operation as well as memory after the sidecar returns.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 273 Td (The offline fixtures exercise built-in fallbacks. A color-grid description can answer a question) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 257 Td (about ordered stripes. The audio fallback reports signal properties. These checks establish) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 241 Td (transport and resource handling. General recognition quality requires separate models and) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 225 Td (evaluation.) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 197 Td (Evidence     5b_full.log, 5c_full.log, 6b_live.log, 6c_live.log and 6e_full.log) Tj ET
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 14 0 R >>
+endobj
+14 0 obj
+<< /Length 3700 >>
+stream
+0.00 0.39 0.39 rg 49 788 15 15 re f
+BT /F2 10 Tf 0.06 0.16 0.25 rg 74 791 Td (GAIA   /   NEURAL OS) Tj ET
+BT /F1 9 Tf 0.28 0.36 0.43 rg 408 791 Td (TECHNICAL PAPER    /    V1.0) Tj ET
+0.00 0.39 0.39 rg 49 57 497 1 re f
+BT /F1 9 Tf 0.28 0.36 0.43 rg 49 37 Td (RTX 2060     /     PHASES 1 - 9C) Tj ET
+BT /F2 9 Tf 0.00 0.39 0.39 rg 502 37 Td (05   /   08) Tj ET
+BT /F2 24 Tf 0.06 0.16 0.25 rg 49 746 Td (4   Learning at layer zero) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 712 Td (PHASES 7 AND 9C     /     Continuous inputs and declarative actions) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 683 Td (Dynamic InputRings) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 661 Td (Serializing a byte stream as prose makes the tokenizer responsible for representing a signal. An) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 645 Td (InputRing projects a bounded payload into a sequence of embeddings before the first) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 629 Td (transformer layer. The registry associates the projection with a modality and calibration history.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 613 Td (This lets a session select an input mapping without retraining Qwen.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 585 Td (The parity test feeds equivalent token IDs and embeddings through the target and compares) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 569 Td (logits and KV. Another test mixes soft inputs with a reusable prefix. It must reject malformed) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 553 Td (payloads before their values can become part of a session.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 519 Td (BlinkAgent-style action selection) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 497 Td (The GUI path reduces screenshot patches while retaining controls, then combines visual) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 481 Td (evidence, the goal and compact history. A single prefill exposes hidden states at [ACT] and) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 465 Td ([LOC]. Separate heads predict an action and a location. A direct action can finish without) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 449 Td (generating a JSON description token by token.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 421 Td (TYPE takes a different path. It reuses the existing KV prefix to decode a bounded text payload.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 405 Td (The verifier checks that the chat prefix survives this operation. The response describes an action) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 389 Td (only. No mouse or keyboard event is sent to the desktop.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 355 Td (What the split reveals) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 333 Td (Both phases used synthetic calibration data. Phase 9C varies rendered positions across training) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 317 Td (and evaluation. The held-out action score was 66.67%. CLICK and DONE were confused in both) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 301 Td (directions. SCROLL_DOWN and TYPE were classified correctly on this split. The location head) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 285 Td (cannot resolve the decision to stop.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 257 Td (Restart and transfer preserved the calibrated result. This is evidence for persistence of the) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 241 Td (mapping. Real interfaces introduce different fonts, overlapping windows, ambiguous goals and) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 225 Td (changes between frames that this fixture does not measure.) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 197 Td (Evidence     7_gates.log and 9c_live.log, with fixture order in verify_phase9c.py) Tj ET
+endstream
+endobj
+15 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 16 0 R >>
+endobj
+16 0 obj
+<< /Length 3648 >>
+stream
+0.00 0.39 0.39 rg 49 788 15 15 re f
+BT /F2 10 Tf 0.06 0.16 0.25 rg 74 791 Td (GAIA   /   NEURAL OS) Tj ET
+BT /F1 9 Tf 0.28 0.36 0.43 rg 408 791 Td (TECHNICAL PAPER    /    V1.0) Tj ET
+0.00 0.39 0.39 rg 49 57 497 1 re f
+BT /F1 9 Tf 0.28 0.36 0.43 rg 49 37 Td (RTX 2060     /     PHASES 1 - 9C) Tj ET
+BT /F2 9 Tf 0.00 0.39 0.39 rg 502 37 Td (06   /   08) Tj ET
+BT /F2 24 Tf 0.06 0.16 0.25 rg 49 746 Td (5   Wake, sleep and migration) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 712 Td (PHASES 8 AND 9A     /     The lifetime of a correction) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 683 Td (Propose, probe, compose) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 661 Td (A failed read of ./note.txt illustrates the wake loop. The tool expected a relative workspace path) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 645 Td (without the leading dot slash. The harness proposed local changes, replayed the operation in a) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 629 Td (sandbox and compared tool errors and schema compliance against the reference trajectory.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 601 Td (One probe produced a successful read. Another repeated the failure. The harness composed the) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 585 Td (supported change and streamed progress to the client. A versioned change can be rolled back.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 569 Td (A single successful probe establishes a local repair, with no guarantee that the same advice) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 553 Td (applies to every tool.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 519 Td (Admission and preemption) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 497 Td (Auto-admission routes observations to ephemeral storage, fast NREM or Deep NREM.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 481 Td (Supersession replaces conflicting evidence. Revocation removes an observation from the active) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 465 Td (set. The sleep worker must account for both when constructing its next training set.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 437 Td (Deep NREM trains adapters across the 36-layer target while the backbone remains frozen.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 421 Td (Serving can preempt background work. Publication into stable slots preserves graph bindings.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 405 Td (The test checks recall after a flush and replacement after a change in evidence. Once the) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 389 Td (learned rule survives the flush, the temporary wake instruction can retire.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 355 Td (What crosses machines) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 333 Td (The portable archive carries the ring topology, source chunks, manifests, input calibration) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 317 Td (examples and active traces. It also retains harness and GUI state when present. Export uses a) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 301 Td (single-writer lock. Rehydration requires an empty destination and queues consolidation for local) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 285 Td (reconstruction.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 257 Td (This separation keeps execution buffers local to the destination. The archive may contain original) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 241 Td (user content. Operators should protect it and validate recall after reconstruction before retiring) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 225 Td (the source installation.) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 197 Td (Evidence     8_memory.log, p9live.log and 9c_live.log) Tj ET
+endstream
+endobj
+17 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 18 0 R >>
+endobj
+18 0 obj
+<< /Length 6533 >>
+stream
+0.00 0.39 0.39 rg 49 788 15 15 re f
+BT /F2 10 Tf 0.06 0.16 0.25 rg 74 791 Td (GAIA   /   NEURAL OS) Tj ET
+BT /F1 9 Tf 0.28 0.36 0.43 rg 408 791 Td (TECHNICAL PAPER    /    V1.0) Tj ET
+0.00 0.39 0.39 rg 49 57 497 1 re f
+BT /F1 9 Tf 0.28 0.36 0.43 rg 49 37 Td (RTX 2060     /     PHASES 1 - 9C) Tj ET
+BT /F2 9 Tf 0.00 0.39 0.39 rg 502 37 Td (07   /   08) Tj ET
+BT /F2 24 Tf 0.06 0.16 0.25 rg 49 746 Td (6   RTX 2060 evaluation) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 712 Td (WINDOWS 11     /     PyTorch 2.7.1+cu126     /     Transformers 4.51.3) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 683 Td (Core inference engine) Tj ET
+0.06 0.16 0.25 rg 49 656 497 18 re f
+BT /F2 9.6 Tf 1 1 1 rg 56 659 Td (Stage) Tj ET
+BT /F2 9.6 Tf 1 1 1 rg 191 659 Td (Verified result) Tj ET
+BT /F2 9.6 Tf 1 1 1 rg 439 659 Td (Peak reserved GiB) Tj ET
+0.91 0.95 0.95 rg 49 638 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 641 Td (1-4A mapped EAGLE-3) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 641 Td (3/3 needle retrieval) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 641 Td (3.650390625) Tj ET
+0.96 0.97 0.98 rg 49 620 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 623 Td (4B warm start) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 623 Td (Retention passed) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 623 Td (3.994140625) Tj ET
+0.91 0.95 0.95 rg 49 602 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 605 Td (5B persistence) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 605 Td (5/5 HTTP recall after restart) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 605 Td (4.0078125) Tj ET
+0.96 0.97 0.98 rg 49 584 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 587 Td (5C constraints) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 587 Td (6/6 JSON + 4/4 required tools) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 587 Td (3.908203125) Tj ET
+0.91 0.95 0.95 rg 49 566 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 569 Td (6A Opt1, 1,024 tokens) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 569 Td (0.60612 s at 1,689.43 tok/s) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 569 Td (3.4277) Tj ET
+0.96 0.97 0.98 rg 49 548 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 551 Td (6A Opt1, 8,192 tokens) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 551 Td (5.05480 s at 1,620.64 tok/s) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 551 Td (3.4277) Tj ET
+0.91 0.95 0.95 rg 49 530 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 533 Td (6A Opt1, 16,384 tokens) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 533 Td (9.73360 s at 1,683.24 tok/s) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 533 Td (3.4277) Tj ET
+0.96 0.97 0.98 rg 49 512 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 515 Td (6A Opt1, 32,768 tokens) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 515 Td (19.52289 s at 1,678.44 tok/s) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 515 Td (3.4277) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 489 Td (Opt1 timings use a single warmed, synchronized prefill per length with speculation disabled. The) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 473 Td (standalone allocator retained blocks across modes. The other rows use stage-specific checks. A) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 457 Td (throughput value here describes prompt processing only.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 423 Td (OS subsystems) Tj ET
+0.06 0.16 0.25 rg 49 396 497 18 re f
+BT /F2 9.6 Tf 1 1 1 rg 56 399 Td (Subsystem) Tj ET
+BT /F2 9.6 Tf 1 1 1 rg 191 399 Td (Verified result) Tj ET
+BT /F2 9.6 Tf 1 1 1 rg 439 399 Td (Peak reserved GiB) Tj ET
+0.91 0.95 0.95 rg 49 378 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 381 Td (6B MCP) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 381 Td (0 recaptures) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 381 Td (3.966796875) Tj ET
+0.96 0.97 0.98 rg 49 360 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 363 Td (6C ingestion) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 363 Td (3/3 restart recall) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 363 Td (3.951171875) Tj ET
+0.91 0.95 0.95 rg 49 342 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 345 Td (6D Radix) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 345 Td (FP16 max error 0.0) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 345 Td (3.9453125) Tj ET
+0.96 0.97 0.98 rg 49 324 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 327 Td (6E CPU sidecars) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 327 Td (Voice and vision gates passed) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 327 Td (3.943359375) Tj ET
+0.91 0.95 0.95 rg 49 306 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 309 Td (6E transient CUDA) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 309 Td (Voice and vision gates passed) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 309 Td (3.919921875) Tj ET
+0.96 0.97 0.98 rg 49 288 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 291 Td (7 InputRings) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 291 Td (12/12 each, bytes and time series) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 291 Td (4.146484375) Tj ET
+0.91 0.95 0.95 rg 49 270 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 273 Td (8 Deep NREM) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 273 Td (Preemption and restart passed) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 273 Td (4.203125) Tj ET
+0.96 0.97 0.98 rg 49 252 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 255 Td (9A Wake) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 255 Td (Rule recalled after flush) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 255 Td (4.14453125) Tj ET
+0.91 0.95 0.95 rg 49 234 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 237 Td (9B AstralCache) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 237 Td (0 incorrect among 78 offline hits) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 237 Td (4.193359375) Tj ET
+0.96 0.97 0.98 rg 49 216 497 18 re f
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 56 219 Td (9C GUI) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 191 219 Td (66.67% held-out action accuracy) Tj ET
+BT /F1 9.6 Tf 0.06 0.16 0.25 rg 439 219 Td (4.068359375) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 187 Td (Reading the budget) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 165 Td (Peaks include the arena where reported. Each row isolates the named stage from nested) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 149 Td (regressions. The 9B peak comes from live seeding. The 0 CUDA-graph recaptures reported) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 133 Td (across instrumented phases exclude initial capture. These separate maxima cannot be added to) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 117 Td (estimate concurrent demand.) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 89 Td (Sources     Release excerpts in docs/release_evidence.json, keyed by local log name) Tj ET
+endstream
+endobj
+19 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 20 0 R >>
+endobj
+20 0 obj
+<< /Length 3689 >>
+stream
+0.00 0.39 0.39 rg 49 788 15 15 re f
+BT /F2 10 Tf 0.06 0.16 0.25 rg 74 791 Td (GAIA   /   NEURAL OS) Tj ET
+BT /F1 9 Tf 0.28 0.36 0.43 rg 408 791 Td (TECHNICAL PAPER    /    V1.0) Tj ET
+0.00 0.39 0.39 rg 49 57 497 1 re f
+BT /F1 9 Tf 0.28 0.36 0.43 rg 49 37 Td (RTX 2060     /     PHASES 1 - 9C) Tj ET
+BT /F2 9 Tf 0.00 0.39 0.39 rg 502 37 Td (08   /   08) Tj ET
+BT /F2 24 Tf 0.06 0.16 0.25 rg 49 746 Td (7   Limits and migration) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 712 Td (INTERPRETATION     /     What should be tested next) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 683 Td (The latency target remains open) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 661 Td (At 32K, FP32 accumulation took 19.52 s against a target of <15 s. The benchmark printed a) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 645 Td (failed speed target even though the parity and memory checks completed successfully. The) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 629 Td (component trace places substantial time in projection work. Changing attention alone would) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 613 Td (leave that work in place.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 585 Td (The first two bandwidth checks missed their thresholds before the successful retry. A release) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 569 Td (comparison should retain failed attempts, lock down the software environment and distinguish) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 553 Td (isolated kernels from complete requests. More repeated observations would be needed to) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 537 Td (estimate a latency distribution.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 503 Td (Limits of the fixtures) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 481 Td (The calibration examples cover synthetic signals and rendered controls. A real deployment) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 465 Td (needs held-out applications, independent task labels and an explicit policy for acting on uncertain) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 449 Td (outputs. A declarative response keeps the choice to execute outside the model.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 421 Td (The cache tests cover a bounded collection of prompts and invalidations. New workloads need) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 405 Td (fresh measurements of stale answers, bypasses and delivery latency. A correct hit on a repeated) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 389 Td (prompt says little about a near match after a source changes.) Tj ET
+BT /F2 13 Tf 0.00 0.39 0.39 rg 49 355 Td (A migration experiment) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 333 Td (A candidate 128 GB unified-memory machine could hold a larger working set. First rehydrate the) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 317 Td (same archive and replay the same prompts, recalls and revocations. Then profile page) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 301 Td (movement and memory pressure before changing the placement of KV.) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 273 Td (Blackwell FP4 would require a new numerical comparison with the frozen reference. A sparse) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 257 Td (MoE target would also change routing and adapter compatibility. Recalibrate the input mappings,) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 241 Td (verify expert selection and retest preemption on the destination. These are proposed) Tj ET
+BT /F1 11.5 Tf 0.06 0.16 0.25 rg 49 225 Td (experiments. The release contains no performance results for either target.) Tj ET
+BT /F1 10 Tf 0.28 0.36 0.43 rg 49 197 Td (Reproduction     python docs/build_paper.py     /     python scripts/verify_gaia_v1.py --fast) Tj ET
+endstream
+endobj
+xref
+0 21
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000168 00000 n 
+0000000265 00000 n 
+0000000367 00000 n 
+0000000503 00000 n 
+0000004696 00000 n 
+0000004832 00000 n 
+0000008525 00000 n 
+0000008662 00000 n 
+0000012641 00000 n 
+0000012779 00000 n 
+0000016429 00000 n 
+0000016567 00000 n 
+0000020319 00000 n 
+0000020457 00000 n 
+0000024157 00000 n 
+0000024295 00000 n 
+0000030880 00000 n 
+0000031018 00000 n 
+trailer
+<< /Size 21 /Root 1 0 R >>
+startxref
+34759
+%%EOF

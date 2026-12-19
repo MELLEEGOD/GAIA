@@ -15,8 +15,13 @@ from benchmarks.eval_formal_suite import ROOT, row_result, summarize
 from benchmarks.formal_fixtures import DOMAIN_SEEDS
 from moe2council import CouncilEngine, CouncilEngineConfig, GenerationRequest
 from moe2council.checkpoints import read_checkpoint
+from moe2council.council_router import DOMAIN_SEEDS as COUNCIL_DOMAINS, PromptCouncilRouter
+from moe2council.expert_sheet import ExpertSheet, is_expert_sheet
+from moe2council.generation_kernel import LiveAdaptedQwenKernel, greedy_generate_stream
 from moe2council.native_slab import load_native
+from moe2council.ring_cache import DecayedRingCache
 from moe2council.speculative import lookup_status
+from moe2council.structured_output import JSONConstraint, TokenVocabulary, response_schema
 from moe2council.tool_calls import ToolPlan
 from moe2council.text_intents import encode_intent_text
 
@@ -115,6 +120,82 @@ def make_engine(model, tokenizer, name, args, capacity):
     return engine, provenance
 
 
+def sheet_pass(model, tokenizer, prepared, args, capacity, eos, prompt_digest, warm_only, *, council):
+    cache = None
+    if council:
+        sheet = ExpertSheet.load(args.checkpoint, pin_memory=True)
+        if sheet.spec.experts == 2:
+            domains = {'math': 0, 'coding': 1}
+        elif sheet.spec.experts == len(COUNCIL_DOMAINS):
+            domains = {domain: i for i, domain in enumerate(COUNCIL_DOMAINS)}
+        else:
+            raise ValueError('Formal sheet evaluation needs named math/code or six domain columns')
+        router = PromptCouncilRouter(model, tokenizer, domains, abstain_unavailable=True)
+        cache = DecayedRingCache(sheet)
+    rows = []
+    vocab = None
+    release_cuda_caches()
+    before = memory()
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        kernel = LiveAdaptedQwenKernel(model, capacity=capacity, regions=1, backend='native')
+        try:
+            with kernel:
+                if not council:
+                    kernel.prepare_decode_graphs()
+                for suite, case, ids in prepared:
+                    started = perf_counter()
+                    selected, ring = None, None
+                    if council:
+                        prompt = case['prompt']
+                        if 'tools' in case:
+                            prompt += '\n' + json.dumps({'tools': case['tools']})
+                        selected = router.select(prompt)
+                        ring = cache.attach_for_prompt(kernel, selected.plan_spec)
+                        if ring is not None:
+                            kernel.prepare_decode_graphs()
+                    schema = response_schema(constraints(suite, case)) if council else None
+                    if schema is not None and vocab is None:
+                        vocab = TokenVocabulary(tokenizer, model.config.vocab_size)
+                    constraint = JSONConstraint(schema, vocab, args.max_tokens) if schema is not None else None
+                    arrivals, tokens = [], []
+                    with closing(greedy_generate_stream(model, ids.cuda(), kernel, max_new_tokens=args.max_tokens,
+                                 eos_token_ids=eos, constraint=constraint, vocabulary=vocab)) as generated:
+                        for token in generated:
+                            tokens.append(token)
+                            arrivals.append(perf_counter() - started)
+                    kernel.reset_session_state()
+                    if not warm_only:
+                        text = tokenizer.decode(tokens, skip_special_tokens=True)
+                        routed = None
+                        if selected:
+                            domain = next((domain for domain in selected.domains if domain in domains), None)
+                            routed = {'math': 1, 'coding': 2, 'computer_use': 3, 'reasoning': 0, None: 0}.get(domain, domain)
+                        rows.append(row_result(suite, case, text, arrivals=arrivals, routed=routed,
+                                               abstained=ring is None if council else None, timeout=args.code_timeout))
+        finally:
+            if cache is not None:
+                cache.close_all()
+    del kernel
+    release_cuda_caches()
+    after = memory()
+    if warm_only:
+        return None
+    peak = torch.cuda.max_memory_reserved()
+    capacity_bytes = torch.cuda.get_device_properties(0).total_memory
+    ceiling = min(int(4.5 * 1024**3), int(.75 * capacity_bytes))
+    return dict(summary=summarize(rows), cases=rows, prompt_token_sha256=prompt_digest,
+                eos_token_ids=list(eos), primary_max_new_tokens=args.max_tokens,
+                prefix_probe_max_new_tokens=None, peak_vram_bytes=peak,
+                peak_torch_allocated_bytes=torch.cuda.max_memory_allocated(), device_capacity_bytes=capacity_bytes,
+                owned_vram_budget_bytes=ceiling,
+                under_device_ceiling=peak <= ceiling, post_close_drift_bytes=drift(before, after),
+                speculative_acceptance_rate=None, ring_cache_stats=cache.snapshot_counters() if council else None,
+                adapter_provenance=dict(kind='expert_sheet', spec=vars(sheet.spec)) if council else None,
+                measurement_scope='Client token arrivals with prompt routing and first-use ring/graph setup. Prefix reuse is unavailable.')
+
+
 @torch.inference_mode()
 def configuration_pass(name, cases, args, *, warm_only=False):
     torch.manual_seed(args.seed)
@@ -126,6 +207,9 @@ def configuration_pass(name, cases, args, *, warm_only=False):
     capacity = ((max(ids.shape[1] for _, _, ids in prepared) + args.max_tokens + 31) // 16) * 16
     eos = model.generation_config.eos_token_id
     eos = tuple(eos) if isinstance(eos, list) else () if eos is None else (eos,)
+    if name != 'vanilla_hf' and is_expert_sheet(args.checkpoint):
+        return sheet_pass(model, tokenizer, prepared, args, capacity, eos, prompt_digest, warm_only,
+                          council=name == 'gaia_council')
     engine, provenance = make_engine(model, tokenizer, name, args, capacity) if name != 'vanilla_hf' else (None, None)
 
     def generate(suite, case, ids, prefix=False, max_tokens=None):
@@ -205,11 +289,12 @@ def configuration_pass(name, cases, args, *, warm_only=False):
             eos_token_ids=list(eos), primary_max_new_tokens=args.max_tokens, prefix_probe_max_new_tokens=1,
             peak_vram_bytes=owned_peak, peak_torch_allocated_bytes=torch.cuda.max_memory_allocated(),
             sampled_peak_device_used_bytes=observed_peak, device_capacity_bytes=capacity_bytes,
-            under_device_ceiling=owned_peak < capacity_bytes and observed_peak <= capacity_bytes,
+            under_device_ceiling=owned_peak < capacity_bytes and observed_peak <= capacity_bytes
+                and (not is_expert_sheet(args.checkpoint) or owned_peak <= 4.5 * 1024**3),
             device_used_saturated=observed_peak == capacity_bytes,
             ceiling_scope='Tracked owned peak is strictly below physical capacity. WDDM device-used can saturate; saturation alone does not establish available physical headroom.',
             post_close_drift_bytes=close_drift, speculative_acceptance_rate=lookup_status(engine.speculative_stats)['acceptance_rate'] if engine else None,
-            adapter_provenance=provenance, gpu_slots=len(engine.session_cache.slots) if engine else None,
+            adapter_provenance=provenance, gpu_slots=len(engine.session_cache.slots) if engine else None, ring_cache_stats=None,
             measurement_scope=('Dev sanity check; prefix timings omitted.' if dev_only else
                 'Client token arrivals; model load and graph capture excluded. Prefix TTFT probes generate one token: HF retained FP16 KV; GAIA restored INT8 host prefix in one GPU slot.'))
     finally:
@@ -228,14 +313,22 @@ def real_run(name, cases, args):
         raise RuntimeError('Real comparison requires CUDA; use --mock for CPU CI')
     if name != 'vanilla_hf':
         load_native()
+    sheet_comparison = is_expert_sheet(args.checkpoint)
+    if sheet_comparison:
+        torch.cuda.set_per_process_memory_fraction(min(.75, 4.5 * 1024**3 / torch.cuda.get_device_properties(0).total_memory))
     # Warm CUDA libraries and then release all owned resources before teardown baseline.
     configuration_pass(name, cases, args, warm_only=True)
     release_cuda_caches()
     before = memory()
+    torch.cuda.reset_peak_memory_stats()
     result = configuration_pass(name, cases, args)
     release_cuda_caches()
     result['teardown_drift_bytes'] = drift(before, memory())
-    result['zero_drift'] = all(value == 0 for values in (result['post_close_drift_bytes'], result['teardown_drift_bytes']) for value in values.values())
+    post_close = result['post_close_drift_bytes']
+    teardown = result['teardown_drift_bytes']
+    owned_zero = post_close['allocated'] == post_close['reserved'] == 0
+    result['zero_drift'] = (owned_zero and all(value == 0 for value in teardown.values())
+                            and (sheet_comparison or post_close['device_used'] == 0))
     result['gpu'] = torch.cuda.get_device_name()
-    result['teardown_cleanup'] = 'Models/graphs/slabs released; GC, CUDA synchronization, cuBLAS workspace cache clear when available, empty_cache. Post-close drift is raw before this teardown cleanup.'
+    result['teardown_cleanup'] = 'Full teardown releases models, graphs and slabs. Post-close measurements retain the model. CUDA synchronizes before the device-wide samples.'
     return result

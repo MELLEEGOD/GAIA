@@ -318,8 +318,8 @@ class CouncilEngine:
                 seen.add(key)
                 parent = self._resolve_submodule(layer, proj_name)
                 orig = getattr(parent, proj_name)
-                in_feat = getattr(orig, "in_features", orig.weight.shape[1])
-                out_feat = getattr(orig, "out_features", orig.weight.shape[0])
+                in_feat = orig.in_features if hasattr(orig, "in_features") else orig.weight.shape[1]
+                out_feat = orig.out_features if hasattr(orig, "out_features") else orig.weight.shape[0]
                 numel = self.config.rank * (in_feat + out_feat) + 1
                 self._adapter_layouts[(layer_idx, proj_name)] = {
                     "offset": offset,

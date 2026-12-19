@@ -228,7 +228,8 @@ class JSONConstraint:
     def __init__(self, schema, vocabulary, budget):
         if not vocabulary.exact_bytes:
             raise ValueError('Structured outputs require a byte-level tokenizer or token_bytes adapter')
-        self.schema, self.vocabulary = Schema(schema), vocabulary
+        self.schema = schema if isinstance(schema, Schema) else Schema(schema)
+        self.vocabulary = vocabulary
         self.transitions, self.token_states, self.plans = {}, OrderedDict(), {}
         self.state = self.closure(((('v', self.schema.root, 0),),))
         self.forced = ()
@@ -265,7 +266,7 @@ class JSONConstraint:
                         elif value_type == 'array':
                             branches.append((('lit', b'['), ('a', node['items'], depth, True)))
                         elif value_type == 'string':
-                            branches.append((('s', 'start'),))
+                            branches.append((('s', node.get('string_start', 'start')),))
                         elif value_type in ('integer', 'number'):
                             branches.append((('n', 'start', value_type == 'integer', 0, 0, False),))
                         else:

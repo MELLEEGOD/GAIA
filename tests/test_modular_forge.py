@@ -53,10 +53,17 @@ class ModularForgeTest(unittest.TestCase):
     def train(self, output, **kwargs):
         model = deepcopy(self.model)
         before = {name: value.clone() for name, value in model.state_dict().items()}
+        seen_labels = []
+        handle = model.register_forward_pre_hook(lambda module, args, kwargs: seen_labels.append(kwargs['labels'].detach().clone()) if 'labels' in kwargs else None, with_kwargs=True)
         with patch.object(forge.AutoModelForCausalLM, 'from_pretrained', return_value=model), \
              patch.object(forge.AutoTokenizer, 'from_pretrained', return_value=self.tokenizer):
             result = forge.train_modular_expert(self.base, self.data, output, intermediate_size=8,
                 device='cpu', max_steps=2, max_seconds=60, **kwargs)
+        handle.remove()
+        self.assertTrue(seen_labels)
+        for labels in seen_labels:
+            self.assertEqual(labels[0, :2].tolist(), [-100, -100])
+            self.assertTrue((labels[0, 2:] != -100).all())
         for name, value in model.state_dict().items():
             self.assertTrue(torch.equal(value, before[name]), name)
         return result
@@ -69,13 +76,67 @@ class ModularForgeTest(unittest.TestCase):
         self.assertGreater(float(sheet.cell(0, 0)['down_proj'].abs().sum()), 0)
         packed, final = self.root / 'packed.sheet', self.root / 'final.sheet'
         forge.pack_sheet([trained, trained], packed)
-        result = self.train(final, initial_sheet=packed, gate_only=True)
+        result = self.train(final, initial_sheet=packed, gate_only=True, residual_scale=1.)
         self.assertEqual(result['training']['method'], 'gates_only')
         calibrated = ExpertSheet.load(final, pin_memory=False)
         for e in range(2):
             for l in range(2):
                 for name in ('gate_proj', 'up_proj', 'down_proj'):
                     self.assertTrue(torch.equal(sheet.cell(0, l)[name], calibrated.cell(e, l)[name]))
+
+    def test_router_regularizers_penalize_collapse_and_supervise_domain(self):
+        balanced = torch.zeros(8, 2, requires_grad=True)
+        collapsed = torch.tensor([[8., -8.]] * 8, requires_grad=True)
+        self.assertGreater(float(forge.router_calibration_loss(collapsed, -1)),
+                           float(forge.router_calibration_loss(balanced, -1)))
+        forge.router_calibration_loss(collapsed, 1).backward()
+        self.assertGreater(float(collapsed.grad[:, 0].sum()), 0)
+        self.assertLess(float(collapsed.grad[:, 1].sum()), 0)
+        self.assertTrue(torch.isfinite(collapsed.grad).all())
+
+    def test_stage3_starts_from_original_specialists(self):
+        trained = self.root / 'trained.sheet'
+        self.train(trained)
+        row = json.loads(self.data.read_text())
+        self.data.write_text('\n'.join(json.dumps(dict(row, domain=domain)) for domain in ('math', 'code')))
+        model = deepcopy(self.model)
+        final = self.root / 'calibrated.sheet'
+        with patch.object(forge.AutoModelForCausalLM, 'from_pretrained', return_value=model), \
+             patch.object(forge.AutoTokenizer, 'from_pretrained', return_value=self.tokenizer):
+            result = forge.calibrate_gates(self.base, self.data, final, math_sheet=trained,
+                code_sheet=trained, residual_scale=1., device='cpu', max_steps=2, max_seconds=60)
+        source = ExpertSheet.load(trained, pin_memory=False)
+        calibrated = ExpertSheet.load(final, pin_memory=False)
+        self.assertEqual(result['training']['router_losses']['load_balance_alpha'], .02)
+        for expert in range(2):
+            for layer in range(2):
+                for name in ('gate_proj', 'up_proj', 'down_proj'):
+                    self.assertTrue(torch.equal(source.cell(0, layer)[name], calibrated.cell(expert, layer)[name]))
+        self.assertFalse(torch.equal(source.cell(0, 0)['router'], calibrated.cell(0, 0)['router']))
+
+    def test_identity_scale_and_completion_kl(self):
+        module = forge.TrainableModularFFN(self.model.model.layers[0].mlp, 16, 8)
+        x = torch.randn(1, 4, 16)
+        self.assertEqual(module.residual_scale, .25)
+        self.assertEqual(int(module.down_proj.count_nonzero()), 0)
+        self.assertTrue(torch.equal(module(x), module.anchor(x)))
+        with torch.no_grad():
+            module.down_proj.fill_(.01)
+        module.residual_scale = 1.
+        full = module(x) - module.anchor(x)
+        module.residual_scale = .25
+        torch.testing.assert_close(module(x) - module.anchor(x), full * .25)
+        module.residual_enabled = False
+        self.assertTrue(torch.equal(module(x), module.anchor(x)))
+        logits = torch.randn(1, 4, 7, requires_grad=True)
+        labels = torch.tensor([[-100, -100, 2, 3]])
+        teacher = torch.randn(2, 7)
+        loss = forge.completion_kl(logits, teacher, labels)
+        loss.backward()
+        self.assertEqual(float(logits.grad[0, 0].abs().sum()), 0.)
+        self.assertGreater(float(logits.grad[0, 1:3].abs().sum()), 0.)
+        self.assertEqual(float(logits.grad[0, 3].abs().sum()), 0.)
+        self.assertLess(abs(float(forge.completion_kl(logits, logits[:, :-1][labels[:, 1:] != -100].detach(), labels))), 1e-6)
 
     def test_leak_guard_rejects_paths_and_provenance_before_loading(self):
         self.data.write_text(json.dumps(dict(prompt='Math\u2028question', answer='Two',

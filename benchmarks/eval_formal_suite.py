@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 
 from benchmarks.formal_fixtures import CASES, DOMAIN_SEEDS
 from core.atomic_io import atomic_write
+from moe2council.expert_sheet import ExpertSheet, is_expert_sheet
 from moe2council.structured_output import Schema, conforms, same_json
 from moe2council.tool_calls import ToolPlan, strict_json
 
@@ -338,10 +339,15 @@ def row_result(suite, case, text, *, arrivals=(), prefix_ttft=None, routed=None,
         steady_tokens_per_second=steady, inter_token_ms=itl)
 
 
-def mock_run(cases, timeout):
+def mock_run(cases, timeout, sheet_path=None):
     rows = [row_result(suite, case, case.get('mock_response', ''), timeout=timeout) for suite, entries in cases.items() for case in entries]
-    return dict(summary=summarize(rows), cases=rows, measurement_scope='Scripted fixture scoring only; no model inference or hardware measurements',
-        peak_vram_bytes=None, post_close_drift_bytes=None, teardown_drift_bytes=None, speculative_acceptance_rate=None)
+    result = dict(summary=summarize(rows), cases=rows, measurement_scope='Scripted fixture scoring only; no model inference or hardware measurements',
+        peak_vram_bytes=None, post_close_drift_bytes=None, teardown_drift_bytes=None,
+        speculative_acceptance_rate=None, ring_cache_stats=None)
+    if sheet_path is not None:
+        sheet = ExpertSheet.load(sheet_path, pin_memory=False)
+        result['adapter_provenance'] = dict(kind='expert_sheet', spec=vars(sheet.spec))
+    return result
 
 
 def markdown(report):
@@ -358,7 +364,7 @@ def markdown(report):
         lines.append('| ' + ' | '.join(display(value) for value in values) + ' |')
     lines += ['', 'Greedy decoding uses identical rendered prompt tokens and token limits. Council alone enables schema/tool constraints; that difference is explicit.',
               'Built-in fixtures are synthetic mini-slices, not published benchmark scores. HumanEval candidates run in a temporary subprocess with a process-tree timeout; this is not a security sandbox.',
-              'Steady throughput excludes the first token; TTFT excludes model loading and graph capture. Peak owned VRAM includes the native slab pool. Raw device-wide counters can reflect external desktop activity.',
+              'Steady throughput excludes the first token. Peak owned VRAM includes native slabs. Raw device-wide counters can reflect external desktop activity.',
               '', '## Per-suite accuracy', '', '| Configuration | Suite | Cases | Pass@1 | Schema validity | Function accuracy | Argument value accuracy |', '|---|---|---:|---:|---:|---:|---:|']
     for name, result in report['configurations'].items():
         for suite, metrics in result['summary']['suites'].items():
@@ -370,6 +376,10 @@ def markdown(report):
                      f"lookup acceptance {display(result['speculative_acceptance_rate'])}; "
                      f"teardown drift {result['teardown_drift_bytes']}; "
                      f"device-used saturated: {result.get('device_used_saturated', 'n/a')}.")
+        counters = result.get('ring_cache_stats')
+        if counters is not None:
+            lines.append(f"{name} ring cache: " + ', '.join(f'{key}={value}' for key, value in counters.items()) + '.')
+        lines.append(result['measurement_scope'])
     lines += ['', 'WDDM device-used saturation cannot exclude paging. The owned-memory gate remains strictly below physical capacity. ',
               'Post-close drift is sampled raw. Full teardown separately releases models/graphs/slabs, collects garbage, synchronizes CUDA, clears cuBLAS workspaces when available, and empties the allocator cache.']
     for attempt in report.get('invalidated_attempts', []):
@@ -414,7 +424,9 @@ def main(argv=None):
     args.output_dir.mkdir(parents=True, exist_ok=True)
     results = {}
     if args.mock:
-        results = {name: mock_run(cases, args.code_timeout) for name in CONFIGURATIONS}
+        sheet_path = args.checkpoint if is_expert_sheet(args.checkpoint) else None
+        results = {name: mock_run(cases, args.code_timeout, sheet_path if name == 'gaia_council' else None)
+                   for name in CONFIGURATIONS}
     else:
         run_directory = Path(tempfile.mkdtemp(prefix='hardware_signoff_formal_', dir=ROOT / 'benchmarks'))
         for name in CONFIGURATIONS:
