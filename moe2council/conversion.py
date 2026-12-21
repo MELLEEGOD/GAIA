@@ -1,4 +1,4 @@
-"""Layout-aware Hugging Face MoE conversion on Transformers 4.44–4.47."""
+"""Layout-aware Hugging Face MoE conversion on Transformers 4.44–4.51."""
 
 from collections.abc import Mapping
 
@@ -32,8 +32,8 @@ def convert_model(
     import transformers
 
     version = tuple(int(part) for part in transformers.__version__.split(".")[:2])
-    if not (4, 44) <= version < (4, 48):
-        raise ValueError("This adapter requires transformers>=4.44,<4.48")
+    if not (4, 44) <= version < (4, 52):
+        raise ValueError("This adapter requires transformers>=4.44,<4.52")
     if any(isinstance(module, CouncilMoEBlock) for module in model.modules()):
         raise ValueError("Model is already council-converted")
     if getattr(model, "is_quantized", False) or getattr(model, "hf_device_map", None):

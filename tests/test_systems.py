@@ -240,7 +240,8 @@ class ModelSystemsTest(unittest.TestCase):
         cache_ids, lengths = [], []
 
         def observe(module, args, kwargs, output):
-            cache = output[2]
+            # Newer Mixtral attention updates the input cache in place and omits it from the output.
+            cache = output[2] if len(output) == 3 else kwargs["past_key_value"]
             if cache is not None:
                 cache_ids.append(id(cache))
                 lengths.append(cache.get_seq_length())

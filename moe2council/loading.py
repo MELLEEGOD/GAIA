@@ -79,8 +79,8 @@ def load_int4_qwen(
     from safetensors import safe_open
 
     version = tuple(int(p) for p in transformers.__version__.split(".")[:2])
-    if not (4, 44) <= version < (4, 48):
-        raise ValueError("The Qwen loader requires Transformers 4.44–4.47")
+    if not (4, 44) <= version < (4, 52):
+        raise ValueError("The Qwen loader requires transformers>=4.44,<4.52")
     if type(max_seq_len) is not int or not 2 <= max_seq_len <= 128:
         raise ValueError("The 6GB benchmark profile permits context lengths 2..128")
     target = torch.device(device)

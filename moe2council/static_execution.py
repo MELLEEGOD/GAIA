@@ -4,14 +4,16 @@ import inspect
 
 import torch
 from torch import nn
-from transformers.cache_utils import StaticCache
+from transformers.cache_utils import Cache, StaticCache
 
 
 class BoundedStaticCache(StaticCache):
     """Allocate each KV buffer once; track lengths without scanning GPU tensors."""
 
     def __init__(self, config, batch_size, max_cache_len, device, dtype):
-        nn.Module.__init__(self)
+        # Initialize the base without allocating a second set of static buffers.
+        # Newer Transformers cache classes no longer inherit from nn.Module.
+        Cache.__init__(self)
         self.max_batch_size, self.max_cache_len = batch_size, max_cache_len
         self.head_dim = getattr(config, "head_dim", config.hidden_size // config.num_attention_heads)
         self.num_key_value_heads = config.num_key_value_heads
@@ -21,7 +23,8 @@ class BoundedStaticCache(StaticCache):
         for layer in range(config.num_hidden_layers):
             for kind, buffers in (("key", self.key_cache), ("value", self.value_cache)):
                 buffer = torch.zeros(shape, device=device, dtype=dtype)
-                self.register_buffer(f"{kind}_{layer}", buffer, persistent=False)
+                if isinstance(self, nn.Module):
+                    self.register_buffer(f"{kind}_{layer}", buffer, persistent=False)
                 buffers.append(buffer)
         self._lengths = [0] * config.num_hidden_layers
         self._start = self._end = 0
@@ -85,7 +88,10 @@ class StaticQwenRunner:
         )
         self.tokens = torch.zeros(batch_size, max_seq_len, device=self.device, dtype=torch.long)
         self.mask = torch.zeros_like(self.tokens)
-        self._last_logits_only = "num_logits_to_keep" in inspect.signature(council_model.model.forward).parameters
+        parameters = inspect.signature(council_model.model.forward).parameters
+        self._last_logits_kwargs = {
+            name: 1 for name in ("logits_to_keep", "num_logits_to_keep") if name in parameters
+        }
 
     def _check_budget(self, *args):
         if self.budget is not None:
@@ -129,9 +135,7 @@ class StaticQwenRunner:
                         position_ids=(self.mask.cumsum(-1) - 1).clamp_min(0)[:, start:length],
                         use_cache=True, return_dict=True,
                     )
-                    if self._last_logits_only:
-                        kwargs["num_logits_to_keep"] = 1
-                    output = self.model.model(**kwargs)
+                    output = self.model.model(**kwargs, **self._last_logits_kwargs)
                     self.tokens[:, length].copy_(output.logits[:, -1].argmax(-1))
                     self.mask[:, length] = 1
                     del output

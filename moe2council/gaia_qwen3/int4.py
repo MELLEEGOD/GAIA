@@ -6,8 +6,20 @@ import sys
 
 import torch
 from torch import nn
-import triton
-import triton.language as tl
+try:
+    import triton
+    import triton.language as tl
+except ImportError:
+    triton = None
+    tl = None
+
+if triton is None:
+    def _triton_jit(kernel):
+        return kernel
+else:
+    _triton_jit = triton.jit
+
+_constexpr = tl.constexpr if tl is not None else None
 
 
 @lru_cache(maxsize=1)
@@ -20,8 +32,8 @@ def load_w4():
                 extra_cuda_cflags=["-O3", "-arch=sm_75", "-Xptxas=-v,-warn-spills"])
 
 
-@triton.jit
-def _expand(W, S, Out, BLOCK: tl.constexpr):
+@_triton_jit
+def _expand(W, S, Out, BLOCK: _constexpr):
     i = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     w = tl.load(W + i).to(tl.int32)
     s = tl.load(S + i // 32).to(tl.float32)
@@ -30,8 +42,8 @@ def _expand(W, S, Out, BLOCK: tl.constexpr):
     tl.store(Out + j + 32, ((w >> 4) - 8) * s)
 
 
-@triton.jit
-def _gemv(X, W, S, Out, N: tl.constexpr, BLOCK: tl.constexpr):
+@_triton_jit
+def _gemv(X, W, S, Out, N: _constexpr, BLOCK: _constexpr):
     row = tl.program_id(0)
     i = tl.arange(0, BLOCK)
     valid = i < N // 2
@@ -79,6 +91,8 @@ class Int4Linear(nn.Module):
             self.outputs[(self.in_features,)] = scratch[0]
 
     def unpack(self):
+        if triton is None:
+            raise RuntimeError("triton is required for GPU INT4 kernels")
         out = self.scales.new_empty(self.out_features, self.in_features)
         _expand[(self.packed.numel() // 1024,)](self.packed, self.scales, out, 1024)
         return out
@@ -93,6 +107,8 @@ class Int4Linear(nn.Module):
                 return out
         if x.numel() != self.in_features:
             return nn.functional.linear(x, self.unpack())
+        if triton is None:
+            raise RuntimeError("triton is required for GPU INT4 kernels")
         out = x.new_empty(*x.shape[:-1], self.out_features)
         _gemv[(self.out_features,)](x.contiguous(), self.packed, self.scales, out,
                                     self.in_features, triton.next_power_of_2(self.in_features // 2))
